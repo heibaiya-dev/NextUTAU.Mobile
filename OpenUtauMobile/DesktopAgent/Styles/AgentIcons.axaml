@@ -1,0 +1,23 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <StreamGeometry x:Key="AgentIconNew">M9 2h2v7h7v2h-7v7H9v-7H2V9h7z</StreamGeometry>
+  <StreamGeometry x:Key="AgentIconClose">M3 4.4 4.4 3 10 8.6 15.6 3 17 4.4 11.4 10 17 15.6 15.6 17 10 11.4 4.4 17 3 15.6 8.6 10z</StreamGeometry>
+  <StreamGeometry x:Key="AgentIconSend">M9 18V5.4L3.7 10.7a1 1 0 0 1-1.4-1.4l7-7a1 1 0 0 1 1.4 0l7 7a1 1 0 0 1-1.4 1.4L11 5.4V18a1 1 0 0 1-2 0Z</StreamGeometry>
+  <StreamGeometry x:Key="AgentIconStop">M3 3h14v14H3z</StreamGeometry>
+  <StreamGeometry x:Key="AgentIconHistory">M10 1a9 9 0 1 1-8 13l1.7-1a7 7 0 1 0 .3-6H7v2H1V3h2v2A9 9 0 0 1 10 1z M9 5h2v5l4 2-1 1.8-5-2.8z</StreamGeometry>
+  <StreamGeometry x:Key="AgentIconSliders">M2 4 H7 V2 H9 V4 H18 V6 H9 V8 H7 V6 H2 Z M2 9 H13 V7 H15 V9 H18 V11 H15 V13 H13 V11 H2 Z M2 14 H5 V12 H7 V14 H18 V16 H7 V18 H5 V16 H2 Z</StreamGeometry>
+  <StreamGeometry x:Key="AgentIconReset">M3 3 L3 9 L9 9 L9 7 L6 7 C7 5 9 4 11 4 C14.3 4 17 6.7 17 10 C17 13.3 14.3 16 11 16 C8.4 16 6 14.3 5.3 12 L3.3 12.6 C4.5 15.8 7.4 18 11 18 C15.4 18 19 14.4 19 10 C19 5.6 15.4 2 11 2 C8.5 2 6.2 3.1 5 5 L5 3 Z</StreamGeometry>
+  <StreamGeometry x:Key="AgentIconQuestion">F0 M10 2 A8 8 0 0 1 16 15 L17 18 L12 17 A8 8 0 1 1 10 2 Z M7 9 A1 1 0 1 0 7 11 A1 1 0 1 0 7 9 Z M10 9 A1 1 0 1 0 10 11 A1 1 0 1 0 10 9 Z M13 9 A1 1 0 1 0 13 11 A1 1 0 1 0 13 9 Z</StreamGeometry>
+  <StreamGeometry x:Key="AgentIconChevronDown">M3 6L10 13L17 6L18.4 7.4L10 15.8L1.6 7.4Z</StreamGeometry>
+  <StreamGeometry x:Key="AgentIconChevronRight">M6 3L13 10L6 17L7.4 18.4L15.8 10L7.4 1.6Z</StreamGeometry>
+  <StreamGeometry x:Key="AgentIconChat">F0 M2 2H18V14H8L4 18V14H2Z M4 4V12H6V14L8 12H16V4Z</StreamGeometry>
+  <StreamGeometry x:Key="AgentIconTeam">M7 3A3 3 0 1 1 7 9A3 3 0 1 1 7 3Z M13 4A2.5 2.5 0 1 1 13 9Z M1 16C1 10 13 10 13 16V17H1Z M13.8 11C17 11 19 13 19 16V17H15V16C15 14 14.5 12.3 13.8 11Z</StreamGeometry>
+  <StreamGeometry x:Key="AgentIconWave">M1 9H3V11H1Z M5 6H7V14H5Z M9 2H11V18H9Z M13 5H15V15H13Z M17 8H19V12H17Z</StreamGeometry>
+  <StreamGeometry x:Key="AgentIconSettings">F0 M7 1H13L14 4L17 4L19 8L17 10L19 12L17 16H14L13 19H7L6 16H3L1 12L3 10L1 8L3 4H6Z M10 6A4 4 0 1 1 10 14A4 4 0 1 1 10 6Z</StreamGeometry>
+  <StreamGeometry x:Key="AgentIconCommands">F0 M2 2H18V18H2Z M4 4V16H16V4Z M5 7L8 10L5 13L6.4 14L10.4 10L6.4 6Z M11 12H15V14H11Z</StreamGeometry>
+  <StreamGeometry x:Key="AgentIconSearch">F0 M8 1A7 7 0 1 1 8 15A7 7 0 1 1 8 1Z M8 3A5 5 0 1 0 8 13A5 5 0 1 0 8 3Z M12 13L13.5 11.5L19 17L17.5 18.5Z</StreamGeometry>
+  <StreamGeometry x:Key="AgentIconPlan">M2 3H5V6H2Z M7 3H18V5H7Z M2 9H5V12H2Z M7 9H18V11H7Z M2 15H5V18H2Z M7 15H14V17H7Z</StreamGeometry>
+  <StreamGeometry x:Key="AgentIconDelete">F0 M3 4H7V2H13V4H17V6H3Z M5 7H15L14 18H6Z M7.5 9L8 16H12L12.5 9Z</StreamGeometry>
+  <StreamGeometry x:Key="AgentIconChevronLeft">M14 3L7 10L14 17L12.6 18.4L4.2 10L12.6 1.6Z</StreamGeometry>
+  <StreamGeometry x:Key="AgentIconCheck">M2 10L4 8L8 12L16 4L18 6L8 16Z</StreamGeometry>
+  <StreamGeometry x:Key="AgentIconTrackEdits">F0 M9 1H11V3.1A7 7 0 0 1 16.9 9H19V11H16.9A7 7 0 0 1 11 16.9V19H9V16.9A7 7 0 0 1 3.1 11H1V9H3.1A7 7 0 0 1 9 3.1Z M10 5A5 5 0 1 0 10 15A5 5 0 1 0 10 5Z M10 8A2 2 0 1 1 10 12A2 2 0 1 1 10 8Z</StreamGeometry>
+</ResourceDictionary>

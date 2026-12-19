@@ -1,0 +1,52 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:foundation="clr-namespace:OpenUtauMobile.Themes.OpenUtauMobile.Tokens.Foundation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:vm="clr-namespace:OpenUtauMobile.ViewModels"
+             mc:Ignorable="d" d:DesignWidth="800" d:DesignHeight="450"
+             x:Class="OpenUtauMobile.Views.SplashScreenView"
+             x:DataType="vm:SplashScreenViewModel"
+             Background="{DynamicResource Sem.Color.SurfaceContainer}">
+
+    <Grid>
+        <!-- 在横屏和折叠屏的小窗口里也给版本号留出独立空间。 -->
+        <Viewbox StretchDirection="DownOnly" Margin="18,8,18,54">
+        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="28">
+            <StackPanel Spacing="12" HorizontalAlignment="Center">
+                <Image Source="avares://OpenUtauMobile/Assets/nextutau.png" Width="84" Height="84"/>
+                <TextBlock Text="NextUTAU Mobile" FontSize="26" FontWeight="SemiBold" LetterSpacing="-0.7"
+                           HorizontalAlignment="Center" Foreground="{DynamicResource Sem.Color.OnSurface}"/>
+            </StackPanel>
+            <!-- 直接呈现初始化阶段和真实的后端进度，不额外等待。 -->
+            <StackPanel Spacing="{x:Static foundation:LayoutTokens.SpaceM}" Width="252">
+                <TextBlock Text="{Binding InitState}"
+                           FontSize="14"
+                           HorizontalAlignment="Center"
+                           Foreground="{DynamicResource Sem.Color.OnSurfaceVariant}"/>
+
+                <ProgressBar Value="{Binding ProgressPercent}" Height="4" CornerRadius="2"
+                             Maximum="100"
+                             ShowProgressText="False">
+                    <ProgressBar.Transitions>
+                        <Transitions>
+                            <DoubleTransition Property="Value" Duration="{x:Static foundation:MotionTokens.DurationProgress}" Easing="CubicEaseOut"/>
+                        </Transitions>
+                    </ProgressBar.Transitions>
+                </ProgressBar>
+            </StackPanel>
+        </StackPanel>
+        </Viewbox>
+        <!-- 移动端产品和兼容内核使用各自的版本号。 -->
+        <StackPanel VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,12" Spacing="2" Opacity="0.7">
+            <TextBlock Text="{Binding Version, StringFormat='v{0}'}"
+                       FontSize="12"
+                       HorizontalAlignment="Center"
+                       Foreground="{DynamicResource Sem.Color.OnSurfaceVariant}"/>
+            <TextBlock Text="{Binding CoreVersion, StringFormat='Core: {0}'}"
+                       FontSize="12"
+                       HorizontalAlignment="Center"
+                       Foreground="{DynamicResource Sem.Color.OnSurfaceVariant}"/>
+        </StackPanel>
+    </Grid>
+</UserControl>

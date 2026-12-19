@@ -1,0 +1,18 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="OpenUtau.App.Controls.MarkdownView" HorizontalContentAlignment="Stretch">
+  <UserControl.Styles>
+    <Style Selector="SelectableTextBlock"><Setter Property="TextWrapping" Value="Wrap"/></Style>
+    <Style Selector="Border.code">
+      <Setter Property="Background" Value="{DynamicResource AgentAccentSoftBrush}"/>
+    </Style>
+    <Style Selector="Run.code"><Setter Property="Background" Value="{DynamicResource AgentAccentSoftBrush}"/></Style>
+    <Style Selector="Border.code"><Setter Property="Padding" Value="10,7"/><Setter Property="CornerRadius" Value="4"/></Style>
+    <Style Selector="Run.code"><Setter Property="FontFamily" Value="Cascadia Mono, Consolas, monospace"/></Style>
+    <Style Selector="SelectableTextBlock.code"><Setter Property="FontFamily" Value="Cascadia Mono, Consolas, monospace"/></Style>
+    <Style Selector="Border.quote, Border.cell, Border.rule"><Setter Property="BorderBrush" Value="{DynamicResource AgentDividerBrush}"/></Style>
+    <Style Selector="Border.quote"><Setter Property="BorderThickness" Value="3,0,0,0"/><Setter Property="Padding" Value="9,1,0,1"/></Style>
+    <Style Selector="Border.rule"><Setter Property="BorderThickness" Value="0,1,0,0"/></Style>
+    <Style Selector="Border.cell"><Setter Property="BorderThickness" Value="0,0,0,1"/><Setter Property="Padding" Value="5,4"/></Style>
+  </UserControl.Styles>
+  <StackPanel x:Name="Body" Spacing="7"/>
+</UserControl>

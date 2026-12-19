@@ -1,0 +1,16 @@
+<Styles xmlns="https://github.com/avaloniaui">
+  <!-- Opt out of the fixed 24/20px toolbar sizes in the global theme. Local icon buttons
+       can still set explicit dimensions; text actions and multiline fields grow to fit. -->
+  <Style Selector="Button, ToggleButton">
+    <Setter Property="Height" Value="NaN"/>
+    <Setter Property="MinHeight" Value="44"/>
+    <Setter Property="Padding" Value="11,6"/>
+    <Setter Property="VerticalContentAlignment" Value="Center"/>
+  </Style>
+  <Style Selector="TextBox">
+    <Setter Property="Height" Value="NaN"/>
+    <Setter Property="MinHeight" Value="44"/>
+    <Setter Property="MinWidth" Value="0"/>
+    <Setter Property="Margin" Value="0"/>
+  </Style>
+</Styles>

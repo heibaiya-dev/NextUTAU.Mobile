@@ -1,0 +1,132 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:dialogs="clr-namespace:OpenUtauMobile.Controls"
+             xmlns:agent="clr-namespace:OpenUtauMobile.NextAssistant"
+             xmlns:icons="https://github.com/MahApps/IconPacks.Avalonia"
+             x:Class="OpenUtauMobile.NextAssistant.AgentPanel"
+             Classes="PopupDialogRoot DialogHeightList">
+    <UserControl.Styles>
+        <Style Selector="Button.tool">
+            <Setter Property="MinHeight" Value="48" />
+            <Setter Property="Padding" Value="3,10" />
+            <Setter Property="CornerRadius" Value="14" />
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+        </Style>
+        <Style Selector="TextBlock.caption">
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="Foreground" Value="{DynamicResource Sem.Color.OnSurfaceVariant}" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+    </UserControl.Styles>
+    <dialogs:DialogShell x:Name="AgentShell">
+        <dialogs:DialogShell.Header>
+            <StackPanel Orientation="Horizontal" Spacing="6">
+                <icons:PackIconPhosphorIcons Kind="Waveform" Width="22" Height="22" VerticalAlignment="Center"
+                                             Foreground="{DynamicResource Sem.Color.Primary}" />
+                <TextBlock Text="NEXTUTAU" FontWeight="SemiBold" FontSize="17" VerticalAlignment="Center" />
+                <Border CornerRadius="12" Padding="8,3" Background="{DynamicResource Sem.Color.PrimaryContainer}">
+                    <TextBlock Text="Agent" FontSize="13" Foreground="{DynamicResource Sem.Color.OnPrimaryContainer}" />
+                </Border>
+            </StackPanel>
+        </dialogs:DialogShell.Header>
+        <!-- 本地诊断与在线会话使用独立页面；只在用户切换后显示模型配置。 -->
+        <TabControl x:Name="Pages" Margin="16,0,16,16" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
+            <TabItem Header="离线工具">
+                <ScrollViewer x:Name="ToolScroll" HorizontalScrollBarVisibility="Disabled">
+                    <!-- 窄屏上下排列，宽屏把报告放到操作区右侧。 -->
+                    <Grid x:Name="Workspace" RowDefinitions="Auto,Auto" ColumnDefinitions="*,*"
+                          Margin="0,14,0,0" ColumnSpacing="12" RowSpacing="12">
+                        <StackPanel x:Name="Toolbox" Grid.ColumnSpan="2" Spacing="10">
+                            <TextBlock Text="只读检查 · 无需密钥" Classes="caption" />
+                            <Grid ColumnDefinitions="*,*,*" ColumnSpacing="6">
+                                <Button x:Name="CheckProject" Classes="tonal tool" AutomationProperties.Name="检查工程">
+                                    <StackPanel Spacing="6">
+                                        <icons:PackIconPhosphorIcons Kind="MusicNotes" Width="22" Height="22" HorizontalAlignment="Center" />
+                                        <TextBlock Text="检查工程" />
+                                    </StackPanel>
+                                </Button>
+                                <Button x:Name="CheckSelection" Grid.Column="1" Classes="tonal tool" AutomationProperties.Name="检查选区">
+                                    <StackPanel Spacing="6">
+                                        <icons:PackIconPhosphorIcons Kind="Selection" Width="22" Height="22" HorizontalAlignment="Center" />
+                                        <TextBlock Text="检查选区" />
+                                    </StackPanel>
+                                </Button>
+                                <Button x:Name="CheckPhonemes" Grid.Column="2" Classes="tonal tool" AutomationProperties.Name="检查错误音素">
+                                    <StackPanel Spacing="6">
+                                        <icons:PackIconPhosphorIcons Kind="WarningCircle" Width="22" Height="22" HorizontalAlignment="Center" />
+                                        <TextBlock Text="错误音素" />
+                                    </StackPanel>
+                                </Button>
+                            </Grid>
+                            <TextBlock x:Name="SelectionHint" Classes="caption" Margin="0,4,0,0" />
+                            <Grid x:Name="Edits" ColumnDefinitions="*,*,*" ColumnSpacing="6">
+                                <Button x:Name="Grid16" Classes="outlined tool" Content="量化 1/16" />
+                                <Button x:Name="Grid32" Classes="outlined tool" Grid.Column="1" Content="量化 1/32" />
+                                <Button x:Name="Legato" Classes="outlined tool" Grid.Column="2" Content="补间隙" />
+                            </Grid>
+                        </StackPanel>
+                        <!-- 本地结果可选取复制，确认按钮只随有效的预览出现。 -->
+                        <Border x:Name="Report" Grid.Row="1" Grid.ColumnSpan="2" Padding="14" CornerRadius="16"
+                                Background="{DynamicResource Sem.Color.SurfaceContainerLow}" VerticalAlignment="Top">
+                            <StackPanel Spacing="10">
+                                <TextBlock x:Name="ReportTitle" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap"
+                                           Foreground="{DynamicResource Sem.Color.Primary}" />
+                                <SelectableTextBlock x:Name="ReportText" FontSize="14" TextWrapping="Wrap" />
+                                <Grid x:Name="PreviewActions" ColumnDefinitions="*,*" ColumnSpacing="6" IsVisible="False">
+                                    <Button x:Name="CancelEdit" Classes="text tool" Content="取消预览" />
+                                    <Button x:Name="ConfirmEdit" Classes="filled tool" Grid.Column="1" Content="确认应用" />
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+                </ScrollViewer>
+            </TabItem>
+            <TabItem Header="模型对话">
+                <!-- 配置、对话和输入区共用一个滚动视口，横屏或软键盘弹出时也能访问发送按钮。 -->
+                <ScrollViewer x:Name="ChatScroll" HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel Margin="0,12,0,0" Spacing="10">
+                        <StackPanel x:Name="ServiceFields" Spacing="8">
+                            <TextBlock FontWeight="SemiBold" Text="OpenAI 兼容服务" />
+                            <TextBlock Classes="caption" Text="请只填写信任的 HTTPS 服务。密钥仅用于本次会话认证，关闭助手后清除。" />
+                            <TextBox x:Name="Endpoint" PlaceholderText="API 基址，如 https://api.openai.com/v1" TextInputOptions.ContentType="Url"
+                                     AutomationProperties.Name="HTTPS 服务基址" MaxLength="512" />
+                            <TextBox x:Name="Model" PlaceholderText="模型名称" AutomationProperties.Name="模型名称" MaxLength="128" />
+                            <TextBox x:Name="ApiKey" PlaceholderText="API Key（按服务要求填写）" PasswordChar="●" TextInputOptions.ContentType="Password"
+                                     IsUndoEnabled="False" AutomationProperties.Name="服务密钥" MaxLength="2048" />
+                        </StackPanel>
+                        <Grid x:Name="ActiveService" IsVisible="False" ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                            <TextBlock x:Name="ServiceLabel" Classes="caption" VerticalAlignment="Center" />
+                            <Button x:Name="ResetChat" Grid.Column="1" Classes="text" Content="清空会话" />
+                        </Grid>
+                        <!-- 纯文本展示，不解析超链接、富文本或工具指令。 -->
+                        <ItemsControl x:Name="Transcript">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="agent:ChatTurn">
+                                    <StackPanel Spacing="8" Margin="0,0,0,12">
+                                        <Border Padding="12,8" Margin="24,0,0,0" CornerRadius="16,16,4,16" HorizontalAlignment="Right"
+                                                Background="{DynamicResource Sem.Color.PrimaryContainer}">
+                                            <SelectableTextBlock Text="{Binding Question}" TextWrapping="Wrap" Foreground="{DynamicResource Sem.Color.OnPrimaryContainer}" />
+                                        </Border>
+                                        <SelectableTextBlock Text="{Binding Answer}" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <StackPanel x:Name="Composer" Spacing="6">
+                            <TextBox x:Name="Question" PlaceholderText="想咨询哪些调音问题？" AutomationProperties.Name="咨询问题"
+                                     AcceptsReturn="True" TextWrapping="Wrap" MinHeight="68" MaxHeight="140" MaxLength="3000" />
+                            <CheckBox x:Name="ShareSummary" IsChecked="False" MinHeight="48">
+                                <TextBlock Text="本轮附加匿名工程摘要" TextWrapping="Wrap" />
+                            </CheckBox>
+                            <TextBlock x:Name="SummaryPreview" IsVisible="False" Classes="caption" />
+                            <TextBlock Classes="caption" Text="仅在点「授权发送」时发送问题和最近 3 轮对话。附摘要的问答不回传。不附加歌词、文件或路径，回复只作建议。" />
+                            <Button x:Name="Send" Classes="filled tool" Content="授权发送" />
+                        </StackPanel>
+                        <TextBlock x:Name="ChatStatus" Classes="caption" IsVisible="False" />
+                        <Button x:Name="Stop" Classes="outlined tool" Content="停止等待" IsVisible="False" />
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+        </TabControl>
+    </dialogs:DialogShell>
+</UserControl>

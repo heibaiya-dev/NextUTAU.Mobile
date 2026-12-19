@@ -1,0 +1,104 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="using:OpenUtauMobile.NextTuning"
+             xmlns:dialogs="using:OpenUtauMobile.Controls"
+             xmlns:foundation="using:OpenUtauMobile.Themes.OpenUtauMobile.Tokens.Foundation"
+             xmlns:icons="https://github.com/MahApps/IconPacks.Avalonia"
+             x:Class="OpenUtauMobile.NextTuning.TuningPanel"
+             x:DataType="local:TuningPanelModel"
+             Classes="PopupDialogRoot DialogHeightExpanded">
+    <UserControl.Styles>
+        <Style Selector="Slider, CheckBox, ComboBox, ComboBoxItem, TextBox">
+            <Setter Property="MinHeight" Value="44" />
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+        </Style>
+        <Style Selector="TextBlock.Hint">
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="Foreground" Value="{DynamicResource Sem.Color.OnSurfaceVariant}" />
+        </Style>
+    </UserControl.Styles>
+    <!-- 应用和取消始终可见；生成任务不得阻塞取消或系统返回。 -->
+    <dialogs:DialogShell Header="{Binding Title}" CloseCommand="{Binding CloseCommand}">
+        <dialogs:DialogShell.Footer>
+            <StackPanel Spacing="{x:Static foundation:LayoutTokens.SpaceS}">
+                <ProgressBar Maximum="100" Value="{Binding ProgressValue}" IsVisible="{Binding Busy}" />
+                <TextBlock Text="{Binding Error}" TextWrapping="Wrap" Foreground="{DynamicResource Sem.Color.Error}"
+                           IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                <dialogs:DialogActionRow>
+                    <Button Classes="DialogAction" Content="{DynamicResource Common.Cancel}" Command="{Binding CloseCommand}" />
+                    <Button Classes="DialogAction DialogPrimary" Content="{DynamicResource Common.Apply}" Command="{Binding ApplyCommand}" />
+                </dialogs:DialogActionRow>
+            </StackPanel>
+        </dialogs:DialogShell.Footer>
+        <!-- 将小屏横向模式下可能溢出的设置整体滚动，保留面板固定页脚。 -->
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+            <Border Classes="DialogBodyBorder">
+                <StackPanel IsEnabled="{Binding !Busy}" Spacing="{x:Static foundation:LayoutTokens.SpaceS}">
+                    <!-- 无选区时要求主动勾选，防止按下应用即覆盖整个片段。 -->
+                    <Border Background="{DynamicResource Sem.Color.PrimaryContainer}" CornerRadius="12" Padding="12,10">
+                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{x:Static foundation:LayoutTokens.SpaceS}">
+                            <icons:PackIconPhosphorIcons Kind="SelectionAll" VerticalAlignment="Center"
+                                                        Foreground="{DynamicResource Sem.Color.OnPrimaryContainer}" />
+                            <TextBlock Grid.Column="1" Text="{Binding Scope}" TextWrapping="Wrap" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource Sem.Color.OnPrimaryContainer}" />
+                        </Grid>
+                    </Border>
+                    <CheckBox IsVisible="{Binding WholePart}" IsChecked="{Binding Confirmed, Mode=TwoWay}">
+                        <TextBlock Text="{Binding ConfirmLabel}" TextWrapping="Wrap" />
+                    </CheckBox>
+                    <!-- 一个选择器承载工具和当前可写的各条表情曲线，不需要横向滚动标签。 -->
+                    <ComboBox ItemsSource="{Binding Options}" SelectedItem="{Binding Selected, Mode=TwoWay}"
+                              AutomationProperties.Name="{Binding Title}">
+                        <ComboBox.ItemTemplate>
+                            <DataTemplate x:DataType="local:TuningOption">
+                                <StackPanel Orientation="Horizontal" Spacing="{x:Static foundation:LayoutTokens.SpaceS}">
+                                    <icons:PackIconPhosphorIcons Kind="{Binding Icon}" VerticalAlignment="Center" />
+                                    <TextBlock Text="{Binding Title}" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                    </ComboBox>
+                    <TextBlock Text="{Binding Selected.Hint}" Classes="Hint" />
+                    <TextBlock Text="{Binding Selected.Unavailable}" IsVisible="{Binding !Selected.Available}"
+                               TextWrapping="Wrap" Foreground="{DynamicResource Sem.Color.Error}" />
+                    <!-- 同一套触摸滑杆展示当前工具的真实参数、取值与单位。 -->
+                    <StackPanel IsVisible="{Binding Selected.Available}" Spacing="{x:Static foundation:LayoutTokens.SpaceXS}">
+                        <ItemsControl ItemsSource="{Binding Selected.Parameters}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="local:TuningParameter">
+                                    <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                        <TextBlock Text="{Binding Label}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                                        <TextBlock Grid.Column="1" Text="{Binding Value, StringFormat={}{0:0}}" FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource Sem.Color.Primary}" />
+                                        <!-- 先设置上下限，避免默认上限 100 将毫秒值截断后写回模型。 -->
+                                        <Slider Grid.Row="1" Grid.ColumnSpan="2" Minimum="{Binding Minimum}" Maximum="{Binding Maximum}"
+                                                TickFrequency="1" IsSnapToTickEnabled="True" Value="{Binding Value, Mode=TwoWay}"
+                                                AutomationProperties.Name="{Binding Label}" />
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <!-- 复现相同结果可以手动输入种子；随机按钮便于触摸。 -->
+                        <Grid IsVisible="{Binding Selected.IsPitch}" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+                            <TextBlock Text="{Binding SeedLabel}" Classes="Hint" VerticalAlignment="Center" />
+                            <TextBox Grid.Column="1" Text="{Binding Seed, Mode=TwoWay}" MaxLength="10"
+                                     AutomationProperties.Name="{Binding SeedLabel}" />
+                            <Button Grid.Column="2" Classes="icon tonal" Command="{Binding RollCommand}"
+                                    ToolTip.Tip="{Binding RandomLabel}" AutomationProperties.Name="{Binding RandomLabel}">
+                                <icons:PackIconPhosphorIcons Kind="Shuffle" />
+                            </Button>
+                        </Grid>
+                        <CheckBox IsVisible="{Binding Selected.IsPitch}" IsChecked="{Binding Correction, Mode=TwoWay}">
+                            <TextBlock Text="{Binding CorrectionLabel}" TextWrapping="Wrap" />
+                        </CheckBox>
+                        <CheckBox IsVisible="{Binding Selected.HasToggle}" IsChecked="{Binding Toggle, Mode=TwoWay}">
+                            <TextBlock Text="{Binding Selected.Toggle}" TextWrapping="Wrap" />
+                        </CheckBox>
+                        <Button Classes="tonal" Command="{Binding ResetCommand}" Content="{Binding ResetLabel}"
+                                MinHeight="44" HorizontalAlignment="Stretch" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </ScrollViewer>
+    </dialogs:DialogShell>
+</UserControl>

@@ -1,0 +1,107 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Security.Cryptography;
+using System.Threading.Tasks;
+using Avalonia.Platform.Storage;
+using Avalonia.Threading;
+using OpenUtauMobile.Helpers;
+using OpenUtauMobile.Services;
+using OpenUtauMobile.Services.Dialogs;
+using OpenUtauMobile.ViewModels;
+using Serilog;
+
+namespace OpenUtauMobile.NextRenderers;
+
+/// <summary>从系统文件选择器导入托管渲染器。只在下次启动时由宿主按启用名单加载。</summary>
+public static class RendererImport
+{
+    private static bool importing;
+
+    /// <summary>用户授权、安装并持久化成功后返回 true。返回键、取消或检查失败不会安装。</summary>
+    public static async Task<bool> RunAsync()
+    {
+        if (!Dispatcher.UIThread.CheckAccess()) return await Dispatcher.UIThread.InvokeAsync(RunAsync);
+        if (importing) return false;
+        importing = true;
+        DirectoryInfo? staging = null;
+        try
+        {
+            if (OperatingSystem.IsIOS() || OperatingSystem.IsBrowser())
+                throw new PlatformNotSupportedException("此平台不支持安装外部托管渲染器。");
+            IStorageProvider? provider = AppService.GetTopLevel()?.StorageProvider;
+            if (provider is not { CanOpen: true }) throw new IOException("系统文件选择器不可用。");
+            // Android 文档提供者不一定为 DLL 提供正确的 MIME 类型，选择后以内容为准。
+            IReadOnlyList<IStorageFile> files = await provider.OpenFilePickerAsync(new FilePickerOpenOptions
+            {
+                Title = "导入渲染器（.dll 或 .zip）",
+                AllowMultiple = false,
+            });
+            if (files.Count == 0) return false;
+            using IStorageFile selected = files[0];
+            string name = selected.Name;
+            staging = Directory.CreateTempSubdirectory("nextutau-renderer-");
+            string folder = staging.FullName;
+            string path = string.Empty;
+            string details = string.Empty;
+            byte[] fingerprint = [];
+            await LoadingPopupService.RunAsync("正在检查渲染器…", async (_, token) =>
+            {
+                await using Stream input = await selected.OpenReadAsync();
+                await Task.Run(async () =>
+                {
+                    path = await RendererPackage.StageAsync(input, name, folder, token);
+                    details = RendererInspection.Validate(path, token);
+                    PluginManagementService.ValidateForInstall(path);
+                    await using FileStream source = File.OpenRead(path);
+                    fingerprint = await SHA256.HashDataAsync(source, token);
+                }, token);
+                token.ThrowIfCancellationRequested();
+            });
+
+            string? answer = await OptionConfirmPopupService.ShowAsync(L.S("PluginManager.TrustTitle"),
+                string.Format(L.S("PluginManager.TrustQuestion"), Path.GetFileName(path)) + "\n" + details +
+                "\n\n" + L.S("PluginManager.TrustMessage"),
+                [new OptionConfirmOption(L.S("Common.Cancel"), "cancel", isDefault: true),
+                 new OptionConfirmOption(L.S("PluginManager.Continue"), "continue", isDestructive: true)]);
+            if (answer != "continue") return false;
+
+            await LoadingPopupService.RunAsync(L.S("PluginManager.Checking"), 0, async loading =>
+            {
+                await Task.Run(async () =>
+                {
+                    // 确认期间只保留应用私有副本；安装前再次核对摘要和渲染器 ID。
+                    await using FileStream source = File.OpenRead(path);
+                    if (!fingerprint.AsSpan().SequenceEqual(SHA256.HashData(source)))
+                        throw new IOException("渲染器文件已改变，请重新选择。");
+                    RendererInspection.Validate(path, default);
+                    await PluginManagementService.InstallAsync(path, loading);
+                });
+                await ServiceHub.FlushFileSystemAsync();
+                loading.UpdateProgress(100, L.S("PluginManager.Completed"));
+            });
+            await OptionConfirmPopupService.ShowAsync("渲染器已安装",
+                $"{details}\n\n请保存工程，手动完全退出应用后重新启动，再到兼容声库轨道的渲染设置中选择。可在插件管理中禁用或卸载。",
+                [new OptionConfirmOption(L.S("Common.Confirm"), "ok", isPrimary: true, isDefault: true)]);
+            return true;
+        }
+        catch (OperationCanceledException) { return false; }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "Renderer import failed");
+            string message = ex is BadImageFormatException ? RendererInspection.WrongFormat : ex.Message;
+            await OptionConfirmPopupService.ShowAsync("无法导入渲染器", message,
+                [new OptionConfirmOption(L.S("Common.Confirm"), "ok", isPrimary: true, isDefault: true)]);
+            return false;
+        }
+        finally
+        {
+            importing = false;
+            try { staging?.Delete(recursive: true); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Log.Warning(ex, "Could not remove temporary renderer files");
+            }
+        }
+    }
+}

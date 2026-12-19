@@ -1,0 +1,15 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <!-- 保留桌面资源名和各层透明度。Sem.Value 是移动端随主题更新的 Color，Sem.Color 是画刷。 -->
+  <SolidColorBrush x:Key="AgentSurfaceBrush" Color="{DynamicResource Sem.Value.Surface}"/>
+  <SolidColorBrush x:Key="AgentCardBrush" Color="{DynamicResource Sem.Value.SurfaceContainerLow}"/>
+  <SolidColorBrush x:Key="AgentSubtleBrush" Color="{DynamicResource Sem.Value.OnSurface}" Opacity="0.045"/>
+  <SolidColorBrush x:Key="AgentHoverBrush" Color="{DynamicResource Sem.Value.OnSurface}" Opacity="0.07"/>
+  <SolidColorBrush x:Key="AgentStrokeBrush" Color="{DynamicResource Sem.Value.OnSurface}" Opacity="0.09"/>
+  <SolidColorBrush x:Key="AgentAccentBrush" Color="{DynamicResource Sem.Value.Primary}"/>
+  <SolidColorBrush x:Key="AgentAccentSoftBrush" Color="{DynamicResource Sem.Value.Primary}" Opacity="0.11"/>
+  <SolidColorBrush x:Key="AgentSuccessBrush" Color="{DynamicResource Sem.Value.Success}"/>
+  <SolidColorBrush x:Key="AgentDividerBrush" Color="{DynamicResource Sem.Value.OnSurface}" Opacity="0.17"/>
+  <SolidColorBrush x:Key="AgentComposerBrush" Color="{DynamicResource Sem.Value.SurfaceContainerLowest}"/>
+  <SolidColorBrush x:Key="AgentBubbleBrush" Color="{DynamicResource Sem.Value.Primary}" Opacity="0.105"/>
+</ResourceDictionary>

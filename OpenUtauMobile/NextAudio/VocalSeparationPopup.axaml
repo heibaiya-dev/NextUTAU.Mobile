@@ -1,0 +1,42 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:OpenUtauMobile.NextAudio"
+             xmlns:dialogs="clr-namespace:OpenUtauMobile.Controls"
+             xmlns:icons="https://github.com/MahApps/IconPacks.Avalonia"
+             xmlns:foundation="clr-namespace:OpenUtauMobile.Themes.OpenUtauMobile.Tokens.Foundation"
+             x:Class="OpenUtauMobile.NextAudio.VocalSeparationPopup"
+             x:DataType="local:VocalSeparationPopupViewModel"
+             Classes="PopupDialogRoot">
+    <dialogs:DialogShell Header="{Binding Title}" CloseCommand="{Binding CancelCommand}">
+        <!-- 与编辑器其余弹窗共用固定操作栏，正文滚动时也能选择需要的分轨。 -->
+        <dialogs:DialogShell.Footer>
+            <dialogs:DialogActionRow>
+                <Button Classes="DialogAction DialogPrimary" Content="{Binding ExtractVocals}" Command="{Binding VocalsCommand}" />
+                <Button Classes="DialogAction" Content="{Binding ExtractBacking}" Command="{Binding BackingCommand}" />
+            </dialogs:DialogActionRow>
+        </dialogs:DialogShell.Footer>
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+            <Border Classes="DialogBodyBorder">
+                <StackPanel Spacing="{x:Static foundation:LayoutTokens.SpaceM}">
+                    <!-- 用轨号及开始位置区分工程中同名或反复使用的音频。 -->
+                    <StackPanel Spacing="{x:Static foundation:LayoutTokens.SpaceXS}">
+                        <StackPanel Orientation="Horizontal" Spacing="{x:Static foundation:LayoutTokens.SpaceS}">
+                            <icons:PackIconPhosphorIcons Kind="MicrophoneStage" Foreground="{DynamicResource Sem.Color.Primary}" VerticalAlignment="Center" />
+                            <TextBlock Text="{Binding SourceLabel}" VerticalAlignment="Center" />
+                        </StackPanel>
+                        <ComboBox ItemsSource="{Binding Sources}" SelectedItem="{Binding Selected, Mode=TwoWay}"
+                                  HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate x:DataType="local:SeparationSource">
+                                    <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" />
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+                    </StackPanel>
+                    <TextBlock Text="{Binding Selected.Hint}" TextWrapping="Wrap" />
+                    <TextBlock Text="{Binding PrivacyHint}" TextWrapping="Wrap" Foreground="{DynamicResource Sem.Color.OnSurfaceVariant}" />
+                </StackPanel>
+            </Border>
+        </ScrollViewer>
+    </dialogs:DialogShell>
+</UserControl>

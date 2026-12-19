@@ -1,0 +1,10 @@
+<Solution>
+  <Project Path="OpenUtauMobile.Android/OpenUtauMobile.Android.csproj" />
+  <Project Path="OpenUtauMobile/OpenUtauMobile.csproj" />
+  <Folder Name="/Synthesis/">
+    <Project Path="OpenUtau.Core/OpenUtau.Core.csproj" />
+    <Project Path="OpenUtau.Plugin.Builtin/OpenUtau.Plugin.Builtin.csproj" />
+    <Project Path="OpenUtauMobile.Plugin.Abstractions/OpenUtauMobile.Plugin.Abstractions.csproj" />
+    <Project Path="OpenUtauMobile.Plugin.Renderers/OpenUtauMobile.Plugin.Renderers.csproj" />
+  </Folder>
+</Solution>

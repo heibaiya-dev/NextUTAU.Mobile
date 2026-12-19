@@ -1,0 +1,222 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:vm="clr-namespace:OpenUtauMobile.ViewModels"
+             xmlns:home="clr-namespace:OpenUtauMobile.NextHome"
+             xmlns:conv="clr-namespace:OpenUtauMobile.Tools"
+             xmlns:icons="https://github.com/MahApps/IconPacks.Avalonia"
+             mc:Ignorable="d" d:DesignWidth="360" d:DesignHeight="740"
+             x:Class="OpenUtauMobile.Views.HomeView"
+             x:DataType="vm:HomeViewModel"
+             Background="{DynamicResource Sem.Color.SurfaceContainerLow}">
+    <UserControl.Styles>
+        <StyleInclude Source="/Views/Styles/HomeView.axaml" />
+    </UserControl.Styles>
+    <UserControl.Resources>
+        <conv:PathToFileNameConverter x:Key="PathToFileName" />
+        <conv:PathToDirectoryConverter x:Key="PathToDirectory" />
+        <conv:CountZeroToBoolConverter x:Key="CountZero" />
+        <conv:CountNonZeroToBoolConverter x:Key="CountNonZero" />
+    </UserControl.Resources>
+
+    <!-- 竖屏从上到下依次为快捷操作、工程库、底部导航；宽屏把操作和导航留在同一侧栏。 -->
+    <Grid x:Name="Root" Classes="workspace" RowDefinitions="Auto,*,Auto" MaxWidth="1260">
+        <StackPanel Classes="shortcuts">
+            <!-- 品牌区保留原来的三击彩蛋，选项按钮在两种布局中始终可见。 -->
+            <Grid Classes="brand" ColumnDefinitions="*,Auto">
+                <Viewbox Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Left">
+                    <StackPanel Orientation="Horizontal" Spacing="10" PointerPressed="BrandPointerPressed">
+                        <Image Classes="logo" Source="avares://OpenUtauMobile/Assets/nextutau.png" />
+                        <TextBlock Classes="product" Text="NextUTAU Mobile" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Viewbox>
+                <Button Grid.Column="1" Classes="icon" Command="{Binding OptionsCommand}"
+                        ToolTip.Tip="{DynamicResource Home.Action.Options}"
+                        AutomationProperties.Name="{DynamicResource Home.Action.Options}">
+                    <icons:PackIconPhosphorIcons Kind="GearSix" Width="23" Height="23" />
+                </Button>
+            </Grid>
+            <!-- 新建仍支持 default.ustx 和长按打开模板；两个常用入口不横向滚动。 -->
+            <UniformGrid x:Name="Actions" Rows="1" Columns="2">
+                <Button x:Name="NewProjectButton" Classes="projectAction primary" Click="NewProjectClick"
+                        ToolTip.Tip="{DynamicResource ProjectTemplates.HoldHint}"
+                        AutomationProperties.Name="{Binding Labels.NewProject}"
+                        AutomationProperties.HelpText="{DynamicResource ProjectTemplates.HoldHint}">
+                    <StackPanel Orientation="Horizontal" Spacing="9" IsHitTestVisible="False">
+                        <icons:PackIconPhosphorIcons Kind="Plus" Width="21" Height="21" />
+                        <TextBlock Text="{Binding Labels.NewProject}" />
+                    </StackPanel>
+                </Button>
+                <Button Classes="projectAction" Command="{Binding OpenCommand}" AutomationProperties.Name="{Binding Labels.OpenProject}">
+                    <StackPanel Orientation="Horizontal" Spacing="9">
+                        <icons:PackIconPhosphorIcons Kind="FolderOpen" Width="21" Height="21" />
+                        <TextBlock Text="{Binding Labels.OpenProject}" />
+                    </StackPanel>
+                </Button>
+            </UniformGrid>
+        </StackPanel>
+
+        <!-- 只滚动工程内容，不会将常用快捷操作和主导航卷出屏幕。 -->
+        <Border Grid.Row="1" x:Name="LibrarySurface" Classes="librarySurface">
+            <Grid RowDefinitions="Auto,*">
+                <StackPanel Orientation="Horizontal" Classes="heading" Spacing="10">
+                    <TextBlock Classes="pageTitle" Text="{DynamicResource Home.Recent.Title}" IsVisible="{Binding !ShowingTemplates}" />
+                    <Border Classes="count" IsVisible="{Binding !ShowingTemplates}">
+                        <TextBlock Text="{Binding RecentProjects.Count}" />
+                    </Border>
+                    <TextBlock Classes="pageTitle" Text="{DynamicResource ProjectTemplates.Title}" IsVisible="{Binding ShowingTemplates}" />
+                </StackPanel>
+                <ScrollViewer Grid.Row="1" x:Name="LibraryScroll" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                    <Grid RowDefinitions="Auto,*" Classes="library" Classes.templates="{Binding ShowingTemplates}"
+                          Classes.empty="{Binding RecentProjects.Count, Converter={StaticResource CountZero}}">
+                        <!-- 恢复信息可随列表滚动，过长的路径只展示文件名，避免挡住操作。 -->
+                        <Border Classes="recovery" IsVisible="{Binding HasRecovery}">
+                            <Grid RowDefinitions="Auto,Auto" RowSpacing="4">
+                                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                                    <icons:PackIconPhosphorIcons Kind="ArrowCounterClockwise" Width="22" Height="22"
+                                                                 Foreground="{DynamicResource Sem.Color.OnTertiaryContainer}" />
+                                    <StackPanel Grid.Column="1" Spacing="3">
+                                        <TextBlock Text="{DynamicResource Home.Recovery.Message}" TextWrapping="Wrap" FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource Sem.Color.OnTertiaryContainer}" />
+                                        <TextBlock Text="{Binding RecoveryPath, Converter={StaticResource PathToFileName}}" FontSize="12"
+                                                   ToolTip.Tip="{Binding RecoveryPath}" TextTrimming="CharacterEllipsis"
+                                                   Foreground="{DynamicResource Sem.Color.OnTertiaryContainer}" />
+                                    </StackPanel>
+                                </Grid>
+                                <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="6">
+                                    <Button Classes="text" Content="{DynamicResource Home.Recovery.Dismiss}"
+                                            Foreground="{DynamicResource Sem.Color.OnTertiaryContainer}" Command="{Binding DismissRecoveryCommand}" />
+                                    <Button Classes="filled" Content="{DynamicResource Home.Recovery.OpenAction}" Command="{Binding OpenRecoveryCommand}" />
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+
+                        <!-- 最近列表来自用户偏好，日期由后台读取。移除记录与打开工程有独立的触控区域。 -->
+                        <ItemsControl Grid.Row="1" ItemsSource="{Binding RecentProjects}" IsVisible="{Binding !ShowingTemplates}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:RecentProject">
+                                    <Grid ColumnDefinitions="*,Auto" Margin="0,1">
+                                        <Button Classes="fileRow" Command="{Binding $parent[UserControl].((vm:HomeViewModel)DataContext).OpenRecentCommand}"
+                                                CommandParameter="{Binding Path}" ToolTip.Tip="{Binding Path}"
+                                                AutomationProperties.Name="{Binding Path, Converter={StaticResource PathToFileName}}">
+                                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                                                <Border Classes="fileIcon">
+                                                    <icons:PackIconPhosphorIcons Kind="FileAudio" Width="21" Height="21" Foreground="{DynamicResource Sem.Color.Primary}" />
+                                                </Border>
+                                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="3">
+                                                    <TextBlock Classes="fileName" Text="{Binding Path, Converter={StaticResource PathToFileName}}" />
+                                                    <TextBlock Classes="detail" Text="{Binding Path, Converter={StaticResource PathToDirectory}}" />
+                                                </StackPanel>
+                                                <TextBlock Grid.Column="2" Classes="detail date" Text="{Binding Modified}" VerticalAlignment="Center" />
+                                            </Grid>
+                                        </Button>
+                                        <Button Grid.Column="1" Classes="icon" ToolTip.Tip="{DynamicResource Home.Recent.Remove}"
+                                                AutomationProperties.Name="{DynamicResource Home.Recent.Remove}"
+                                                Command="{Binding $parent[UserControl].((vm:HomeViewModel)DataContext).RemoveRecentCommand}"
+                                                CommandParameter="{Binding Path}">
+                                            <icons:PackIconPhosphorIcons Kind="X" Width="17" Height="17" />
+                                        </Button>
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+
+                        <!-- 空历史与模板页共享同一套起步乐谱，不向最近记录填入示例工程。 -->
+                        <Grid Grid.Row="1" Classes="starters" RowDefinitions="*,Auto,Auto">
+                            <StackPanel Classes="emptyState" IsVisible="{Binding !ShowingTemplates}">
+                                <Grid Classes="emptyArt" HorizontalAlignment="Center">
+                                    <Border Classes="emptyFolder">
+                                        <icons:PackIconPhosphorIcons Kind="MusicNotes" Width="39" Height="39" Foreground="{DynamicResource Sem.Color.Primary}" />
+                                    </Border>
+                                    <Border Classes="clockBadge">
+                                        <icons:PackIconPhosphorIcons Kind="ClockCounterClockwise" Width="18" Height="18" Foreground="{DynamicResource Sem.Color.OnPrimary}" />
+                                    </Border>
+                                </Grid>
+                                <TextBlock Classes="emptyMessage" Text="{DynamicResource Home.Recent.Empty}" />
+                            </StackPanel>
+                            <!-- 两张预览直接绘制待创建的音符和小节，不依赖额外的图片或示例文件。 -->
+                            <StackPanel Grid.Row="1" Classes="scoreShelf">
+                                <TextBlock Classes="sectionName" Text="{Binding Labels.StartFromTemplate}" IsVisible="{Binding !ShowingTemplates}" />
+                                <TextBlock Classes="sectionName" Text="{DynamicResource Desktop.Builtin}" IsVisible="{Binding ShowingTemplates}" />
+                                <ItemsControl ItemsSource="{Binding Starters}" Margin="-5,0">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate><UniformGrid Rows="1" Columns="2" /></ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="home:StarterProject">
+                                            <Button Classes="scoreTile" Command="{Binding $parent[UserControl].((vm:HomeViewModel)DataContext).CreateStarterCommand}"
+                                                    CommandParameter="{Binding .}" AutomationProperties.Name="{Binding Name}"
+                                                    AutomationProperties.HelpText="{DynamicResource Home.Action.OpenTemplate}">
+                                                <Grid RowDefinitions="Auto,Auto,Auto" IsHitTestVisible="False">
+                                                    <Border Classes="preview">
+                                                        <home:StarterScore Project="{Binding .}" NoteBrush="{DynamicResource Sem.Color.Primary}" />
+                                                    </Border>
+                                                    <TextBlock Grid.Row="1" Classes="scoreName" Text="{Binding Name}" />
+                                                    <TextBlock Grid.Row="2" Classes="detail meter" Text="{Binding Meter}" />
+                                                </Grid>
+                                            </Button>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                            <!-- 本地模板与内置模板分开；管理动作复用原来的打开与删除弹窗。 -->
+                            <StackPanel Grid.Row="2" Margin="0,12,0,0" IsVisible="{Binding ShowingTemplates}">
+                                <Grid ColumnDefinitions="*,Auto" MinHeight="44">
+                                    <TextBlock Classes="sectionName" Text="{Binding Labels.MyTemplates}" VerticalAlignment="Center" />
+                                    <Button Grid.Column="1" Classes="text" Content="{Binding Labels.Manage}" Command="{Binding ManageTemplatesCommand}"
+                                            IsVisible="{Binding Templates.Count, Converter={StaticResource CountNonZero}}" />
+                                </Grid>
+                                <TextBlock Text="{DynamicResource ProjectTemplates.Empty}" TextWrapping="Wrap" FontSize="13" LineHeight="21"
+                                           Margin="2,0,2,6" Foreground="{DynamicResource Sem.Color.OnSurfaceVariant}"
+                                           IsVisible="{Binding Templates.Count, Converter={StaticResource CountZero}}" />
+                                <ItemsControl ItemsSource="{Binding Templates}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="x:String">
+                                            <Button Classes="fileRow" Command="{Binding $parent[UserControl].((vm:HomeViewModel)DataContext).OpenTemplateCommand}"
+                                                    CommandParameter="{Binding .}" AutomationProperties.Name="{Binding Converter={StaticResource PathToFileName}}">
+                                                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                                                    <Border Classes="fileIcon">
+                                                        <icons:PackIconPhosphorIcons Kind="SquaresFour" Width="21" Height="21" Foreground="{DynamicResource Sem.Color.Primary}" />
+                                                    </Border>
+                                                    <TextBlock Grid.Column="1" Classes="fileName" VerticalAlignment="Center" Text="{Binding Converter={StaticResource PathToFileName}}" />
+                                                    <icons:PackIconPhosphorIcons Grid.Column="2" Kind="CaretRight" Width="16" Height="16" Foreground="{DynamicResource Sem.Color.OnSurfaceVariant}" />
+                                                </Grid>
+                                            </Button>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </Grid>
+                    </Grid>
+                </ScrollViewer>
+            </Grid>
+        </Border>
+
+        <!-- 手机底部便于单手切换，横屏或平板改为工作区左侧导航，超矮窗口可单独滚动。 -->
+        <ScrollViewer Grid.Row="2" x:Name="NavigationHost" Classes="navigation" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Hidden">
+            <UniformGrid x:Name="Navigation" Rows="1" Columns="3" VerticalAlignment="Top">
+                <Button Classes="destination" Classes.selected="{Binding !ShowingTemplates}" Click="RecentClick"
+                        AutomationProperties.Name="{DynamicResource Home.Recent.Title}">
+                    <StackPanel Classes="navLabel">
+                        <icons:PackIconPhosphorIcons Kind="ClockCounterClockwise" Width="21" Height="21" />
+                        <TextBlock Text="{DynamicResource Home.Recent.Title}" />
+                    </StackPanel>
+                </Button>
+                <Button Classes="destination" Classes.selected="{Binding ShowingTemplates}" Click="TemplatesClick"
+                        AutomationProperties.Name="{DynamicResource ProjectTemplates.Title}">
+                    <StackPanel Classes="navLabel">
+                        <icons:PackIconPhosphorIcons Kind="SquaresFour" Width="21" Height="21" />
+                        <TextBlock Text="{DynamicResource Desktop.Templates}" />
+                    </StackPanel>
+                </Button>
+                <Button Classes="destination" Command="{Binding SingersCommand}" AutomationProperties.Name="{DynamicResource SingerManagement.Title}">
+                    <StackPanel Classes="navLabel">
+                        <icons:PackIconPhosphorIcons Kind="MicrophoneStage" Width="21" Height="21" />
+                        <TextBlock Text="{DynamicResource Home.Action.Singers}" />
+                    </StackPanel>
+                </Button>
+            </UniformGrid>
+        </ScrollViewer>
+    </Grid>
+</UserControl>

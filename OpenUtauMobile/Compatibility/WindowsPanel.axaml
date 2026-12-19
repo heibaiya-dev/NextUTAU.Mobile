@@ -1,0 +1,116 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:dialogs="using:OpenUtauMobile.Controls"
+             xmlns:local="using:OpenUtauMobile.Compatibility"
+             xmlns:icons="https://github.com/MahApps/IconPacks.Avalonia"
+             x:Class="OpenUtauMobile.Compatibility.WindowsPanel"
+             x:DataType="local:WindowsPanelModel"
+             Classes="PopupDialogRoot DialogHeightAdaptive" MaxHeight="640">
+    <UserControl.Styles>
+        <Style Selector="TextBlock.heading">
+            <Setter Property="FontSize" Value="16" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="Foreground" Value="{DynamicResource Sem.Color.OnSurface}" />
+        </Style>
+        <Style Selector="TextBlock.hint">
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="LineHeight" Value="19" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="Foreground" Value="{DynamicResource Sem.Color.OnSurfaceVariant}" />
+        </Style>
+        <Style Selector="Button.action">
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="MinHeight" Value="48" />
+            <Setter Property="Padding" Value="6,6" />
+            <Setter Property="CornerRadius" Value="12" />
+        </Style>
+        <Style Selector="Border.section">
+            <Setter Property="Background" Value="{DynamicResource Sem.Color.SurfaceContainerLow}" />
+            <Setter Property="CornerRadius" Value="16" />
+            <Setter Property="Padding" Value="12" />
+            <Setter Property="VerticalAlignment" Value="Top" />
+        </Style>
+    </UserControl.Styles>
+
+    <!-- 统一弹窗固定标题和关闭键；正文整体滚动，矮屏也能访问全部操作和说明。 -->
+    <dialogs:DialogShell Header="{Binding Title}" CloseCommand="{Binding CloseCommand}">
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+            <Grid x:Name="Workspace" IsEnabled="{Binding !Busy}" Margin="16,2,16,16"
+                  ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="12" RowSpacing="12">
+                <!-- 安装状态与操作取自同一次本机检查。默认只读，在线下载另有确认。 -->
+                <Border x:Name="RuntimeSection" Grid.ColumnSpan="2" Classes="section">
+                    <StackPanel Spacing="8">
+                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                            <icons:PackIconPhosphorIcons Kind="Cpu" Width="22" Height="22" />
+                            <StackPanel Grid.Column="1" Spacing="2">
+                                <TextBlock Classes="heading" Text="Boxedwine + Wine 11" />
+                                <TextBlock FontSize="13" FontWeight="Medium" TextWrapping="Wrap"
+                                           Foreground="{DynamicResource Sem.Color.Primary}" Text="{Binding Status}" />
+                            </StackPanel>
+                        </Grid>
+                        <TextBlock Classes="hint" Text="{Binding Support}" />
+                        <StackPanel Spacing="8" IsVisible="{Binding !Installed}">
+                            <TextBlock Classes="hint" Text="{Binding Space}" />
+                            <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+                                <Button Classes="filled action" Command="{Binding DownloadCommand}" Content="{Binding Download}" />
+                                <Button Grid.Column="1" Classes="outlined action" Command="{Binding OfflineCommand}" Content="{Binding Offline}" />
+                            </Grid>
+                        </StackPanel>
+                        <TextBlock Classes="hint" Text="{Binding Performance}" />
+                        <dialogs:DialogActionRow Spacing="4">
+                            <Button Classes="text action" Content="{Binding Sources}" Command="{Binding SourcesCommand}" />
+                            <Button Classes="text action" Foreground="{DynamicResource Sem.Color.Error}"
+                                    IsVisible="{Binding Installed}" Command="{Binding UninstallCommand}" Content="{DynamicResource Common.Uninstall}" />
+                        </dialogs:DialogActionRow>
+                    </StackPanel>
+                </Border>
+
+                <!-- 程序独立于兼容层。未装时允许导入与移除，测试仅在运行时就绪后开放。 -->
+                <Border x:Name="ProgramSection" Grid.Row="1" Grid.ColumnSpan="2" Classes="section">
+                    <StackPanel Spacing="8">
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                            <TextBlock Classes="heading" VerticalAlignment="Center" Text="{Binding ProgramsTitle}" />
+                            <Border Grid.Column="1" CornerRadius="12" Background="{DynamicResource Sem.Color.PrimaryContainer}" Padding="8,3" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding Programs.Length}" FontSize="13" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource Sem.Color.OnPrimaryContainer}" />
+                            </Border>
+                        </Grid>
+                        <Button Classes="tonal action" Command="{Binding ImportCommand}" AutomationProperties.Name="{Binding Import}">
+                            <StackPanel Orientation="Horizontal" Spacing="7">
+                                <icons:PackIconPhosphorIcons Kind="FolderOpen" Width="20" Height="20" />
+                                <TextBlock VerticalAlignment="Center" Text="{Binding Import}" />
+                            </StackPanel>
+                        </Button>
+                        <TextBlock Classes="hint" Text="{Binding Trust}" />
+                        <ItemsControl ItemsSource="{Binding Programs}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="local:WindowsProgramRow">
+                                    <!-- 文件名和轨道设置中的唯一标识同时展示，避免混淆同名的不同版本。 -->
+                                    <Grid RowDefinitions="Auto,Auto,Auto" RowSpacing="4" Margin="0,4,0,0">
+                                        <Border Height="1" Background="{DynamicResource Sem.Color.OutlineVariant}" Margin="0,0,0,6" />
+                                        <StackPanel Grid.Row="1" Spacing="2">
+                                            <TextBlock FontWeight="SemiBold" TextWrapping="Wrap" Text="{Binding Name}" />
+                                            <SelectableTextBlock Text="{Binding Choice}" TextWrapping="Wrap" FontSize="12"
+                                                                 Foreground="{DynamicResource Sem.Color.OnSurfaceVariant}" />
+                                        </StackPanel>
+                                        <Grid Grid.Row="2" ColumnDefinitions="*,*" ColumnSpacing="8">
+                                            <Button Classes="outlined action" Content="{Binding Test}" IsEnabled="{Binding CanTest}"
+                                                    Command="{Binding $parent[UserControl].((local:WindowsPanelModel)DataContext).TestCommand}"
+                                                    CommandParameter="{Binding Item}" />
+                                            <Button Grid.Column="1" Classes="text action" Content="{Binding Remove}"
+                                                    Foreground="{DynamicResource Sem.Color.Error}"
+                                                    Command="{Binding $parent[UserControl].((local:WindowsPanelModel)DataContext).RemoveCommand}"
+                                                    CommandParameter="{Binding Item}" />
+                                        </Grid>
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <TextBlock Classes="hint" Text="{Binding Usage}" />
+                    </StackPanel>
+                </Border>
+            </Grid>
+        </ScrollViewer>
+    </dialogs:DialogShell>
+</UserControl>

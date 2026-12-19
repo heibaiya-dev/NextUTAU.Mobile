@@ -1,0 +1,6 @@
+name=Aurora Vowels
+image=nextutau.png
+author=NextUTAU Mobile
+voice=Formant synthesizer
+sample=a.wav
+version=1.0

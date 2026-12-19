@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+    <PropertyGroup>
+        <TargetFramework>net10.0</TargetFramework>
+        <Nullable>enable</Nullable>
+        <CoreAssembly Condition="'$(CoreAssembly)' == ''">$(MSBuildThisFileDirectory)../../OpenUtau.Core/bin/Release/net10.0/OpenUtau.Core.dll</CoreAssembly>
+    </PropertyGroup>
+    <ItemGroup>
+        <!-- 只引用宿主的接口和渲染实现，不随示例分发另一份 Core。 -->
+        <Reference Include="OpenUtau.Core" HintPath="$(CoreAssembly)" Private="false" />
+    </ItemGroup>
+</Project>

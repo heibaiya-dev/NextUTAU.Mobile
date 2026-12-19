@@ -1,0 +1,116 @@
+<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <StyleInclude Source="/DesktopAgent/Styles/AssistantControlSizing.axaml"/>
+  <!-- 沿用桌面工具栏的图标与排版；手机扩大实际命中区，不放大线框图标。 -->
+  <Style Selector="Border.agentHeader"><Setter Property="Padding" Value="16,5,8,3"/></Style>
+  <Style Selector="Button.agentGhost, ToggleButton.agentGhost, Button.agentRow">
+    <Setter Property="MinHeight" Value="42"/><Setter Property="MinWidth" Value="0"/>
+    <Setter Property="Padding" Value="8,4"/><Setter Property="CornerRadius" Value="9"/>
+    <Setter Property="Background" Value="Transparent"/><Setter Property="BorderThickness" Value="0"/>
+    <Setter Property="VerticalContentAlignment" Value="Center"/><Setter Property="FontSize" Value="13"/>
+    <Setter Property="Foreground" Value="{DynamicResource Sem.Color.OnSurface}"/>
+  </Style>
+  <Style Selector="Button.agentRow">
+    <Setter Property="HorizontalAlignment" Value="Stretch"/><Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+    <Setter Property="MinHeight" Value="48"/><Setter Property="Padding" Value="8,8"/><Setter Property="FontSize" Value="13"/>
+  </Style>
+  <Style Selector="Button.agentGhost:pointerover /template/ ContentPresenter#PART_ContentPresenter,
+                   ToggleButton.agentGhost:pointerover /template/ ContentPresenter#PART_ContentPresenter,
+                   Button.agentRow:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource AgentHoverBrush}"/>
+  </Style>
+  <Style Selector="Button.agentGhost.active, ToggleButton.agentGhost.active">
+    <Setter Property="Background" Value="{DynamicResource AgentAccentSoftBrush}"/>
+    <Setter Property="Foreground" Value="{DynamicResource AgentAccentBrush}"/>
+  </Style>
+  <Style Selector="ToggleButton.agentGhost:checked /template/ ContentPresenter#PART_ContentPresenter,
+                   ToggleButton.agentGhost:checked:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Foreground" Value="{DynamicResource AgentAccentBrush}"/>
+    <Setter Property="Background" Value="{DynamicResource AgentAccentSoftBrush}"/>
+  </Style>
+  <Style Selector="Button.agentIcon, ToggleButton.agentIcon">
+    <Setter Property="Width" Value="44"/><Setter Property="Height" Value="44"/><Setter Property="MinWidth" Value="0"/>
+    <Setter Property="Padding" Value="0"/><Setter Property="HorizontalContentAlignment" Value="Center"/>
+    <Setter Property="VerticalContentAlignment" Value="Center"/>
+  </Style>
+  <Style Selector="PathIcon"><Setter Property="Width" Value="15"/><Setter Property="Height" Value="15"/></Style>
+  <Style Selector="Grid.agentToolbar Button.agentGhost">
+    <Setter Property="Foreground" Value="{DynamicResource Sem.Color.OnSurfaceVariant}"/>
+    <Setter Property="Height" Value="44"/>
+  </Style>
+  <Style Selector="Grid.agentToolbar Button.agentGhost.active"><Setter Property="Foreground" Value="{DynamicResource AgentAccentBrush}"/></Style>
+  <Style Selector="Grid.agentToolbar Button.agentIcon"><Setter Property="Width" Value="44"/></Style>
+  <Style Selector="Path.agentLineIcon">
+    <Setter Property="Width" Value="18"/><Setter Property="Height" Value="18"/>
+    <Setter Property="Stretch" Value="Uniform"/><Setter Property="StrokeThickness" Value="1.6"/>
+    <Setter Property="StrokeLineCap" Value="Round"/><Setter Property="StrokeJoin" Value="Round"/>
+    <Setter Property="Stroke" Value="{ReflectionBinding $parent[Button].Foreground}"/>
+  </Style>
+  <Style Selector="Grid#OperatePage.welcome"><Setter Property="VerticalAlignment" Value="Center"/></Style>
+  <Style Selector="Button.agentShortcut">
+    <Setter Property="Background" Value="{DynamicResource AgentCardBrush}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource AgentStrokeBrush}"/>
+    <Setter Property="Foreground" Value="{DynamicResource Sem.Color.OnSurfaceVariant}"/>
+    <Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="21"/>
+    <Setter Property="Margin" Value="3,2"/><Setter Property="Padding" Value="9,5"/>
+  </Style>
+  <Style Selector="Button.agentShortcut PathIcon"><Setter Property="Width" Value="13"/><Setter Property="Height" Value="13"/></Style>
+  <Style Selector="TextBlock.agentTitle"><Setter Property="FontSize" Value="22"/><Setter Property="FontWeight" Value="SemiBold"/></Style>
+  <Style Selector="TextBlock.agentMeta, SelectableTextBlock.agentMeta">
+    <Setter Property="FontSize" Value="12"/><Setter Property="LineHeight" Value="18"/>
+    <Setter Property="Foreground" Value="{DynamicResource Sem.Color.OnSurfaceVariant}"/>
+  </Style>
+  <Style Selector="TextBlock.agentSection">
+    <Setter Property="Margin" Value="8,8,4,4"/><Setter Property="FontSize" Value="12"/><Setter Property="FontWeight" Value="SemiBold"/>
+    <Setter Property="Foreground" Value="{DynamicResource SystemControlForegroundBaseMediumBrush}"/>
+  </Style>
+  <Style Selector="Border.agentDrawer">
+    <Setter Property="Padding" Value="10"/><Setter Property="CornerRadius" Value="14"/>
+    <Setter Property="Background" Value="{DynamicResource AgentSurfaceBrush}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource AgentDividerBrush}"/><Setter Property="BorderThickness" Value="1"/>
+  </Style>
+  <Style Selector="Border.agentInset">
+    <Setter Property="Padding" Value="10"/><Setter Property="CornerRadius" Value="10"/>
+    <Setter Property="Background" Value="{DynamicResource AgentSubtleBrush}"/>
+  </Style>
+  <Style Selector="Border.agentInset.failed">
+    <Setter Property="BorderThickness" Value="2,0,0,0"/><Setter Property="BorderBrush" Value="{DynamicResource SystemControlErrorTextForegroundBrush}"/>
+  </Style>
+  <Style Selector="TextBox.agentComposerInput">
+    <Setter Property="Background" Value="Transparent"/><Setter Property="Padding" Value="6"/>
+    <Setter Property="VerticalContentAlignment" Value="Top"/><Setter Property="BorderThickness" Value="0"/>
+    <Setter Property="PlaceholderForeground" Value="{DynamicResource SystemControlForegroundBaseMediumBrush}"/>
+  </Style>
+  <Style Selector="TextBox.agentComposerInput /template/ Border#PART_BorderElement,
+                   TextBox.agentComposerInput:pointerover /template/ Border#PART_BorderElement,
+                   TextBox.agentComposerInput:focus /template/ Border#PART_BorderElement">
+    <Setter Property="Background" Value="Transparent"/><Setter Property="BorderThickness" Value="0"/>
+  </Style>
+  <Style Selector="Border#AgentComposer">
+    <Setter Property="BorderBrush" Value="{DynamicResource AgentDividerBrush}"/>
+    <Setter Property="Margin" Value="12,8,12,12"/>
+  </Style>
+  <Style Selector="Border#AgentComposer:focus-within"><Setter Property="BorderBrush" Value="{DynamicResource AgentAccentBrush}"/></Style>
+  <Style Selector="ToggleButton.agentToolSummary">
+    <Setter Property="Background" Value="{DynamicResource AgentSubtleBrush}"/>
+  </Style>
+  <Style Selector="Border.agentToolDetail">
+    <Setter Property="Margin" Value="1,2,1,2"/><Setter Property="Padding" Value="8,6"/>
+    <Setter Property="CornerRadius" Value="5"/><Setter Property="Background" Value="{DynamicResource AgentSubtleBrush}"/>
+  </Style>
+  <Style Selector="Border.agentToolDetail.failed">
+    <Setter Property="BorderThickness" Value="2,0,0,0"/><Setter Property="BorderBrush" Value="{DynamicResource SystemControlErrorTextForegroundBrush}"/>
+  </Style>
+  <Style Selector="PathIcon.agentToolChevron.expanded"><Setter Property="RenderTransform" Value="rotate(90deg)"/></Style>
+  <Style Selector="Border.transcribeFooter"><Setter Property="Padding" Value="16,10,16,14"/></Style>
+  <!-- 窄屏仍然保留全部模式、模型、追踪和发送入口。短屏只省略装饰区，操作可从加号面板进入。 -->
+  <Style Selector="Border.narrow Border.agentHeader"><Setter Property="Padding" Value="12,4,4,2"/></Style>
+  <Style Selector="Border.narrow Border#AgentComposer"><Setter Property="Margin" Value="8,6,8,9"/></Style>
+  <Style Selector="Border.narrow Button.agentShortcut"><Setter Property="Padding" Value="7,5"/></Style>
+  <Style Selector="Border.compact Border.agentHeader"><Setter Property="Padding" Value="12,0,4,0"/></Style>
+  <Style Selector="Border.compact Border#AgentComposer"><Setter Property="Margin" Value="8,4,8,5"/></Style>
+  <Style Selector="Border.compact Border.transcribeFooter"><Setter Property="Padding" Value="12,4,12,6"/></Style>
+  <Style Selector="Border.compact Viewbox.agentBrand"><Setter Property="MaxHeight" Value="30"/></Style>
+  <Style Selector="Border.short Viewbox.agentBrand, Border.short Border.agentContextChip, Border.short ScrollViewer.quickActions">
+    <Setter Property="IsVisible" Value="False"/>
+  </Style>
+</Styles>
