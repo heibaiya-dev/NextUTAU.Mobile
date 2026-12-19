@@ -22,7 +22,6 @@ public static class FilePicker
     {
         if (UseInternalPicker)
         {
-            if (!CheckAndRequestStoragePermission()) return [];
             return await RunOnUiThreadAsync(() => PopupService.Show<string[]>(
                 new FilePickerPopup(), new MultiFilePickerViewModel(title, filters))) ?? [];
         }
@@ -49,31 +48,12 @@ public static class FilePicker
                                                      || OperatingSystem.IsWindows()
 #endif
         ));
-    /// <summary>
-    /// 权限检查
-    /// </summary>
-    /// <returns></returns>
-    private static bool CheckAndRequestStoragePermission()
-    {
-        // 浏览器与 iOS 仅访问应用目录，不申请设备文件系统权限。
-        if (FilePickerWorkspace.IsSandboxed) return true;
-        IExternalStorageService? service = ServiceHub.ExternalStorageService;
-        if (service == null) return false;
-        if (!service.HasManageExternalStoragePermissionAsync())
-        {
-            service.RequestManageExternalStoragePermission();
-            return false;
-        }
-
-        return true;
-    }
 
     /// <summary>
     /// 使用内置文件选择器
     /// </summary>
     private static async Task<string> PickSingleFileInternalAsync(string title, string[] filters)
     {
-        if (!CheckAndRequestStoragePermission()) return string.Empty;
         string? result = await RunOnUiThreadAsync(() =>
             PopupService.Show<string>(new FilePickerPopup(), new FilePickerPopupViewModel(title, filters)));
         return result ?? string.Empty;
@@ -119,7 +99,6 @@ public static class FilePicker
     /// </summary>
     private static async Task<string> PickFolderInternalAsync(string title)
     {
-        if (!CheckAndRequestStoragePermission()) return string.Empty;
         string? result = await RunOnUiThreadAsync(() =>
             PopupService.Show<string>(new FilePickerPopup(), new FolderPickerViewModel(title)));
         return result ?? string.Empty;
@@ -165,7 +144,6 @@ public static class FilePicker
     {
         if (UseInternalPicker)
         {
-            if (!CheckAndRequestStoragePermission()) return string.Empty;
             string? result = await RunOnUiThreadAsync(() =>
                 PopupService.Show<string?>(new FilePickerPopup(),
                     new FileSavePickerViewModel(title, extension, initialPath, defaultFileName)));

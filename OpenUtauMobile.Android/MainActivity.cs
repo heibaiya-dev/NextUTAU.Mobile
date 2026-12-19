@@ -128,11 +128,27 @@ public class MainActivity : AvaloniaMainActivity
         ServiceHub.PlatformDisplayService?.Refresh();
     }
 
+    /// <summary>用户可在系统设置停留任意时长，回到应用时再更新选择器。</summary>
+    protected override void OnResume()
+    {
+        base.OnResume();
+        (ServiceHub.ExternalStorageService as AndroidExternalStorageService)?.OnResumed();
+    }
+
+    /// <summary>转交旧版 Android 的权限结果，保留框架对其他权限的处理。</summary>
+    public override void OnRequestPermissionsResult(int requestCode, string[] permissions, Permission[] grantResults)
+    {
+        base.OnRequestPermissionsResult(requestCode, permissions, grantResults);
+        (ServiceHub.ExternalStorageService as AndroidExternalStorageService)?.OnPermissionResult(requestCode);
+    }
+
     protected override void OnDestroy()
     {
         if (ReferenceEquals(_currentActivity, this))
         {
             if (!IsChangingConfigurations && Compatibility.WindowsBridge.Runtime is { } runtime) _ = runtime.StopAsync();
+            if (!IsChangingConfigurations)
+                (ServiceHub.ExternalStorageService as AndroidExternalStorageService)?.CancelPending();
             _currentActivity = null;
         }
 

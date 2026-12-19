@@ -98,6 +98,12 @@
             </StackPanel>
         </dialogs:DialogShell.Footer>
         <DockPanel>
+            <!-- Android 未授权时可手动重试；已授权时在手机存储和应用目录间切换。 -->
+            <Button DockPanel.Dock="Top" IsVisible="{Binding ShowStorageAction}"
+                    Command="{Binding SwitchStorageCommand}" Classes="tonal"
+                    HorizontalAlignment="Stretch" MinHeight="44" Margin="24,0,24,4">
+                <TextBlock Text="{Binding StorageActionLabel}" TextWrapping="Wrap" TextAlignment="Center"/>
+            </Button>
             <!-- 当前目录路径和目录操作 -->
             <Border Classes="DialogBodyBorder" DockPanel.Dock="Top">
                 <Grid ColumnDefinitions="Auto,*,Auto">

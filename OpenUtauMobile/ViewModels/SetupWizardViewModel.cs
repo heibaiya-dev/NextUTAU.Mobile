@@ -54,14 +54,15 @@ public class SetupWizardViewModel : PopupViewModelBase
         UseExternalPath = !string.IsNullOrEmpty(ExternalPath);
 
         bool isAndroid = OperatingSystem.IsAndroid();
+        bool granted = isAndroid && ServiceHub.ExternalStorageService?.HasAccess == true;
         StoragePermission = new PermissionItem
         {
             Title = L.S("SetupWizard.Step1.Card.Storage"),
             Description = L.S("SetupWizard.Step1.Card.Storage.Desc"),
             IsApplicable = isAndroid,
-            IsGranted = isAndroid && HasStoragePermission(),
+            IsGranted = granted,
             ButtonText = isAndroid
-                ? (HasStoragePermission() ? L.S("SetupWizard.Step1.PermissionGranted") : L.S("SetupWizard.Step1.Grant"))
+                ? (granted ? L.S("SetupWizard.Step1.PermissionGranted") : L.S("SetupWizard.Step1.Grant"))
                 : string.Empty,
             GrantCommand = ReactiveCommand.CreateFromTask(GrantStoragePermissionAsync)
         };
@@ -138,6 +139,7 @@ public class SetupWizardViewModel : PopupViewModelBase
     private async Task SelectFolderAsync()
     {
         string path = await FilePicker.PickFolderAsync(L.S("FilePicker.SelectSingerDir"));
+        RefreshPermission();
         if (!string.IsNullOrEmpty(path))
         {
             ExternalPath = path;
@@ -149,30 +151,16 @@ public class SetupWizardViewModel : PopupViewModelBase
         }
     }
 
-    private static bool HasStoragePermission()
+    private void RefreshPermission()
     {
-        return ServiceHub.ExternalStorageService?.HasManageExternalStoragePermissionAsync() ?? false;
+        StoragePermission.IsGranted = ServiceHub.ExternalStorageService?.HasAccess == true;
+        StoragePermission.ButtonText = L.S(StoragePermission.IsGranted
+            ? "SetupWizard.Step1.PermissionGranted" : "SetupWizard.Step1.Grant");
     }
 
     private async Task GrantStoragePermissionAsync()
     {
-        ServiceHub.ExternalStorageService?.RequestManageExternalStoragePermission();
-        await Task.Delay(500);
-        for (int i = 0; i < 20; i++)
-        {
-            if (HasStoragePermission())
-            {
-                StoragePermission.IsGranted = true;
-                StoragePermission.ButtonText = L.S("SetupWizard.Step1.PermissionGranted");
-                return;
-            }
-            await Task.Delay(300);
-        }
-
-        if (HasStoragePermission())
-        {
-            StoragePermission.IsGranted = true;
-            StoragePermission.ButtonText = L.S("SetupWizard.Step1.PermissionGranted");
-        }
+        await StorageAccess.RequestAsync();
+        RefreshPermission();
     }
 }

@@ -70,6 +70,9 @@ public abstract class FilePickerBaseViewModel : PopupViewModelBase
     public ReactiveCommand<FileSystemInfo, Unit> SelectItemCommand { get; }
     public ReactiveCommand<Unit, Unit> GoUpCommand { get; }
     public ReactiveCommand<Unit, Unit> CloseCommand { get; }
+    public ReactiveCommand<Unit, Unit> SwitchStorageCommand { get; }
+    public bool ShowStorageAction => OperatingSystem.IsAndroid() && Services.ServiceHub.ExternalStorageService != null;
+    [Reactive] public string StorageActionLabel { get; private set; } = string.Empty;
 
     /// <summary>在当前目录新建文件夹。</summary>
     public ReactiveCommand<Unit, Unit> CreateFolderCommand { get; }
@@ -120,6 +123,7 @@ public abstract class FilePickerBaseViewModel : PopupViewModelBase
 
         SelectItemCommand = ReactiveCommand.Create<FileSystemInfo>(SelectItem);
         GoUpCommand = ReactiveCommand.Create(() => { TryGoUp(); });
+        SwitchStorageCommand = ReactiveCommand.CreateFromTask(SwitchStorageAsync);
         CloseCommand = ReactiveCommand.Create(() => ClosePicker(null));
         DirectoryActionsAvailable = this.WhenAnyValue(x => x.IsDirectoryAvailable, x => x.IsLoading,
             x => x.IsHandlingDirectoryAction, (available, loading, handling) => available && !loading && !handling);
@@ -179,6 +183,22 @@ public abstract class FilePickerBaseViewModel : PopupViewModelBase
         catch (IOException) when (Path.Exists(path)) { return false; }
         return true;
     }
+
+    /// <summary>当前选择器原地切换目录，保留筛选条件、勾选项和未提交的文件名。</summary>
+    private async Task SwitchStorageAsync()
+    {
+        if (!ShowStorageAction || IsClosed || IsHandlingDirectoryAction) return;
+        bool needsPermission = FilePickerWorkspace.IsSandboxed;
+        if (needsPermission && !await StorageAccess.RequestAsync()) return;
+        if (IsClosed) return;
+        string directory = needsPermission || InWorkspace ? DeviceRoot : FilePickerWorkspace.Root;
+        if (directory == CurrentPath) await RefreshItemsAsync();
+        else CurrentPath = directory;
+    }
+
+    private const string DeviceRoot = "/sdcard";
+    private bool InWorkspace => CurrentPath == FilePickerWorkspace.Root ||
+        CurrentPath.StartsWith(FilePickerWorkspace.Root + Path.DirectorySeparatorChar, StringComparison.Ordinal);
 
     /// <summary>在后台准备排序后的目录行，UI 仅发布当前请求的结果。</summary>
     public async Task RefreshItemsAsync()
@@ -250,7 +270,12 @@ public abstract class FilePickerBaseViewModel : PopupViewModelBase
         finally
         {
             if (!token.IsCancellationRequested && !IsClosed)
+            {
                 IsLoading = false;
+                if (ShowStorageAction)
+                    StorageActionLabel = FilePickerWorkspace.IsSandboxed ? StorageAccess.Labels.Grant
+                        : InWorkspace ? StorageAccess.Labels.Device : StorageAccess.Labels.Workspace;
+            }
         }
     }
 
@@ -300,7 +325,7 @@ public abstract class FilePickerBaseViewModel : PopupViewModelBase
 
     /// <summary>默认浏览目录仅做路径计算，不在 UI 检查磁盘。</summary>
     private static string DefaultDirectory => FilePickerWorkspace.IsSandboxed ? FilePickerWorkspace.Root
-        : OperatingSystem.IsAndroid() ? "/sdcard"
+        : OperatingSystem.IsAndroid() ? DeviceRoot
         : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
 
     /// <summary>准备完毕并可直接绑定的目录快照。</summary>
@@ -382,6 +407,7 @@ public abstract class FilePickerBaseViewModel : PopupViewModelBase
     private bool TryGoUp()
     {
         if (string.IsNullOrWhiteSpace(CurrentPath) ||
+            (OperatingSystem.IsAndroid() && (CurrentPath == DeviceRoot || CurrentPath == FilePickerWorkspace.Root)) ||
             (FilePickerWorkspace.IsSandboxed && CurrentPath == FilePickerWorkspace.Root)) return false;
         DirectoryInfo? parentDir = Directory.GetParent(CurrentPath);
         if (parentDir == null) return false;

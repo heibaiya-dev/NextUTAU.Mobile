@@ -23,6 +23,7 @@ public class HomeViewModel : NavigateViewModelBase
 {
     private static readonly TimeSpan backPressInterval = TimeSpan.FromMilliseconds(2000);
     private DateTime? _lastBackPressedTime;
+    private bool showingStartup;
 
     public ReactiveCommand<Unit, Unit> NewCommand { get; set; }
     public ReactiveCommand<Unit, Unit> OpenCommand { get; set; }
@@ -223,11 +224,17 @@ public class HomeViewModel : NavigateViewModelBase
         await RefreshRecentProjectsAsync();
         await RefreshTemplatesAsync();
 
-        if (Navigator.CurrentViewModel == this && !HasRecovery && Navigator.CanShowWelcome &&
-            !Preferences.Default.WelcomeGuideCompleted)
+        if (showingStartup || Navigator.CurrentViewModel != this || HasRecovery || !Navigator.CanShowWelcome) return;
+        showingStartup = true;
+        try
         {
-            await WelcomeGuide.ShowAsync();
+            await Storage.StorageAccess.OfferOnceAsync();
+            // 从系统设置返回时可能已经收到外部工程，不能再用教程挡住编辑器。
+            if (Navigator.CurrentViewModel == this && !HasRecovery && Navigator.CanShowWelcome &&
+                !Preferences.Default.WelcomeGuideCompleted)
+                await WelcomeGuide.ShowAsync();
         }
+        finally { showingStartup = false; }
     }
 
     /// <summary>在 UI 线程取列表快照，后台读修改日期，避免移动存储阻塞首次显示。</summary>

@@ -9,7 +9,7 @@ internal static class FilePickerWorkspace
 {
     /// <summary>未授予全盘权限的 Android 设备使用应用工作区，也能保存、导出与交换文件。</summary>
     public static bool IsSandboxed => OperatingSystem.IsBrowser() || OperatingSystem.IsIOS() ||
-        (OperatingSystem.IsAndroid() && Services.ServiceHub.ExternalStorageService?.HasManageExternalStoragePermissionAsync() != true);
+        (OperatingSystem.IsAndroid() && Services.ServiceHub.ExternalStorageService?.HasAccess != true);
 
     /// <summary>与沙箱文件管理器共用的工作区根目录。</summary>
     public static string Root => Path.TrimEndingDirectorySeparator(Path.GetFullPath(PathManager.Inst.RootPath));
