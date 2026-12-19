@@ -2764,4 +2764,80 @@ Applying replaces the source of this input.</value></data>
   <data name="Settings.Render.DiffSingerVarianceLocalPitchPatch" xml:space="preserve"><value>Зберігати деталі співу в невідредагованих ділянках</value></data>
   <data name="Settings.Render.DiffSingerLangCodeHide" xml:space="preserve"><value>Приховувати мовні префікси в редакторі фонем</value></data>
   <data name="Settings.File.RememberFileTypes" xml:space="preserve"><value>Запам’ятовувати файли цих форматів у списку нещодавніх</value></data>
+  <data name="Guide.Title" xml:space="preserve"><value>Перші кроки</value></data>
+  <data name="Guide.Description" xml:space="preserve"><value>Висота тону, ШІ та локальні моделі</value></data>
+  <data name="Guide.Welcome" xml:space="preserve"><value>Вітаємо в</value></data>
+  <data name="Guide.Tagline" xml:space="preserve"><value>Від першого рядка до живого вокалу.</value></data>
+  <data name="Guide.Offline" xml:space="preserve"><value>Закрийте це вікно, виберіть приклад на головній і натисніть «Відтворити». Вхід і завантаження не потрібні.</value></data>
+  <data name="Guide.Storage" xml:space="preserve"><value>Голосові банки та сховище</value></data>
+  <data name="Guide.RegistrationTitle" xml:space="preserve"><value>Ключ API DeepSeek</value></data>
+  <data name="Guide.Register" xml:space="preserve"><value>Реєстрація або вхід</value></data>
+  <data name="Guide.RegisterHint" xml:space="preserve"><value>Увійдіть на платформу DeepSeek і пройдіть перевірку.</value></data>
+  <data name="Guide.Platform" xml:space="preserve"><value>Відкрити DeepSeek</value></data>
+  <data name="Guide.CreateKey" xml:space="preserve"><value>Створіть і скопіюйте ключ</value></data>
+  <data name="Guide.CreateHint" xml:space="preserve"><value>Створіть ключ у розділі API keys. Вставте в налаштуваннях, не в текст пісні, чат чи знімок екрана.</value></data>
+  <data name="Guide.Keys" xml:space="preserve"><value>Ключі API</value></data>
+  <data name="Guide.Balance" xml:space="preserve"><value>Перевірте баланс</value></data>
+  <data name="Guide.Billing" xml:space="preserve"><value>Перевірте тарифи. Для локальної роботи ШІ не потрібен.</value></data>
+  <data name="Guide.EffortTitle" xml:space="preserve"><value>Модель і глибина аналізу</value></data>
+  <data name="Guide.Switch" xml:space="preserve"><value>У редакторі натисніть Agent, потім назву моделі під полем вводу, щоб змінити модель або глибину аналізу.</value></data>
+  <data name="Guide.Effort" xml:space="preserve"><value>Глибина аналізу</value></data>
+  <data name="Guide.low" xml:space="preserve"><value>Низька</value></data>
+  <data name="Guide.high" xml:space="preserve"><value>Висока</value></data>
+  <data name="Guide.max" xml:space="preserve"><value>Макс.</value></data>
+  <data name="Guide.lowHint" xml:space="preserve"><value>Швидка перевірка виділення або пошук інструмента.</value></data>
+  <data name="Guide.highHint" xml:space="preserve"><value>Почніть звідси. Попросіть перевірити переходи в приспіві та запропонувати зміни.</value></data>
+  <data name="Guide.maxHint" xml:space="preserve"><value>Порівняйте ритм і дихання на кількох доріжках.</value></data>
+  <data name="Guide.EffortHint" xml:space="preserve"><value>Спробуйте повзунок офлайн. Flash — для простих завдань, Pro — для складних. Глибший аналіз може потребувати більше часу й токенів.</value></data>
+  <data name="Guide.PitchTitle" xml:space="preserve"><value>Крива висоти тону</value></data>
+  <data name="Guide.Expression" xml:space="preserve"><value>Виразність</value></data>
+  <data name="Guide.PitchHint" xml:space="preserve"><value>Рухайте повзунок. Приклад працює локально й не змінює проєкт.</value></data>
+  <data name="Guide.Pitch1" xml:space="preserve"><value>1. Торкніться вокального фрагмента й виберіть ноти.</value></data>
+  <data name="Guide.Pitch2" xml:space="preserve"><value>2. Натисніть значок хвилі для налаштування вібрато й переходів. Можна вибрати весь фрагмент.</value></data>
+  <data name="Guide.Pitch3" xml:space="preserve"><value>3. Застосуйте й прослухайте. Наявні криві зберігаються. Зміни можна скасувати.</value></data>
+  <data name="Guide.SetupTitle" xml:space="preserve"><value>Налаштування ШІ</value></data>
+  <data name="Guide.Service" xml:space="preserve"><value>Сервіс ШІ</value></data>
+  <data name="Guide.Add" xml:space="preserve"><value>Додати DeepSeek</value></data>
+  <data name="Guide.Existing" xml:space="preserve"><value>Збережена модель</value></data>
+  <data name="Guide.Protected" xml:space="preserve"><value>Ключ шифрується на пристрої. Адреса:</value></data>
+  <data name="Guide.NoStorage" xml:space="preserve"><value>Немає захищеного сховища. Виберіть наявний сервіс або пропустіть крок.</value></data>
+  <data name="Guide.Model" xml:space="preserve"><value>Типова модель</value></data>
+  <data name="Guide.Default" xml:space="preserve"><value>Типове значення</value></data>
+  <data name="Guide.Providers" xml:space="preserve"><value>Інші сервіси</value></data>
+  <data name="Guide.Test" xml:space="preserve"><value>Перевірити зв’язок</value></data>
+  <data name="Guide.Cost" xml:space="preserve"><value>Надішлеться коротке повідомлення. Можлива невелика плата.</value></data>
+  <data name="Guide.Testing" xml:space="preserve"><value>Перевірка зв’язку…</value></data>
+  <data name="Guide.Success" xml:space="preserve"><value>З’єднання є. Збережіть модель.</value></data>
+  <data name="Guide.Timeout" xml:space="preserve"><value>Перевірку скасовано або час вичерпано.</value></data>
+  <data name="Guide.Failed" xml:space="preserve"><value>Перевірте мережу, ключ, доступ і баланс.</value></data>
+  <data name="Guide.Unavailable" xml:space="preserve"><value>Виберіть доступну модель.</value></data>
+  <data name="Guide.InvalidKey" xml:space="preserve"><value>Вставте ключ повністю або пропустіть крок.</value></data>
+  <data name="Guide.ServiceError" xml:space="preserve"><value>Перевірте сховище ключів і вільне місце.</value></data>
+  <data name="Guide.ResourcesTitle" xml:space="preserve"><value>Локальні моделі</value></data>
+  <data name="Guide.ResourceHint" xml:space="preserve"><value>Завантажаться лише позначені групи. Використовуйте Wi-Fi або завантажте пізніше в налаштуваннях.</value></data>
+  <data name="Guide.Separation" xml:space="preserve"><value>Відокремлення вокалу · UVR-MDX</value></data>
+  <data name="Guide.Transcribe" xml:space="preserve"><value>Ноти й тон · GAME, RMVPE, CREPE</value></data>
+  <data name="Guide.Alternate" xml:space="preserve"><value>Інший алгоритм · SOME</value></data>
+  <data name="Guide.Render" xml:space="preserve"><value>Синтез і ритм</value></data>
+  <data name="Guide.G2p" xml:space="preserve"><value>Вимова · G2P</value></data>
+  <data name="Guide.Vogen" xml:space="preserve"><value>Vogen · Китайська й кантонська</value></data>
+  <data name="Guide.Checking" xml:space="preserve"><value>Перевірка моделей…</value></data>
+  <data name="Guide.CheckFailed" xml:space="preserve"><value>Не всі моделі перевірено. Повторимо під час завантаження.</value></data>
+  <data name="Guide.Ready" xml:space="preserve"><value>Готово</value></data>
+  <data name="Guide.Installed" xml:space="preserve"><value>Вибрані моделі готові.</value></data>
+  <data name="Guide.Select" xml:space="preserve"><value>Виберіть групу або відкладіть завантаження.</value></data>
+  <data name="Guide.Verify" xml:space="preserve"><value>Перевірка…</value></data>
+  <data name="Guide.Cancelled" xml:space="preserve"><value>Скасовано. Завантажені моделі збережено.</value></data>
+  <data name="Guide.RetryHint" xml:space="preserve"><value>Перевірте мережу й місце та повторіть:</value></data>
+  <data name="Guide.OpenFailed" xml:space="preserve"><value>Відкрийте в браузері:</value></data>
+  <data name="Guide.GuideError" xml:space="preserve"><value>Спробуйте знову або відкрийте посібник у налаштуваннях.</value></data>
+  <data name="Guide.SkipLessons" xml:space="preserve"><value>Пропустити</value></data>
+  <data name="Guide.SkipAI" xml:space="preserve"><value>Без ШІ</value></data>
+  <data name="Guide.StartSetup" xml:space="preserve"><value>Налаштувати ШІ</value></data>
+  <data name="Guide.Save" xml:space="preserve"><value>Зберегти</value></data>
+  <data name="Guide.Download" xml:space="preserve"><value>Завантажити</value></data>
+  <data name="Guide.Retry" xml:space="preserve"><value>Повторити</value></data>
+  <data name="Guide.Done" xml:space="preserve"><value>Готово</value></data>
+  <data name="Guide.Later" xml:space="preserve"><value>Пізніше</value></data>
+  <data name="Guide.Privacy" xml:space="preserve"><value>Під час використання ШІ повідомлення й потрібні дані проєкту передаються вибраному сервісу.</value></data>
 </root>

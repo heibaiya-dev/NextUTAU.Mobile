@@ -2811,4 +2811,80 @@
   <data name="Settings.Render.DiffSingerVarianceLocalPitchPatch" xml:space="preserve"><value>保留未编辑区域的演唱细节</value></data>
   <data name="Settings.Render.DiffSingerLangCodeHide" xml:space="preserve"><value>在音素编辑器中隐藏语言前缀</value></data>
   <data name="Settings.File.RememberFileTypes" xml:space="preserve"><value>在最近打开中记住以下文件格式</value></data>
+  <data name="Guide.Title" xml:space="preserve"><value>新手引导</value></data>
+  <data name="Guide.Description" xml:space="preserve"><value>体验智能音高线，配置 AI 和本地模型</value></data>
+  <data name="Guide.Welcome" xml:space="preserve"><value>欢迎使用</value></data>
+  <data name="Guide.Tagline" xml:space="preserve"><value>从第一句歌词，到有起伏的歌声。</value></data>
+  <data name="Guide.Offline" xml:space="preserve"><value>想先试听？关闭引导，在首页选一段示例旋律，点播放即可。无需账号或下载。</value></data>
+  <data name="Guide.Storage" xml:space="preserve"><value>声库与存储设置</value></data>
+  <data name="Guide.RegistrationTitle" xml:space="preserve"><value>获取 DeepSeek API Key</value></data>
+  <data name="Guide.Register" xml:space="preserve"><value>注册或登录</value></data>
+  <data name="Guide.RegisterHint" xml:space="preserve"><value>打开 DeepSeek 开放平台，按提示完成验证。</value></data>
+  <data name="Guide.Platform" xml:space="preserve"><value>打开开放平台</value></data>
+  <data name="Guide.CreateKey" xml:space="preserve"><value>创建并复制密钥</value></data>
+  <data name="Guide.CreateHint" xml:space="preserve"><value>在 API keys 页面新建密钥。稍后在设置页粘贴，别把它放进歌词、对话或截图。</value></data>
+  <data name="Guide.Keys" xml:space="preserve"><value>获取 API Key</value></data>
+  <data name="Guide.Balance" xml:space="preserve"><value>确认可用余额</value></data>
+  <data name="Guide.Billing" xml:space="preserve"><value>请先在平台确认用量和费用。只做本地编辑可以跳过 AI 设置。</value></data>
+  <data name="Guide.EffortTitle" xml:space="preserve"><value>选择模型和思考强度</value></data>
+  <data name="Guide.Switch" xml:space="preserve"><value>点编辑器顶部的 Agent，再点输入框下方的模型名，就能切换服务或调整思考强度。</value></data>
+  <data name="Guide.Effort" xml:space="preserve"><value>思考强度</value></data>
+  <data name="Guide.low" xml:space="preserve"><value>低</value></data>
+  <data name="Guide.high" xml:space="preserve"><value>高</value></data>
+  <data name="Guide.max" xml:space="preserve"><value>最高</value></data>
+  <data name="Guide.lowHint" xml:space="preserve"><value>快速查看选区或查找操作。</value></data>
+  <data name="Guide.highHint" xml:space="preserve"><value>建议从这里开始。试着让助手检查副歌的衔接，再给出修改建议。</value></data>
+  <data name="Guide.maxHint" xml:space="preserve"><value>适合比较多条音轨的节奏和换气位置等复杂任务。</value></data>
+  <data name="Guide.EffortHint" xml:space="preserve"><value>拖动滑块试一试，不会联网。日常任务可先用 Flash，复杂分析再试 Pro。更高档位可能消耗更多时间和用量。</value></data>
+  <data name="Guide.PitchTitle" xml:space="preserve"><value>体验智能音高线</value></data>
+  <data name="Guide.Expression" xml:space="preserve"><value>表现力</value></data>
+  <data name="Guide.PitchHint" xml:space="preserve"><value>拖动滑块观察曲线。示例在本机生成，不会写入工程。</value></data>
+  <data name="Guide.Pitch1" xml:space="preserve"><value>1. 点声乐片段打开卷帘，选中要调整的音符。</value></data>
+  <data name="Guide.Pitch2" xml:space="preserve"><value>2. 点波形按钮打开智能调音，调整表现力、颤音和衔接。也可以选择整个片段。</value></data>
+  <data name="Guide.Pitch3" xml:space="preserve"><value>3. 应用后试听。默认保留已有音高线，不满意可撤销。</value></data>
+  <data name="Guide.SetupTitle" xml:space="preserve"><value>配置 AI 服务</value></data>
+  <data name="Guide.Service" xml:space="preserve"><value>AI 服务</value></data>
+  <data name="Guide.Add" xml:space="preserve"><value>添加 DeepSeek 开放平台</value></data>
+  <data name="Guide.Existing" xml:space="preserve"><value>使用已配置的模型</value></data>
+  <data name="Guide.Protected" xml:space="preserve"><value>密钥由设备加密保护。服务地址：</value></data>
+  <data name="Guide.NoStorage" xml:space="preserve"><value>当前设备不支持安全保存密钥。请使用已配置的服务，或跳过此步骤。</value></data>
+  <data name="Guide.Model" xml:space="preserve"><value>默认模型</value></data>
+  <data name="Guide.Default" xml:space="preserve"><value>模型默认</value></data>
+  <data name="Guide.Providers" xml:space="preserve"><value>管理其他服务</value></data>
+  <data name="Guide.Test" xml:space="preserve"><value>测试连接</value></data>
+  <data name="Guide.Cost" xml:space="preserve"><value>仅发送一条简短测试消息，可能产生少量费用。</value></data>
+  <data name="Guide.Testing" xml:space="preserve"><value>正在测试连接…</value></data>
+  <data name="Guide.Success" xml:space="preserve"><value>模型已响应。保存后即可使用。</value></data>
+  <data name="Guide.Timeout" xml:space="preserve"><value>测试已取消或超时。</value></data>
+  <data name="Guide.Failed" xml:space="preserve"><value>连接失败，请检查网络、密钥、模型权限和余额。</value></data>
+  <data name="Guide.Unavailable" xml:space="preserve"><value>请先选择可用模型。</value></data>
+  <data name="Guide.InvalidKey" xml:space="preserve"><value>请粘贴完整密钥，或跳过 AI 设置。</value></data>
+  <data name="Guide.ServiceError" xml:space="preserve"><value>无法保存或读取服务配置，请检查设备密钥保护和存储空间。</value></data>
+  <data name="Guide.ResourcesTitle" xml:space="preserve"><value>下载模型资源</value></data>
+  <data name="Guide.ResourceHint" xml:space="preserve"><value>只下载勾选项，建议使用 Wi-Fi。也可以稍后从「选项 → 本地模型资源」下载。</value></data>
+  <data name="Guide.Separation" xml:space="preserve"><value>人声与伴奏分离 · UVR-MDX</value></data>
+  <data name="Guide.Transcribe" xml:space="preserve"><value>扒谱与音高 · GAME、RMVPE、CREPE</value></data>
+  <data name="Guide.Alternate" xml:space="preserve"><value>备用扒谱算法 · SOME</value></data>
+  <data name="Guide.Render" xml:space="preserve"><value>声库渲染与节奏</value></data>
+  <data name="Guide.G2p" xml:space="preserve"><value>多语言发音 · G2P</value></data>
+  <data name="Guide.Vogen" xml:space="preserve"><value>Vogen · 普通话和粤语</value></data>
+  <data name="Guide.Checking" xml:space="preserve"><value>正在检查本机模型…</value></data>
+  <data name="Guide.CheckFailed" xml:space="preserve"><value>部分资源无法检查，下载时会重试。</value></data>
+  <data name="Guide.Ready" xml:space="preserve"><value>已就绪</value></data>
+  <data name="Guide.Installed" xml:space="preserve"><value>所选模型已就绪。</value></data>
+  <data name="Guide.Select" xml:space="preserve"><value>请选择要下载的功能，或稍后再下。</value></data>
+  <data name="Guide.Verify" xml:space="preserve"><value>校验并安装…</value></data>
+  <data name="Guide.Cancelled" xml:space="preserve"><value>已取消，下载完成的资源已保留。</value></data>
+  <data name="Guide.RetryHint" xml:space="preserve"><value>部分模型下载失败，请检查网络和空间后重试：</value></data>
+  <data name="Guide.OpenFailed" xml:space="preserve"><value>请在浏览器中打开：</value></data>
+  <data name="Guide.GuideError" xml:space="preserve"><value>无法完成操作，请重试或稍后从选项打开引导。</value></data>
+  <data name="Guide.SkipLessons" xml:space="preserve"><value>跳过教程</value></data>
+  <data name="Guide.SkipAI" xml:space="preserve"><value>跳过 AI 设置</value></data>
+  <data name="Guide.StartSetup" xml:space="preserve"><value>开始设置</value></data>
+  <data name="Guide.Save" xml:space="preserve"><value>保存并继续</value></data>
+  <data name="Guide.Download" xml:space="preserve"><value>开始下载</value></data>
+  <data name="Guide.Retry" xml:space="preserve"><value>重试下载</value></data>
+  <data name="Guide.Done" xml:space="preserve"><value>完成</value></data>
+  <data name="Guide.Later" xml:space="preserve"><value>稍后下载</value></data>
+  <data name="Guide.Privacy" xml:space="preserve"><value>使用 AI 时，消息及任务所需的工程内容会发送给所选服务。</value></data>
 </root>

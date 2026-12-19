@@ -104,6 +104,15 @@ public class MainActivity : AvaloniaMainActivity
             });
     }
 
+    /// <summary>区分真实键盘 Escape 和 Android 返回键，防止一次返回同时关闭弹窗与底层页面。</summary>
+    public override bool DispatchKeyEvent(KeyEvent? e)
+    {
+        if (e?.KeyCode != Keycode.Back) return base.DispatchKeyEvent(e);
+        ServiceHub.DispatchingBackKey = true;
+        try { return base.DispatchKeyEvent(e); }
+        finally { ServiceHub.DispatchingBackKey = false; }
+    }
+
     protected override void OnNewIntent(Intent? intent)
     {
         base.OnNewIntent(intent);

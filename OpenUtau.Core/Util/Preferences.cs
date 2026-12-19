@@ -496,6 +496,8 @@ namespace OpenUtau.Core.Util {
             /// 首次启动设置向导是否已完成。
             /// </summary>
             public bool SetupWizardCompleted = false;
+            /// <summary>新版交互教程独立于旧版存储设置向导，只在首次可用时自动展示。</summary>
+            public bool WelcomeGuideCompleted = false;
             /// <summary>
             /// 是否启用自动保存。
             /// </summary>

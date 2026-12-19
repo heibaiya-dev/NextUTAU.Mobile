@@ -133,6 +133,7 @@ internal static class DialogKeyboard
             // 子控件先处理自己的 Escape（例如收起下拉框），剩余事件才取消当前弹窗。
             if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None && !IsComposing(e.Source as Visual))
             {
+                if (Services.ServiceHub.DispatchingBackKey) return;
                 DialogShell? active = Shells.LastOrDefault(s => s.IsEffectivelyVisible);
                 if (active?.CloseCommand is { } cancel && Within(e.Source as Visual, active) && cancel.CanExecute(null))
                 {

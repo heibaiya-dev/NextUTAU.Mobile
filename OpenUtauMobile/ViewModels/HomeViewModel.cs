@@ -223,9 +223,10 @@ public class HomeViewModel : NavigateViewModelBase
         await RefreshRecentProjectsAsync();
         await RefreshTemplatesAsync();
 
-        if (Navigator.CurrentViewModel == this && !Preferences.Default.SetupWizardCompleted)
+        if (Navigator.CurrentViewModel == this && !HasRecovery && Navigator.CanShowWelcome &&
+            !Preferences.Default.WelcomeGuideCompleted)
         {
-            await ShowSetupWizardAsync();
+            await WelcomeGuide.ShowAsync();
         }
     }
 
@@ -252,12 +253,6 @@ public class HomeViewModel : NavigateViewModelBase
         {
             Log.Error(exception, "Failed to refresh project templates");
         }
-    }
-
-    private async Task ShowSetupWizardAsync()
-    {
-        SetupWizardViewModel vm = new();
-        await PopupService.Show<object>(new SetupWizardPopup(), vm);
     }
 
     public override void OnBackRequested()

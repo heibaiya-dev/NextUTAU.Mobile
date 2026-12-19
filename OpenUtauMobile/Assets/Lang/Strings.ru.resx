@@ -2764,4 +2764,80 @@ Applying replaces the source of this input.</value></data>
   <data name="Settings.Render.DiffSingerVarianceLocalPitchPatch" xml:space="preserve"><value>Сохранять детали вокала в неизменённых участках</value></data>
   <data name="Settings.Render.DiffSingerLangCodeHide" xml:space="preserve"><value>Скрывать языковые префиксы в редакторе фонем</value></data>
   <data name="Settings.File.RememberFileTypes" xml:space="preserve"><value>Запоминать файлы этих форматов в списке недавних</value></data>
+  <data name="Guide.Title" xml:space="preserve"><value>Начало работы</value></data>
+  <data name="Guide.Description" xml:space="preserve"><value>Высота тона, ИИ и локальные модели</value></data>
+  <data name="Guide.Welcome" xml:space="preserve"><value>Добро пожаловать в</value></data>
+  <data name="Guide.Tagline" xml:space="preserve"><value>От первой строчки к живому вокалу.</value></data>
+  <data name="Guide.Offline" xml:space="preserve"><value>Закройте это окно, выберите пример на главной и нажмите «Воспроизвести». Вход и загрузки не нужны.</value></data>
+  <data name="Guide.Storage" xml:space="preserve"><value>Голосовые банки и память</value></data>
+  <data name="Guide.RegistrationTitle" xml:space="preserve"><value>Ключ API DeepSeek</value></data>
+  <data name="Guide.Register" xml:space="preserve"><value>Регистрация или вход</value></data>
+  <data name="Guide.RegisterHint" xml:space="preserve"><value>Войдите на платформу DeepSeek и пройдите проверку.</value></data>
+  <data name="Guide.Platform" xml:space="preserve"><value>Открыть DeepSeek</value></data>
+  <data name="Guide.CreateKey" xml:space="preserve"><value>Создайте ключ и скопируйте его</value></data>
+  <data name="Guide.CreateHint" xml:space="preserve"><value>Создайте ключ в API keys. Вставьте его в настройках, не в текст песни, чат или снимок экрана.</value></data>
+  <data name="Guide.Keys" xml:space="preserve"><value>Ключи API</value></data>
+  <data name="Guide.Balance" xml:space="preserve"><value>Проверьте баланс</value></data>
+  <data name="Guide.Billing" xml:space="preserve"><value>Проверьте тарифы. Для локальной работы ИИ не нужен.</value></data>
+  <data name="Guide.EffortTitle" xml:space="preserve"><value>Модель и глубина анализа</value></data>
+  <data name="Guide.Switch" xml:space="preserve"><value>В редакторе нажмите Agent, затем имя модели под полем ввода, чтобы сменить модель или глубину анализа.</value></data>
+  <data name="Guide.Effort" xml:space="preserve"><value>Глубина анализа</value></data>
+  <data name="Guide.low" xml:space="preserve"><value>Низкая</value></data>
+  <data name="Guide.high" xml:space="preserve"><value>Высокая</value></data>
+  <data name="Guide.max" xml:space="preserve"><value>Макс.</value></data>
+  <data name="Guide.lowHint" xml:space="preserve"><value>Быстрая проверка выделения или поиск инструмента.</value></data>
+  <data name="Guide.highHint" xml:space="preserve"><value>Начните здесь. Попросите проверить переходы в припеве и предложить правки.</value></data>
+  <data name="Guide.maxHint" xml:space="preserve"><value>Сравните ритм и дыхание на нескольких дорожках.</value></data>
+  <data name="Guide.EffortHint" xml:space="preserve"><value>Попробуйте ползунок офлайн. Flash — для простых задач, Pro — для сложных. Более глубокий анализ может занять больше времени и токенов.</value></data>
+  <data name="Guide.PitchTitle" xml:space="preserve"><value>Кривая высоты тона</value></data>
+  <data name="Guide.Expression" xml:space="preserve"><value>Выразительность</value></data>
+  <data name="Guide.PitchHint" xml:space="preserve"><value>Двигайте ползунок. Пример работает локально и не меняет проект.</value></data>
+  <data name="Guide.Pitch1" xml:space="preserve"><value>1. Нажмите на вокальный фрагмент и выберите ноты.</value></data>
+  <data name="Guide.Pitch2" xml:space="preserve"><value>2. Нажмите значок волны для настройки вибрато и переходов. Можно выбрать весь фрагмент.</value></data>
+  <data name="Guide.Pitch3" xml:space="preserve"><value>3. Примените и прослушайте. Исходные кривые сохраняются. Правку можно отменить.</value></data>
+  <data name="Guide.SetupTitle" xml:space="preserve"><value>Настройка ИИ</value></data>
+  <data name="Guide.Service" xml:space="preserve"><value>Сервис ИИ</value></data>
+  <data name="Guide.Add" xml:space="preserve"><value>Добавить DeepSeek</value></data>
+  <data name="Guide.Existing" xml:space="preserve"><value>Сохранённая модель</value></data>
+  <data name="Guide.Protected" xml:space="preserve"><value>Ключ шифруется на устройстве. Адрес:</value></data>
+  <data name="Guide.NoStorage" xml:space="preserve"><value>Нет защищённого хранилища. Выберите готовый сервис или пропустите шаг.</value></data>
+  <data name="Guide.Model" xml:space="preserve"><value>Модель по умолчанию</value></data>
+  <data name="Guide.Default" xml:space="preserve"><value>По умолчанию</value></data>
+  <data name="Guide.Providers" xml:space="preserve"><value>Другие сервисы</value></data>
+  <data name="Guide.Test" xml:space="preserve"><value>Проверить связь</value></data>
+  <data name="Guide.Cost" xml:space="preserve"><value>Отправится короткое сообщение. Возможна небольшая плата.</value></data>
+  <data name="Guide.Testing" xml:space="preserve"><value>Проверка связи…</value></data>
+  <data name="Guide.Success" xml:space="preserve"><value>Связь установлена. Сохраните модель.</value></data>
+  <data name="Guide.Timeout" xml:space="preserve"><value>Проверка отменена или истекло время.</value></data>
+  <data name="Guide.Failed" xml:space="preserve"><value>Проверьте сеть, ключ, доступ и баланс.</value></data>
+  <data name="Guide.Unavailable" xml:space="preserve"><value>Выберите доступную модель.</value></data>
+  <data name="Guide.InvalidKey" xml:space="preserve"><value>Вставьте ключ полностью или пропустите шаг.</value></data>
+  <data name="Guide.ServiceError" xml:space="preserve"><value>Проверьте хранилище ключей и свободное место.</value></data>
+  <data name="Guide.ResourcesTitle" xml:space="preserve"><value>Локальные модели</value></data>
+  <data name="Guide.ResourceHint" xml:space="preserve"><value>Загрузятся только отмеченные группы. Используйте Wi-Fi или скачайте позже в настройках.</value></data>
+  <data name="Guide.Separation" xml:space="preserve"><value>Отделение вокала · UVR-MDX</value></data>
+  <data name="Guide.Transcribe" xml:space="preserve"><value>Ноты и тон · GAME, RMVPE, CREPE</value></data>
+  <data name="Guide.Alternate" xml:space="preserve"><value>Другой алгоритм · SOME</value></data>
+  <data name="Guide.Render" xml:space="preserve"><value>Синтез и ритм</value></data>
+  <data name="Guide.G2p" xml:space="preserve"><value>Произношение · G2P</value></data>
+  <data name="Guide.Vogen" xml:space="preserve"><value>Vogen · Китайский и кантонский</value></data>
+  <data name="Guide.Checking" xml:space="preserve"><value>Проверка моделей…</value></data>
+  <data name="Guide.CheckFailed" xml:space="preserve"><value>Не все модели проверены. Повторим при загрузке.</value></data>
+  <data name="Guide.Ready" xml:space="preserve"><value>Готово</value></data>
+  <data name="Guide.Installed" xml:space="preserve"><value>Выбранные модели готовы.</value></data>
+  <data name="Guide.Select" xml:space="preserve"><value>Выберите группу или отложите загрузку.</value></data>
+  <data name="Guide.Verify" xml:space="preserve"><value>Проверка…</value></data>
+  <data name="Guide.Cancelled" xml:space="preserve"><value>Отменено. Загруженные модели сохранены.</value></data>
+  <data name="Guide.RetryHint" xml:space="preserve"><value>Проверьте сеть и место и повторите:</value></data>
+  <data name="Guide.OpenFailed" xml:space="preserve"><value>Откройте в браузере:</value></data>
+  <data name="Guide.GuideError" xml:space="preserve"><value>Повторите или откройте руководство из настроек.</value></data>
+  <data name="Guide.SkipLessons" xml:space="preserve"><value>Пропустить</value></data>
+  <data name="Guide.SkipAI" xml:space="preserve"><value>Без ИИ</value></data>
+  <data name="Guide.StartSetup" xml:space="preserve"><value>Настроить ИИ</value></data>
+  <data name="Guide.Save" xml:space="preserve"><value>Сохранить</value></data>
+  <data name="Guide.Download" xml:space="preserve"><value>Загрузить</value></data>
+  <data name="Guide.Retry" xml:space="preserve"><value>Повторить</value></data>
+  <data name="Guide.Done" xml:space="preserve"><value>Готово</value></data>
+  <data name="Guide.Later" xml:space="preserve"><value>Позже</value></data>
+  <data name="Guide.Privacy" xml:space="preserve"><value>При использовании ИИ сообщения и нужные данные проекта передаются выбранному сервису.</value></data>
 </root>

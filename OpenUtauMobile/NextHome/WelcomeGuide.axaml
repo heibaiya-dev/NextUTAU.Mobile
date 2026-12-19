@@ -1,0 +1,177 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:home="using:OpenUtauMobile.NextHome"
+             xmlns:dialogs="using:OpenUtauMobile.Controls"
+             xmlns:agent="using:OpenUtau.App.Controls"
+             xmlns:icons="https://github.com/MahApps/IconPacks.Avalonia"
+             x:Class="OpenUtauMobile.NextHome.WelcomeGuide"
+             Classes="PopupDialogRoot DialogHeightExpanded">
+    <UserControl.Styles>
+        <Style Selector="TextBlock">
+            <Setter Property="TextWrapping" Value="Wrap"/>
+        </Style>
+        <Style Selector="TextBlock.hint">
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="LineHeight" Value="20"/>
+            <Setter Property="Foreground" Value="{DynamicResource Sem.Color.OnSurfaceVariant}"/>
+        </Style>
+        <Style Selector="TextBlock.step">
+            <Setter Property="FontSize" Value="15"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+        </Style>
+        <Style Selector="Button, Slider, TextBox, ComboBox, CheckBox">
+            <Setter Property="MinHeight" Value="44"/>
+            <Setter Property="HorizontalAlignment" Value="Stretch"/>
+        </Style>
+        <Style Selector="Button">
+            <Setter Property="Padding" Value="8,5"/>
+        </Style>
+        <Style Selector="Button.link">
+            <Setter Property="Foreground" Value="{DynamicResource Sem.Color.Primary}"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+        </Style>
+        <Style Selector="Border.number">
+            <Setter Property="Width" Value="28"/>
+            <Setter Property="Height" Value="28"/>
+            <Setter Property="CornerRadius" Value="14"/>
+            <Setter Property="VerticalAlignment" Value="Top"/>
+            <Setter Property="Background" Value="{DynamicResource Sem.Color.PrimaryContainer}"/>
+        </Style>
+        <Style Selector="Border.number TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource Sem.Color.OnPrimaryContainer}"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="HorizontalAlignment" Value="Center"/>
+        </Style>
+    </UserControl.Styles>
+    <!-- 顶栏和操作区固定，横屏及软键盘弹出时只滚动中间内容。 -->
+    <dialogs:DialogShell x:Name="Shell" Header="{DynamicResource Guide.Title}">
+        <dialogs:DialogShell.HeaderAction>
+            <TextBlock x:Name="StepLabel" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center"
+                       Foreground="{DynamicResource Sem.Color.Primary}"/>
+        </dialogs:DialogShell.HeaderAction>
+        <dialogs:DialogShell.Footer>
+            <StackPanel Spacing="8">
+                <ProgressBar x:Name="ResourceProgress" IsVisible="False" Height="4" Maximum="100"/>
+                <TextBlock x:Name="ResourceStatus" Classes="hint" IsVisible="False"/>
+                <Grid x:Name="Actions" ColumnDefinitions="Auto,*,*" ColumnSpacing="5">
+                    <Button x:Name="BackButton" Classes="icon" Width="44" Click="Back" IsVisible="False"
+                            AutomationProperties.Name="{DynamicResource Common.Back}" Content="{icons:PhosphorIcons Kind=ArrowLeft}"/>
+                    <Button x:Name="SkipButton" Grid.Column="1" Classes="link" Click="Skip">
+                        <TextBlock x:Name="SkipLabel" TextAlignment="Center" FontSize="13"/>
+                    </Button>
+                    <Button x:Name="NextButton" Grid.Column="2" Classes="DialogAction DialogPrimary" Padding="6,5" Click="Next">
+                        <TextBlock x:Name="NextLabel" TextAlignment="Center" FontSize="14" FontWeight="SemiBold"/>
+                    </Button>
+                </Grid>
+            </StackPanel>
+        </dialogs:DialogShell.Footer>
+        <Grid RowDefinitions="Auto,*">
+            <ProgressBar x:Name="StepBar" Height="3" Maximum="6" Margin="22,0,22,0"/>
+            <ScrollViewer x:Name="PageScroll" Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel Margin="20,18,20,8" Spacing="15">
+                    <!-- 开场和表现力练习共用同一份离线乐谱。 -->
+                    <StackPanel x:Name="Intro" Spacing="5" Margin="0,22,0,6">
+                        <TextBlock Text="{DynamicResource Guide.Welcome}" TextAlignment="Center" Classes="hint"/>
+                        <TextBlock Text="NEXTUTAU" TextAlignment="Center" FontWeight="SemiBold" FontSize="36" LetterSpacing="-1"/>
+                    </StackPanel>
+                    <TextBlock x:Name="Headline" IsVisible="False" FontSize="23" FontWeight="SemiBold"/>
+                    <Border x:Name="ScoreFrame" Background="{DynamicResource Sem.Color.SurfaceContainerLow}"
+                            CornerRadius="16" ClipToBounds="True">
+                        <home:WelcomeScore x:Name="Score" Height="155" IsHitTestVisible="False"/>
+                    </Border>
+                    <StackPanel x:Name="IntroText" Spacing="12">
+                        <TextBlock Text="{DynamicResource Guide.Tagline}" TextAlignment="Center" FontSize="16" FontWeight="SemiBold"/>
+                        <TextBlock Classes="hint" Text="{DynamicResource Guide.Offline}" TextAlignment="Center"/>
+                        <Button Classes="link" Click="OpenStorage" Content="{DynamicResource Guide.Storage}"/>
+                    </StackPanel>
+                    <!-- 平台链接只在主动点击后交给系统浏览器。 -->
+                    <Grid x:Name="Registration" IsVisible="False" ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto"
+                          ColumnSpacing="10" RowSpacing="12">
+                        <Border Classes="number"><TextBlock Text="1"/></Border>
+                        <StackPanel Grid.Column="1" Spacing="5">
+                            <TextBlock Classes="step" Text="{DynamicResource Guide.Register}"/>
+                            <TextBlock Classes="hint" Text="{DynamicResource Guide.RegisterHint}"/>
+                            <Button Classes="tonal" Click="OpenPlatform" Content="{DynamicResource Guide.Platform}"/>
+                        </StackPanel>
+                        <Border Classes="number" Grid.Row="1"><TextBlock Text="2"/></Border>
+                        <StackPanel Grid.Row="1" Grid.Column="1" Spacing="5">
+                            <TextBlock Classes="step" Text="{DynamicResource Guide.CreateKey}"/>
+                            <TextBlock Classes="hint" Text="{DynamicResource Guide.CreateHint}"/>
+                            <Button Classes="tonal" Click="OpenKeys" Content="{DynamicResource Guide.Keys}"/>
+                        </StackPanel>
+                        <Border Classes="number" Grid.Row="2"><TextBlock Text="3"/></Border>
+                        <StackPanel Grid.Row="2" Grid.Column="1" Spacing="5">
+                            <TextBlock Classes="step" Text="{DynamicResource Guide.Balance}"/>
+                            <TextBlock Classes="hint" Text="{DynamicResource Guide.Billing}"/>
+                        </StackPanel>
+                    </Grid>
+                    <!-- 练习不调用远程服务，档位沿用智能助手的滑块。 -->
+                    <StackPanel x:Name="ModelLesson" IsVisible="False" Spacing="16">
+                        <TextBlock Text="{DynamicResource Guide.Switch}" LineHeight="22"/>
+                        <Border Background="{DynamicResource Sem.Color.SurfaceContainerLow}" CornerRadius="16" Padding="15">
+                            <StackPanel Spacing="9">
+                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="4">
+                                    <TextBlock Classes="step" Text="{DynamicResource Guide.Effort}"/>
+                                    <TextBlock x:Name="EffortReadout" Grid.Column="1" FontWeight="Bold" Foreground="{DynamicResource Sem.Color.Primary}"/>
+                                </Grid>
+                                <agent:AssistantEffortSlider x:Name="LessonSlider" Height="44" HorizontalAlignment="Stretch"
+                                       Minimum="0" Maximum="2" Value="1"
+                                       TickFrequency="1" IsSnapToTickEnabled="True" SmallChange="1" LargeChange="1"
+                                       AutomationProperties.Name="{DynamicResource Guide.Effort}">
+                                    <Slider.Template><ControlTemplate><Border Background="Transparent"/></ControlTemplate></Slider.Template>
+                                </agent:AssistantEffortSlider>
+                                <Grid ColumnDefinitions="*,*,*">
+                                    <TextBlock Classes="hint" Text="low"/>
+                                    <TextBlock Classes="hint" Grid.Column="1" Text="high" TextAlignment="Center"/>
+                                    <TextBlock Classes="hint" Grid.Column="2" Text="max" TextAlignment="Right"/>
+                                </Grid>
+                                <TextBlock x:Name="EffortHelp" LineHeight="22"/>
+                            </StackPanel>
+                        </Border>
+                        <TextBlock Classes="hint" Text="{DynamicResource Guide.EffortHint}"/>
+                    </StackPanel>
+                    <!-- 按手机端实际入口说明选区、生成与撤销。 -->
+                    <StackPanel x:Name="PitchLesson" IsVisible="False" Spacing="10">
+                        <Grid ColumnDefinitions="*,Auto">
+                            <TextBlock Classes="step" Text="{DynamicResource Guide.Expression}"/>
+                            <TextBlock Grid.Column="1" x:Name="ExpressionReadout" Foreground="{DynamicResource Sem.Color.Primary}" FontWeight="Bold"/>
+                        </Grid>
+                        <Slider x:Name="ExpressionSlider" Minimum="0" Maximum="100" Value="54" TickFrequency="1"
+                                IsSnapToTickEnabled="True" AutomationProperties.Name="{DynamicResource Guide.Expression}"/>
+                        <TextBlock Classes="hint" Text="{DynamicResource Guide.PitchHint}"/>
+                        <TextBlock Text="{DynamicResource Guide.Pitch1}" LineHeight="21"/>
+                        <TextBlock Text="{DynamicResource Guide.Pitch2}" LineHeight="21"/>
+                        <TextBlock Text="{DynamicResource Guide.Pitch3}" LineHeight="21"/>
+                    </StackPanel>
+                    <!-- 新建服务和已保存渠道共用模型及强度选择；只有新服务显示密钥框。 -->
+                    <StackPanel x:Name="Setup" IsVisible="False" Spacing="8">
+                        <TextBlock Classes="hint" Text="{DynamicResource Guide.Privacy}"/>
+                        <ComboBox x:Name="ServiceBox" AutomationProperties.Name="{DynamicResource Guide.Service}"/>
+                        <StackPanel x:Name="KeySection" Spacing="6">
+                            <TextBox x:Name="KeyBox" PasswordChar="●" PlaceholderText="DeepSeek API Key" AutomationProperties.Name="DeepSeek API Key"/>
+                            <TextBlock Classes="hint" x:Name="KeyHelp"/>
+                        </StackPanel>
+                        <TextBlock Classes="step" Text="{DynamicResource Guide.Model}"/>
+                        <ComboBox x:Name="ModelBox" AutomationProperties.Name="{DynamicResource Guide.Model}"/>
+                        <TextBlock Classes="step" Text="{DynamicResource Guide.Effort}"/>
+                        <ComboBox x:Name="EffortBox" AutomationProperties.Name="{DynamicResource Guide.Effort}"/>
+                        <Button x:Name="TestButton" Classes="tonal" Content="{DynamicResource Guide.Test}" Click="TestService"/>
+                        <TextBlock x:Name="TestResult" Classes="hint"/>
+                        <WrapPanel HorizontalAlignment="Center">
+                            <Button Classes="link" Click="OpenKeys" Content="{DynamicResource Guide.Keys}"/>
+                            <Button Classes="link" Click="OpenProviders" Content="{DynamicResource Guide.Providers}"/>
+                        </WrapPanel>
+                    </StackPanel>
+                    <!-- 只在用户明确点击下载后启动队列，校验过的文件不重复下载。 -->
+                    <StackPanel x:Name="ResourcesPage" IsVisible="False" Spacing="8">
+                        <TextBlock Classes="hint" Text="{DynamicResource Guide.ResourceHint}"/>
+                        <StackPanel x:Name="ResourceGroups" Spacing="6"/>
+                    </StackPanel>
+                    <TextBlock x:Name="Problem" Foreground="{DynamicResource Sem.Color.Error}" IsVisible="False"/>
+                </StackPanel>
+            </ScrollViewer>
+        </Grid>
+    </dialogs:DialogShell>
+</UserControl>

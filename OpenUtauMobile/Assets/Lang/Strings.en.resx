@@ -2811,4 +2811,80 @@ Applying replaces the source of this input.</value></data>
   <data name="Settings.Render.DiffSingerVarianceLocalPitchPatch" xml:space="preserve"><value>Preserve singing details in unedited regions</value></data>
   <data name="Settings.Render.DiffSingerLangCodeHide" xml:space="preserve"><value>Hide language prefixes in the phoneme editor</value></data>
   <data name="Settings.File.RememberFileTypes" xml:space="preserve"><value>Remember these file types in Recent</value></data>
+  <data name="Guide.Title" xml:space="preserve"><value>Getting started</value></data>
+  <data name="Guide.Description" xml:space="preserve"><value>Try pitch curves, set up AI and get local models</value></data>
+  <data name="Guide.Welcome" xml:space="preserve"><value>Welcome to</value></data>
+  <data name="Guide.Tagline" xml:space="preserve"><value>From your first lyric to a melody that sings.</value></data>
+  <data name="Guide.Offline" xml:space="preserve"><value>To hear a demo, close this guide, pick a starter project and tap Play. No account or download needed.</value></data>
+  <data name="Guide.Storage" xml:space="preserve"><value>Voicebanks and storage</value></data>
+  <data name="Guide.RegistrationTitle" xml:space="preserve"><value>Get a DeepSeek API key</value></data>
+  <data name="Guide.Register" xml:space="preserve"><value>Sign up or sign in</value></data>
+  <data name="Guide.RegisterHint" xml:space="preserve"><value>Sign in to the DeepSeek platform and follow the verification steps.</value></data>
+  <data name="Guide.Platform" xml:space="preserve"><value>Open DeepSeek</value></data>
+  <data name="Guide.CreateKey" xml:space="preserve"><value>Create and copy a key</value></data>
+  <data name="Guide.CreateHint" xml:space="preserve"><value>Create a key in API keys. Paste it at setup, never in lyrics, chats or screenshots.</value></data>
+  <data name="Guide.Keys" xml:space="preserve"><value>Open API keys</value></data>
+  <data name="Guide.Balance" xml:space="preserve"><value>Check your balance</value></data>
+  <data name="Guide.Billing" xml:space="preserve"><value>Check rates on the platform. You can skip AI setup for local editing.</value></data>
+  <data name="Guide.EffortTitle" xml:space="preserve"><value>Model and reasoning effort</value></data>
+  <data name="Guide.Switch" xml:space="preserve"><value>Tap Agent in the editor, then the model name below the message field to switch models or adjust reasoning.</value></data>
+  <data name="Guide.Effort" xml:space="preserve"><value>Reasoning effort</value></data>
+  <data name="Guide.low" xml:space="preserve"><value>Low</value></data>
+  <data name="Guide.high" xml:space="preserve"><value>High</value></data>
+  <data name="Guide.max" xml:space="preserve"><value>Max</value></data>
+  <data name="Guide.lowHint" xml:space="preserve"><value>Quickly inspect a selection or find a tool.</value></data>
+  <data name="Guide.highHint" xml:space="preserve"><value>Start here. Ask the assistant to check transitions in a chorus and suggest edits.</value></data>
+  <data name="Guide.maxHint" xml:space="preserve"><value>Compare timing and breathing across multiple tracks.</value></data>
+  <data name="Guide.EffortHint" xml:space="preserve"><value>Drag to try it offline. Try Flash for everyday work and Pro for complex analysis. Higher effort may take more time and tokens.</value></data>
+  <data name="Guide.PitchTitle" xml:space="preserve"><value>Shape a pitch curve</value></data>
+  <data name="Guide.Expression" xml:space="preserve"><value>Expression</value></data>
+  <data name="Guide.PitchHint" xml:space="preserve"><value>Drag the slider to see the curve change. This offline demo never edits your project.</value></data>
+  <data name="Guide.Pitch1" xml:space="preserve"><value>1. Tap a vocal clip and select notes in the piano roll.</value></data>
+  <data name="Guide.Pitch2" xml:space="preserve"><value>2. Tap the waveform to adjust expression, vibrato and transitions. You can also target the whole clip.</value></data>
+  <data name="Guide.Pitch3" xml:space="preserve"><value>3. Apply and listen. Existing curves are kept by default. Undo to try again.</value></data>
+  <data name="Guide.SetupTitle" xml:space="preserve"><value>Set up AI</value></data>
+  <data name="Guide.Service" xml:space="preserve"><value>AI service</value></data>
+  <data name="Guide.Add" xml:space="preserve"><value>Add DeepSeek</value></data>
+  <data name="Guide.Existing" xml:space="preserve"><value>Use a saved model</value></data>
+  <data name="Guide.Protected" xml:space="preserve"><value>Key encrypted on this device. Service:</value></data>
+  <data name="Guide.NoStorage" xml:space="preserve"><value>Secure key storage is unavailable. Use a saved service or skip this step.</value></data>
+  <data name="Guide.Model" xml:space="preserve"><value>Default model</value></data>
+  <data name="Guide.Default" xml:space="preserve"><value>Model default</value></data>
+  <data name="Guide.Providers" xml:space="preserve"><value>Other services</value></data>
+  <data name="Guide.Test" xml:space="preserve"><value>Test connection</value></data>
+  <data name="Guide.Cost" xml:space="preserve"><value>Sends one short test message. Charges may apply.</value></data>
+  <data name="Guide.Testing" xml:space="preserve"><value>Testing connection…</value></data>
+  <data name="Guide.Success" xml:space="preserve"><value>Connected. Save to use this model.</value></data>
+  <data name="Guide.Timeout" xml:space="preserve"><value>Test cancelled or timed out.</value></data>
+  <data name="Guide.Failed" xml:space="preserve"><value>Check the network, key, model access and balance.</value></data>
+  <data name="Guide.Unavailable" xml:space="preserve"><value>Choose an available model.</value></data>
+  <data name="Guide.InvalidKey" xml:space="preserve"><value>Paste the full API key or skip AI setup.</value></data>
+  <data name="Guide.ServiceError" xml:space="preserve"><value>Check secure key storage and free space.</value></data>
+  <data name="Guide.ResourcesTitle" xml:space="preserve"><value>Local models</value></data>
+  <data name="Guide.ResourceHint" xml:space="preserve"><value>Only checked groups will download. Use Wi-Fi or get individual models later in Options.</value></data>
+  <data name="Guide.Separation" xml:space="preserve"><value>Vocal separation · UVR-MDX</value></data>
+  <data name="Guide.Transcribe" xml:space="preserve"><value>Notes and pitch · GAME, RMVPE, CREPE</value></data>
+  <data name="Guide.Alternate" xml:space="preserve"><value>Alternative transcription · SOME</value></data>
+  <data name="Guide.Render" xml:space="preserve"><value>Rendering and rhythm</value></data>
+  <data name="Guide.G2p" xml:space="preserve"><value>Pronunciation · G2P</value></data>
+  <data name="Guide.Vogen" xml:space="preserve"><value>Vogen · Mandarin and Cantonese</value></data>
+  <data name="Guide.Checking" xml:space="preserve"><value>Checking local models…</value></data>
+  <data name="Guide.CheckFailed" xml:space="preserve"><value>Some models could not be checked. Download will recheck them.</value></data>
+  <data name="Guide.Ready" xml:space="preserve"><value>Ready</value></data>
+  <data name="Guide.Installed" xml:space="preserve"><value>Selected models are ready.</value></data>
+  <data name="Guide.Select" xml:space="preserve"><value>Choose a group or download later.</value></data>
+  <data name="Guide.Verify" xml:space="preserve"><value>Verifying…</value></data>
+  <data name="Guide.Cancelled" xml:space="preserve"><value>Cancelled. Completed downloads were kept.</value></data>
+  <data name="Guide.RetryHint" xml:space="preserve"><value>Check your network and storage, then retry:</value></data>
+  <data name="Guide.OpenFailed" xml:space="preserve"><value>Open in your browser:</value></data>
+  <data name="Guide.GuideError" xml:space="preserve"><value>Try again or reopen this guide from Options.</value></data>
+  <data name="Guide.SkipLessons" xml:space="preserve"><value>Skip lessons</value></data>
+  <data name="Guide.SkipAI" xml:space="preserve"><value>Skip AI</value></data>
+  <data name="Guide.StartSetup" xml:space="preserve"><value>Set up AI</value></data>
+  <data name="Guide.Save" xml:space="preserve"><value>Save and continue</value></data>
+  <data name="Guide.Download" xml:space="preserve"><value>Download</value></data>
+  <data name="Guide.Retry" xml:space="preserve"><value>Retry</value></data>
+  <data name="Guide.Done" xml:space="preserve"><value>Done</value></data>
+  <data name="Guide.Later" xml:space="preserve"><value>Later</value></data>
+  <data name="Guide.Privacy" xml:space="preserve"><value>When you use AI, your messages and relevant project data go to the selected provider.</value></data>
 </root>

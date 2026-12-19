@@ -83,6 +83,19 @@
                             <!-- Separator -->
                             <Border Classes="Separator" />
 
+                            <!-- 教程可随时重开，保留原有快速帮助和独立模型管理入口。 -->
+                            <Button Classes="OptionEntry" Command="{Binding OpenWelcomeCommand}">
+                                <Grid ColumnDefinitions="44,*" ColumnSpacing="8" MinHeight="64">
+                                    <iconPacks:PackIconPhosphorIcons Kind="Book" Foreground="{DynamicResource Sem.Color.Primary}"/>
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="4">
+                                        <TextBlock Text="{DynamicResource Guide.Title}" FontWeight="SemiBold"/>
+                                        <TextBlock Text="{DynamicResource Guide.Description}" FontSize="12" TextWrapping="Wrap"
+                                                   Foreground="{DynamicResource Sem.Color.OnSurfaceVariant}"/>
+                                    </StackPanel>
+                                </Grid>
+                            </Button>
+                            <Border Classes="Separator"/>
+
                             <!-- 云端对话服务与本地推理资源分开，下载音频模型不需要填写 API Key。 -->
                             <Button Classes="OptionEntry" Command="{Binding OpenAgentModelsCommand}">
                                 <Grid ColumnDefinitions="44,*" ColumnSpacing="8" MinHeight="64">

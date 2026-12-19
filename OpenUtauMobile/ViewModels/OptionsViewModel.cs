@@ -21,6 +21,7 @@ public class OptionsViewModel : NavigateViewModelBase
     public bool IsSandboxFileManagerAvailable => ServiceHub.SandboxFileTransferService != null;
     public ReactiveCommand<Unit, Unit> OpenSandboxFileManagerCommand { get; }
     public ReactiveCommand<Unit, Unit> OpenHelpCommand { get; }
+    public ReactiveCommand<Unit, Unit> OpenWelcomeCommand { get; }
     public ReactiveCommand<Unit, Unit> OpenExportLogsCommand { get; }
     public ReactiveCommand<Unit, Unit> OpenAboutCommand { get; }
 
@@ -36,6 +37,7 @@ public class OptionsViewModel : NavigateViewModelBase
         WindowsCommand = ReactiveCommand.CreateFromTask(Compatibility.WindowsPanel.ShowAsync);
         OpenSandboxFileManagerCommand = ReactiveCommand.Create(() => Navigator.Navigate(new SandboxFileManagerViewModel(Navigator)));
         OpenHelpCommand = ReactiveCommand.CreateFromTask(ShowQuickGuideAsync);
+        OpenWelcomeCommand = ReactiveCommand.CreateFromTask(NextHome.WelcomeGuide.ShowAsync);
         OpenExportLogsCommand = ReactiveCommand.Create(OnOpenExportLogs);
         OpenAboutCommand = ReactiveCommand.Create(OnOpenAbout);
     }

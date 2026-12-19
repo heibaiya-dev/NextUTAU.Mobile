@@ -23,6 +23,9 @@ public class MainViewModel : ViewModelBase
     private bool _externalProjectOpeningReady;
     private bool _externalProjectDrainActive;
     private bool _projectOpening;
+    /// <summary>文件管理器交付的工程和正在进行的打开操作优先于首次引导。</summary>
+    internal bool CanShowWelcome => !_projectOpening && !_externalProjectDrainActive &&
+        !ExternalProjectOpenService.HasPendingItems && ActiveEditor == null;
     private readonly SemaphoreSlim _projectReader = new(1);
 
     public EditorViewModel? ActiveEditor => System.Linq.Enumerable.FirstOrDefault(System.Linq.Enumerable.OfType<EditorViewModel>(_navigationStack));

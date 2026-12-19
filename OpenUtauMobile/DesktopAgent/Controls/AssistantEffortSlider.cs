@@ -40,6 +40,7 @@ namespace OpenUtau.App.Controls {
 
         public AssistantEffortSlider() {
             ValueChanged += (_, _) => StartTransition();
+            EffectiveViewportChanged += (_, _) => UpdateTimer();
             timer.Tick += (_, _) => Redraw();
         }
         protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e) {
@@ -66,7 +67,8 @@ namespace OpenUtau.App.Controls {
         }
         void UpdateTimer() {
             bool hoverSheen = frameClock.Elapsed.TotalMilliseconds - hoverStart < 900;
-            if (attached && !reducedMotion && (motion.IsRunning || IsMaximum || hoverSheen)) timer.Start();
+            // 切到下一页后滑块仍在可视树中，不让最高档的光效在后台持续刷新。
+            if (attached && IsEffectivelyVisible && !reducedMotion && (motion.IsRunning || IsMaximum || hoverSheen)) timer.Start();
             else timer.Stop();
         }
         void Redraw() {
