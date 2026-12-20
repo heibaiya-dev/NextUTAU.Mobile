@@ -18,12 +18,7 @@ public sealed partial class WelcomeGuide
         public override string ToString() => Label;
     }
 
-    private const string Endpoint = "https://api.deepseek.com";
     private static readonly string[] Efforts = ["low", "high", "max"];
-    private static readonly Choice[] Presets =
-    [
-        new("deepseek-flash", "DeepSeek Flash"), new("deepseek-v4-pro", "DeepSeek V4 Pro")
-    ];
     private bool NewService => ServiceBox.SelectedIndex == 0;
     private string LessonEffort => Efforts[(int)Math.Round(LessonSlider.Value)];
     private bool updating, saving;
@@ -40,6 +35,7 @@ public sealed partial class WelcomeGuide
         Shell.Opacity = 0;
         try
         {
+            Yegou.Clear();
             await ModelPanel.ShowAsync();
             if (!closed) FillServices();
         }
@@ -47,7 +43,7 @@ public sealed partial class WelcomeGuide
         finally { Shell.Opacity = 1; }
     }
 
-    /// <summary>已有服务优先；仅在用户选择新渠道时显示密钥输入。</summary>
+    /// <summary>保留原先选择，首次设置默认推荐野狗 API。</summary>
     private void FillServices()
     {
         updating = true;
@@ -64,16 +60,21 @@ public sealed partial class WelcomeGuide
 
     private void FillModels()
     {
+        Yegou.IsVisible = NewService;
+        ExistingModels.IsVisible = !NewService;
+        ResetTest();
+        if (NewService)
+        {
+            Yegou.Prepare();
+            return;
+        }
+        Yegou.Clear();
         updating = true;
         try
         {
-            KeySection.IsVisible = NewService;
-            KeyBox.IsVisible = AgentSecretProtection.Available;
-            KeyHelp.Text = AgentSecretProtection.Available ? Text("Protected") + "\n" + Endpoint : Text("NoStorage");
-            if (!NewService) KeyBox.Text = string.Empty;
-            Choice[] models = NewService ? Presets : [.. AgentModelCatalog.Models
+            Choice[] models = [.. AgentModelCatalog.Models
                 .Where(model => model.IsValid).Select(model => new Choice(model.Id, $"{model.Provider} / {model.Name}"))];
-            string? selected = NewService ? null : AgentModelCatalog.Selected?.Id;
+            string? selected = AgentModelCatalog.Selected?.Id;
             ModelBox.ItemsSource = models;
             ModelBox.SelectedItem = models.FirstOrDefault(model => model.Id == selected) ?? models.FirstOrDefault();
         }
@@ -81,22 +82,31 @@ public sealed partial class WelcomeGuide
         FillEfforts();
     }
 
+    /// <summary>授权和目录更新期间允许取消，不使用过期的选择测试或保存。</summary>
+    private void UpdateYegouActions()
+    {
+        if (closed || page != Page.Setup || !NewService) return;
+        ResetTest();
+        ServiceBox.IsEnabled = ProvidersButton.IsEnabled = !Yegou.Busy;
+        TestButton.IsEnabled = NextButton.IsEnabled = Yegou.Ready;
+    }
+
     private void FillEfforts()
     {
         ResetTest();
-        AgentModelConfiguration? current = !NewService && ModelBox.SelectedItem is Choice model
+        AgentModelConfiguration? current = ModelBox.SelectedItem is Choice model
             ? AgentModelCatalog.Find(model.Id) : null;
-        IReadOnlyList<string> levels = NewService ? Efforts : current?.ReasoningEfforts ?? [];
+        IReadOnlyList<string> levels = current?.ReasoningEfforts ?? [];
         Choice[] choices =
         [
             new("", Text("Default")),
             .. levels.Select(level => new Choice(level, Efforts.Contains(level) ? Text(level) : AgentModelCatalog.EffortLabel(level)))
         ];
-        string? active = NewService ? LessonEffort : current?.ReasoningEffort;
+        string? active = current?.ReasoningEffort;
         EffortBox.ItemsSource = choices;
         EffortBox.SelectedItem = choices.FirstOrDefault(item => item.Id == active) ?? choices[0];
         EffortBox.IsEnabled = levels.Count > 0;
-        TestButton.IsEnabled = NextButton.IsEnabled = !NewService || AgentSecretProtection.Available;
+        TestButton.IsEnabled = NextButton.IsEnabled = current?.IsValid == true;
     }
 
     private void ResetTest()
@@ -106,24 +116,13 @@ public sealed partial class WelcomeGuide
         TestResult.Text = Text("Cost");
     }
 
-    private AgentModelConfiguration Selection()
+    private AgentModelConfiguration ExistingSelection()
     {
         if (ModelBox.SelectedItem is not Choice model) throw new ArgumentException(Text("Unavailable"));
         string? effort = EffortBox.SelectedItem is Choice { Id.Length: > 0 } item ? item.Id : null;
-        if (!NewService)
-        {
-            AgentModelConfiguration? existing = AgentModelCatalog.Find(model.Id);
-            if (existing?.IsValid != true) throw new ArgumentException(Text("Unavailable"));
-            return existing with { ReasoningEffort = effort };
-        }
-        string key = KeyBox.Text?.Trim() ?? "";
-        if (key.Length == 0 || key.Any(char.IsWhiteSpace) || key.Any(char.IsControl))
-            throw new ArgumentException(Text("InvalidKey"));
-        return new AgentModelConfiguration(Endpoint, model.Id, key, true, effort)
-        {
-            ReasoningEfforts = Efforts,
-            ExtraBodyJson = "{\"thinking\":{\"type\":\"enabled\"}}"
-        };
+        AgentModelConfiguration? existing = AgentModelCatalog.Find(model.Id);
+        if (existing?.IsValid != true) throw new ArgumentException(Text("Unavailable"));
+        return existing with { ReasoningEffort = effort };
     }
 
     /// <summary>用户明确测试时才发送短消息，不发送工程、选区或曲线。</summary>
@@ -138,7 +137,7 @@ public sealed partial class WelcomeGuide
         TestResult.Text = Text("Testing");
         try
         {
-            using AgentModelClient client = new(Selection());
+            using AgentModelClient client = new(NewService ? Yegou.Draft() : ExistingSelection());
             await client.CompleteAsync([AgentMessage.User("Reply OK.")], [], deadline.Token);
             if (!closed) TestResult.Text = Text("Success");
         }
@@ -152,34 +151,17 @@ public sealed partial class WelcomeGuide
         }
     }
 
-    /// <summary>只在保存时将新密钥交给系统保护，并把练习档位应用到所选模型。</summary>
+    /// <summary>只保存用户选定的模型，已配置的其他服务保持不变。</summary>
     private async Task SaveServiceAsync()
     {
         saving = true;
         Setup.IsEnabled = Actions.IsEnabled = false;
         try
         {
-            AgentModelConfiguration draft = Selection();
-            if (NewService)
-            {
-                AgentModelChannel channel = new(AgentModelCatalog.NewChannelId(), "DeepSeek", Endpoint)
-                {
-                    DefaultModelReasoningEfforts = Efforts
-                };
-                channel = channel.WithNewKey(draft.ApiKey);
-                AgentModelConfiguration[] models = [.. Presets.Select(item => channel.CreateModelDraft(item.Id) with
-                {
-                    DisplayName = item.Label,
-                    ReasoningEffort = item.Id == draft.Model ? draft.ReasoningEffort : "high",
-                    ExtraBodyJson = draft.ExtraBodyJson
-                })];
-                AgentModelCatalog.MigrateLegacyIfNeeded();
-                AgentModelCatalog.SaveChannel(channel, models);
-                draft = models.Single(model => model.Model == draft.Model);
-            }
-            else AgentModelCatalog.SetEffort(draft.Id, draft.ReasoningEffort);
+            AgentModelConfiguration draft = NewService ? Yegou.SaveModel() : ExistingSelection();
+            if (!NewService) AgentModelCatalog.SetEffort(draft.Id, draft.ReasoningEffort);
             if (AgentModelCatalog.Select(draft.Id) == null) throw new ArgumentException(Text("Unavailable"));
-            KeyBox.Text = string.Empty;
+            Yegou.Clear();
             await PreferencesWriter.Inst.FlushAsync();
             if (!closed) ShowPage(Page.Resources);
         }

@@ -2817,15 +2817,13 @@
   <data name="Guide.Tagline" xml:space="preserve"><value>从第一句歌词，到有起伏的歌声。</value></data>
   <data name="Guide.Offline" xml:space="preserve"><value>想先试听？关闭引导，在首页选一段示例旋律，点播放即可。无需账号或下载。</value></data>
   <data name="Guide.Storage" xml:space="preserve"><value>声库与存储设置</value></data>
-  <data name="Guide.RegistrationTitle" xml:space="preserve"><value>获取 DeepSeek API Key</value></data>
-  <data name="Guide.Register" xml:space="preserve"><value>注册或登录</value></data>
-  <data name="Guide.RegisterHint" xml:space="preserve"><value>打开 DeepSeek 开放平台，按提示完成验证。</value></data>
-  <data name="Guide.Platform" xml:space="preserve"><value>打开开放平台</value></data>
-  <data name="Guide.CreateKey" xml:space="preserve"><value>创建并复制密钥</value></data>
-  <data name="Guide.CreateHint" xml:space="preserve"><value>在 API keys 页面新建密钥。稍后在设置页粘贴，别把它放进歌词、对话或截图。</value></data>
+  <data name="Guide.RegistrationTitle" xml:space="preserve"><value>野狗 API · 官方 API 站推荐</value></data>
+  <data name="Guide.Register" xml:space="preserve"><value>准备野狗 API 账号</value></data>
+  <data name="Guide.RegisterHint" xml:space="preserve"><value>已有账号可直接登录。新用户通过此链接注册会使用邀请码 {0}。</value></data>
+  <data name="Guide.Platform" xml:space="preserve"><value>注册野狗 API 账号</value></data>
   <data name="Guide.Keys" xml:space="preserve"><value>获取 API Key</value></data>
-  <data name="Guide.Balance" xml:space="preserve"><value>确认可用余额</value></data>
-  <data name="Guide.Billing" xml:space="preserve"><value>请先在平台确认用量和费用。只做本地编辑可以跳过 AI 设置。</value></data>
+  <data name="Guide.Balance" xml:space="preserve"><value>选择分组和模型</value></data>
+  <data name="Guide.Billing" xml:space="preserve"><value>核对分组倍率和价格，选择支持对话和工具调用的模型。只用本地功能可跳过 AI 设置。</value></data>
   <data name="Guide.EffortTitle" xml:space="preserve"><value>选择模型和思考强度</value></data>
   <data name="Guide.Switch" xml:space="preserve"><value>点编辑器顶部的 Agent，再点输入框下方的模型名，就能切换服务或调整思考强度。</value></data>
   <data name="Guide.Effort" xml:space="preserve"><value>思考强度</value></data>
@@ -2835,19 +2833,19 @@
   <data name="Guide.lowHint" xml:space="preserve"><value>快速查看选区或查找操作。</value></data>
   <data name="Guide.highHint" xml:space="preserve"><value>建议从这里开始。试着让助手检查副歌的衔接，再给出修改建议。</value></data>
   <data name="Guide.maxHint" xml:space="preserve"><value>适合比较多条音轨的节奏和换气位置等复杂任务。</value></data>
-  <data name="Guide.EffortHint" xml:space="preserve"><value>拖动滑块试一试，不会联网。日常任务可先用 Flash，复杂分析再试 Pro。更高档位可能消耗更多时间和用量。</value></data>
+  <data name="Guide.EffortHint" xml:space="preserve"><value>拖动滑块试一试，不会联网。可用档位因模型而异，更高档位可能需要更多时间和额度。</value></data>
   <data name="Guide.PitchTitle" xml:space="preserve"><value>体验智能音高线</value></data>
   <data name="Guide.Expression" xml:space="preserve"><value>表现力</value></data>
   <data name="Guide.PitchHint" xml:space="preserve"><value>拖动滑块观察曲线。示例在本机生成，不会写入工程。</value></data>
   <data name="Guide.Pitch1" xml:space="preserve"><value>1. 点声乐片段打开卷帘，选中要调整的音符。</value></data>
-  <data name="Guide.Pitch2" xml:space="preserve"><value>2. 点波形按钮打开智能调音，调整表现力、颤音和衔接。也可以选择整个片段。</value></data>
+  <data name="Guide.Pitch2" xml:space="preserve"><value>2. 点波形按钮打开智能调音，切换轻柔、自然或有力，预览曲线和峰值。</value></data>
   <data name="Guide.Pitch3" xml:space="preserve"><value>3. 应用后试听。默认保留已有音高线，不满意可撤销。</value></data>
   <data name="Guide.SetupTitle" xml:space="preserve"><value>配置 AI 服务</value></data>
   <data name="Guide.Service" xml:space="preserve"><value>AI 服务</value></data>
-  <data name="Guide.Add" xml:space="preserve"><value>添加 DeepSeek 开放平台</value></data>
+  <data name="Guide.Add" xml:space="preserve"><value>野狗 API · 官方 API 站推荐</value></data>
   <data name="Guide.Existing" xml:space="preserve"><value>使用已配置的模型</value></data>
-  <data name="Guide.Protected" xml:space="preserve"><value>密钥由设备加密保护。服务地址：</value></data>
-  <data name="Guide.NoStorage" xml:space="preserve"><value>当前设备不支持安全保存密钥。请使用已配置的服务，或跳过此步骤。</value></data>
+  <data name="Guide.Protected" xml:space="preserve"><value>输入个人密钥后将自动获取模型，密钥由设备加密保护。</value></data>
+  <data name="Guide.NoStorage" xml:space="preserve"><value>此设备仅在本次运行期间保持登录。</value></data>
   <data name="Guide.Model" xml:space="preserve"><value>默认模型</value></data>
   <data name="Guide.Default" xml:space="preserve"><value>模型默认</value></data>
   <data name="Guide.Providers" xml:space="preserve"><value>管理其他服务</value></data>
@@ -2856,7 +2854,7 @@
   <data name="Guide.Testing" xml:space="preserve"><value>正在测试连接…</value></data>
   <data name="Guide.Success" xml:space="preserve"><value>模型已响应。保存后即可使用。</value></data>
   <data name="Guide.Timeout" xml:space="preserve"><value>测试已取消或超时。</value></data>
-  <data name="Guide.Failed" xml:space="preserve"><value>连接失败，请检查网络、密钥、模型权限和余额。</value></data>
+  <data name="Guide.Failed" xml:space="preserve"><value>连接失败，请检查网络、账号授权、模型权限和余额。</value></data>
   <data name="Guide.Unavailable" xml:space="preserve"><value>请先选择可用模型。</value></data>
   <data name="Guide.InvalidKey" xml:space="preserve"><value>请粘贴完整密钥，或跳过 AI 设置。</value></data>
   <data name="Guide.ServiceError" xml:space="preserve"><value>无法保存或读取服务配置，请检查设备密钥保护和存储空间。</value></data>
@@ -2887,4 +2885,46 @@
   <data name="Guide.Done" xml:space="preserve"><value>完成</value></data>
   <data name="Guide.Later" xml:space="preserve"><value>稍后下载</value></data>
   <data name="Guide.Privacy" xml:space="preserve"><value>使用 AI 时，消息及任务所需的工程内容会发送给所选服务。</value></data>
+  <data name="Guide.Connect" xml:space="preserve"><value>在浏览器中授权</value></data>
+  <data name="Guide.ConnectHint" xml:space="preserve"><value>在 AI 设置中点击“授权登录”，核对权限后返回。应用会自动获取模型并填好参数，也可以使用个人密钥。</value></data>
+  <data name="Guide.Login" xml:space="preserve"><value>登录野狗 API</value></data>
+  <data name="Guide.LoginHint" xml:space="preserve"><value>在浏览器中授权后，助手可使用你的套餐或余额调用模型，应用没有单独的消费上限。新注册使用邀请码 {0}。</value></data>
+  <data name="Guide.Connected" xml:space="preserve"><value>已连接野狗 API。已自动获取模型，调用前请确认分组倍率和价格。</value></data>
+  <data name="Guide.Disconnect" xml:space="preserve"><value>断开连接</value></data>
+  <data name="Guide.DisconnectHint" xml:space="preserve"><value>撤销本设备的野狗 API 授权？已保存的模型会保留。</value></data>
+  <data name="Guide.RevokeFailed" xml:space="preserve"><value>本机已断开，请在野狗 API 的“已授权应用”中确认撤销。</value></data>
+  <data name="Guide.Group" xml:space="preserve"><value>选择分组</value></data>
+  <data name="Guide.UseLogin" xml:space="preserve"><value>改用账号授权</value></data>
+  <data name="Guide.UseKey" xml:space="preserve"><value>改用个人 API Key</value></data>
+  <data name="Guide.LoadModels" xml:space="preserve"><value>获取模型列表</value></data>
+  <data name="Guide.ModelId" xml:space="preserve"><value>输入模型 ID</value></data>
+  <data name="Guide.Waiting" xml:space="preserve"><value>正在等待浏览器授权…</value></data>
+  <data name="Guide.Loading" xml:space="preserve"><value>正在连接野狗 API…</value></data>
+  <data name="Guide.AuthCancelled" xml:space="preserve"><value>操作已取消或超时。</value></data>
+  <data name="Guide.Reselect" xml:space="preserve"><value>原分组已不可用，请重新选择。</value></data>
+  <data name="Profile.Name" xml:space="preserve"><value>展示名</value></data>
+  <data name="Profile.Context" xml:space="preserve"><value>上下文窗口（Token）</value></data>
+  <data name="Profile.Output" xml:space="preserve"><value>最大输出长度（Token）</value></data>
+  <data name="Profile.Efforts" xml:space="preserve"><value>可选思考强度（逗号分隔）</value></data>
+  <data name="Profile.Default" xml:space="preserve"><value>默认思考强度</value></data>
+  <data name="Profile.Service" xml:space="preserve"><value>跟随服务默认</value></data>
+  <data name="Profile.Filled" xml:space="preserve"><value>已根据模型 ID 填入推荐值，可按渠道限制调整。</value></data>
+  <data name="Profile.Unknown" xml:space="preserve"><value>本地目录没有该型号。留空即可使用服务默认值。</value></data>
+  <data name="Profile.Invalid" xml:space="preserve"><value>请填写非负整数，最大输出长度不能超过上下文窗口。</value></data>
+  <data name="Profile.Details" xml:space="preserve"><value>模型参数</value></data>
+  <data name="Profile.BriefContext" xml:space="preserve"><value>上下文</value></data>
+  <data name="Profile.BriefOutput" xml:space="preserve"><value>输出</value></data>
+  <data name="Profile.BriefEffort" xml:space="preserve"><value>思考</value></data>
+  <data name="Guide.Authorize" xml:space="preserve"><value>授权登录</value></data>
+  <data name="Guide.SignUp" xml:space="preserve"><value>注册账号</value></data>
+  <data name="Guide.AfterRegistration" xml:space="preserve"><value>注册完成后请返回这里，点击“授权登录”自动获取模型。</value></data>
+  <data name="Guide.ChooseGroup" xml:space="preserve"><value>请确认计费分组，模型参数会自动填好。</value></data>
+  <data name="Guide.AutoSetup" xml:space="preserve"><value>自动配置模型</value></data>
+  <data name="Guide.Other" xml:space="preserve"><value>其他服务</value></data>
+  <data name="Guide.DeferSetup" xml:space="preserve"><value>稍后再说</value></data>
+  <data name="Guide.UseModel" xml:space="preserve"><value>使用此模型</value></data>
+  <data name="Guide.AutoSetupHint" xml:space="preserve"><value>正在获取账号的模型列表。多个分组可用时，请确认计费分组。</value></data>
+  <data name="Guide.SetupQuestion" xml:space="preserve"><value>还没有可用模型。要注册野狗 API，还是授权已有账号？授权后会自动获取并配置模型。</value></data>
+  <data name="Guide.UseHint" xml:space="preserve"><value>选择分组后会自动匹配对话模型。确认使用后返回原会话，草稿不会自动发送。</value></data>
+  <data name="Guide.OfferQuestion" xml:space="preserve"><value>还没配置模型，要注册还是授权已有账号？</value></data>
 </root>

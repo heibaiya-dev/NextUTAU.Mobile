@@ -77,6 +77,7 @@ namespace OpenUtau.App.Views {
             SizeChanged += OnSidebarSizeChanged;
             ViewModel.PropertyChanged += OnViewModelPropertyChanged;
             ViewModel.Chat.ConfirmAction = ConfirmToolAsync;
+            ViewModel.Chat.ModelSetupRequested += PromptSetup;
             ViewModel.Chat.PropertyChanged += OnChatPropertyChanged;
             if (ViewModel.Chat.PendingQuestion != null) UpdateQuestionCard();
         }
@@ -108,6 +109,7 @@ namespace OpenUtau.App.Views {
             bool compact = height < 420;
             AgentSurface.Classes.Set("compact", compact);
             AgentSurface.Classes.Set("short", height < 290);
+            AgentProviderOffer.MaxHeight = compact ? 0 : double.PositiveInfinity;
             AgentSurface.Classes.Set("narrow", e.NewSize.Width < 390);
             TaskDrawerSurface.Width = Math.Clamp(e.NewSize.Width - 14, 0, 390);
             AgentPlanScroller.MaxHeight = Math.Clamp((height - 300) * .35, 70, 138);
@@ -128,6 +130,8 @@ namespace OpenUtau.App.Views {
             if (disposed) return;
             disposed = true;
             if (model == null) return;
+            HideSetup(restoreFocus: false);
+            model.Chat.ModelSetupRequested -= PromptSetup;
             CloseTransientMenus();
             tabMotionCancellation?.Cancel();
             model.PropertyChanged -= OnViewModelPropertyChanged;
@@ -159,6 +163,7 @@ namespace OpenUtau.App.Views {
         /// <summary>先退出最上层子菜单，未消费时交由编辑器收起工作区。绝不把返回视作授权。</summary>
         public bool TryHandleBack() {
             if (model == null || disposed) return false;
+            if (quickSetup != null) { HideSetup(); return true; }
             if (ModelPopup.IsOpen) {
                 if (ModelPopup.Child is ReasoningEffortPopover picker && picker.TryHandleBack()) return true;
                 ModelPopup.IsOpen = false;
@@ -334,8 +339,10 @@ namespace OpenUtau.App.Views {
                 return;
             }
             if (button.Tag is string tagValue) {
-                if (tagValue == "tools") {
+                if (tagValue is "tools" or "pitch-tools") {
+                    ViewModel.Chat.ToolSearch = tagValue == "pitch-tools" ? "音高线" : "";
                     ViewModel.Chat.ShowTools = true;
+                    AgentCommandScroller.Offset = default;
                     Dispatcher.UIThread.Post(() => AgentToolSearch.Focus(), DispatcherPriority.Input);
                 } else ViewModel.Chat.PrepareDraft(tagValue);
             }
@@ -367,7 +374,7 @@ namespace OpenUtau.App.Views {
             CloseTransientMenus();
             try {
                 await OpenUtauMobile.AgentModels.ModelPanel.ShowAsync();
-                if (!disposed) ViewModel.Chat.RefreshModelStatus();
+                if (!disposed) RefreshAfterSettings();
             } catch (Exception error) {
                 Log.Warning(error, "无法打开或刷新 Agent 模型设置");
                 ToastService.Enqueue("无法读取模型设置，请稍后重试。");
@@ -416,7 +423,7 @@ namespace OpenUtau.App.Views {
         void OnEffortClick(object? sender, RoutedEventArgs e) {
             if (ModelPopup.IsOpen) { ModelPopup.IsOpen = false; return; }
             if (ViewModel.Chat.IsRunning) return;
-            if (AgentModelCatalog.Models.Count == 0) { OpenModelSettings(); return; }
+            if (ViewModel.Chat.NeedsModelSetup) { PromptSetup(); return; }
             ViewModel.Chat.IsEffortOpen = true;
             ReasoningEffortPopover picker = new(ViewModel.Chat);
             picker.SizeForViewport(Bounds.Size);

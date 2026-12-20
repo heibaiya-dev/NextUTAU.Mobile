@@ -9,9 +9,10 @@ namespace OpenUtau.Core.Assistant.Agents {
     public sealed record AgentTokenUsage(int PromptTokens, int CompletionTokens, int TotalTokens) {
         public static AgentTokenUsage? From(JsonElement root) {
             if (!root.TryGetProperty("usage", out var usage) || usage.ValueKind != JsonValueKind.Object) return null;
-            if (!TryInt(usage, "prompt_tokens", out int prompt)
-                    || !TryInt(usage, "completion_tokens", out int completion)
-                    || !TryInt(usage, "total_tokens", out int total)) return null;
+            if ((!TryInt(usage, "prompt_tokens", out int prompt) && !TryInt(usage, "input_tokens", out prompt))
+                    || (!TryInt(usage, "completion_tokens", out int completion) && !TryInt(usage, "output_tokens", out completion)))
+                return null;
+            if (!TryInt(usage, "total_tokens", out int total)) total = prompt + completion;
             return new AgentTokenUsage(prompt, completion, total);
         }
         static bool TryInt(JsonElement value, string name, out int result) {
@@ -28,7 +29,9 @@ namespace OpenUtau.Core.Assistant.Agents {
         string Reasoning = "",
         string FinishReason = "stop",
         AgentTokenUsage? Usage = null,
-        IReadOnlyList<AgentStreamDelta>? Deltas = null);
+        IReadOnlyList<AgentStreamDelta>? Deltas = null) {
+        [JsonIgnore] internal ResponseReplay? Replay { get; init; }
+    }
 
     /// <summary>A request-phase exception; the provider response body is never included.</summary>
     public sealed class AgentModelException : Exception {

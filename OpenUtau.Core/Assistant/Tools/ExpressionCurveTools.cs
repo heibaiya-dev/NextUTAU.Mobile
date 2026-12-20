@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Linq;
 using System.Text.Json;
 using OpenUtau.Core.DiffSinger;
+using OpenUtau.Core.Editing;
 using OpenUtau.Core.Ustx;
 using OpenUtau.Core.Util;
 
@@ -102,53 +103,109 @@ namespace OpenUtau.Core.Assistant.Tools {
             return OverlayShapes(desc, before, shapes, defaultValue);
         }
 
-        /// <summary>Replace independent curve intervals with authored shapes while preserving everything outside.</summary>
+        /// <summary>按时间合并互不重叠的区间。原锚点和新锚点各扫描一次，相邻音符保留各自的首尾。</summary>
         public static UCurve OverlayShapes(UExpressionDescriptor desc, UCurve? before,
                 IReadOnlyList<ExpressionCurveShape> shapes, int defaultValue) {
             AssistantPartActivityCapture.Current?.CurveShapes(shapes);
-            var points = new SortedDictionary<int, int>();
-            var authored = new HashSet<int>();
-            if (before != null) for (int i = 0; i < before.xs.Count; i++) points[before.xs[i]] = before.ys[i];
-            foreach (var shape in shapes) {
-                int start = shape.Start, end = shape.End;
-                if (end <= start || shape.Points.Count == 0) continue;
-                int left = start - 1;
-                foreach (int x in points.Keys.Where(x => x >= start && x < end).ToArray()) points.Remove(x);
-                // Do not let the next adjacent shape's left anchor erase the previous note's release.
-                if (!authored.Contains(left)) points[left] = before?.Sample(left, defaultValue) ?? defaultValue;
-                foreach (var (x, y) in shape.Points) {
-                    if (x >= start && x < end) {
-                        points[x] = y;
-                        authored.Add(x);
-                    }
+            var result = new UCurve(desc);
+            int original = 0;
+            for (int i = 0; i < shapes.Count; i++) {
+                var shape = shapes[i];
+                if (shape.End <= shape.Start || shape.Points.Count == 0 || i > 0 && shapes[i - 1].End > shape.Start)
+                    throw new ArgumentException("曲线区间必须按时间排列且不能重叠。");
+                CopyUntil(shape.Start);
+                if (i == 0 || shapes[i - 1].End < shape.Start) {
+                    int left = shape.Start - 1;
+                    AppendOutside(left, before?.Sample(left, defaultValue) ?? defaultValue);
                 }
-                points[end] = before?.Sample(end, defaultValue) ?? defaultValue;
                 if (before != null) {
-                    PreserveDefaultGap(left, left - 1, isLeft: true);
-                    if (end < int.MaxValue) PreserveDefaultGap(end, end + 1, isLeft: false);
+                    while (original < before.xs.Count && before.xs[original] < shape.End) original++;
+                }
+                foreach (var (x, y) in shape.Points) {
+                    if (x >= shape.Start && x < shape.End) Append(x, y);
+                }
+                if (i + 1 == shapes.Count || shapes[i + 1].Start > shape.End) {
+                    Append(shape.End, before?.Sample(shape.End, defaultValue) ?? defaultValue);
                 }
             }
-            return new UCurve(desc) { xs = [.. points.Keys], ys = [.. points.Values] };
+            CopyUntil(long.MaxValue);
+            return result;
 
-            void PreserveDefaultGap(int boundary, int marker, bool isLeft) {
-                // A new boundary point must not bridge an erased gap or interpolate beyond
-                // the previous first/last point (those ticks used to use the track default).
-                int index = before!.xs.BinarySearch(boundary);
-                if (index >= 0) return;
-                index = ~index;
-                int count = before.xs.Count;
-                if ((isLeft ? index == 0 : index == count) || points.ContainsKey(marker)
-                        || shapes.Any(shape => shape.Start <= marker && marker < shape.End)) return;
-                if (index == 0 || index == count) points.TryAdd(marker, defaultValue);
+            void CopyUntil(long stop) {
+                if (before == null) return;
+                while (original < before.xs.Count && before.xs[original] < stop) {
+                    AppendOutside(before.xs[original], before.ys[original]);
+                    original++;
+                }
+            }
+
+            // 新边界不能把原有首尾之外的空白区连成斜线。
+            void AppendOutside(int x, int y) {
+                if (before != null && result.xs.Count > 0 && (long)x - result.xs[^1] > 1) {
+                    int last = result.xs[^1];
+                    if (original == 0 && y != defaultValue) Append(x - 1, defaultValue);
+                    else if (original == before.xs.Count && result.ys[^1] != defaultValue) Append(last + 1, defaultValue);
+                    else if (original > 0 && original < before.xs.Count
+                            && (last != before.xs[original - 1] || x != before.xs[original])) {
+                        PreserveRamp(last, x, y);
+                    }
+                }
+                Append(x, y);
+            }
+
+            // 截断斜线时，新边界只能存整数。若重新插值会改变区间外的采样，就补回必要的锚点。
+            void PreserveRamp(int start, int end, int endValue) {
+                int startValue = result.ys[^1];
+                if (startValue == endValue) return;
+                int x0 = before!.xs[original - 1], x1 = before.xs[original];
+                int y0 = before.ys[original - 1], y1 = before.ys[original];
+                double Source(int tick) => MusicMath.Linear(x0, x1, y0, y1, tick);
+                if (Source(start) == startValue && Source(end) == endValue) return;
+                bool changed = false;
+                var line = new PitchLineBuilder(.49);
+                line.Add(start, startValue);
+                bool sparse = (long)end - start > 8 * Math.Abs((long)endValue - startValue);
+                for (int tick = start + 1; tick < end; tick++) {
+                    int value = (int)Math.Round(Source(tick));
+                    Check(tick, value);
+                    if (!sparse) continue;
+                    // 长缓坡上的取整值单调。每段相同值只需检查首尾，不逐 tick 扫描空白小节。
+                    int lo = tick, hi = end;
+                    while ((long)hi - lo > 1) {
+                        int mid = (int)(lo + ((long)hi - lo) / 2);
+                        if (Math.Round(Source(mid)) == value) lo = mid;
+                        else hi = mid;
+                    }
+                    if (lo > tick) Check(lo, value);
+                    tick = lo;
+                }
+                if (!changed) return;
+                line.Add(end, endValue);
+                foreach (var (x, value) in line.Finish())
+                    if (x > start && x < end) Append(x, value);
+
+                void Check(int tick, int value) {
+                    changed |= Math.Round(MusicMath.Linear(start, end, startValue, endValue, tick)) != value;
+                    line.Add(tick, value);
+                }
+            }
+
+            void Append(int x, int y) {
+                if (result.xs.Count > 0 && result.xs[^1] == x) {
+                    result.ys[^1] = y;
+                    return;
+                }
+                result.xs.Add(x);
+                result.ys.Add(y);
             }
         }
 
-        sealed class ReplaceExpressionCurveCommand : ExpCommand {
+        internal sealed class ReplaceExpressionCurveCommand : ExpCommand {
             readonly UCurve? before;
             readonly UCurve after;
             public int? EditStartTick { get; }
             public ReplaceExpressionCurveCommand(UVoicePart part, UCurve? before, UCurve after, int? startTick) : base(part) {
-                this.before = before;
+                this.before = before?.Clone();
                 this.after = after;
                 Key = after.abbr;
                 EditStartTick = startTick;
@@ -158,11 +215,16 @@ namespace OpenUtau.Core.Assistant.Tools {
             public override void Execute() => Replace(after);
             public override void Unexecute() => Replace(before);
             void Replace(UCurve? next) {
-                var index = Part.curves.FindIndex(c => c.abbr == after.abbr);
-                if (index >= 0) {
-                    if (next != null) Part.curves[index] = next;
-                    else Part.curves.RemoveAt(index);
-                } else if (next != null) Part.curves.Add(next);
+                // 手机版把渲染缓存放在同一个对象里。只替换可编辑锚点，撤销时也保留实时音高。
+                var current = Part.curves.Find(c => c.abbr == after.abbr);
+                if (current == null) {
+                    if (next != null) Part.curves.Add(next.Clone());
+                } else if (next == null && current.realXs.Count == 0) {
+                    Part.curves.Remove(current);
+                } else {
+                    current.xs = next == null ? [] : [.. next.xs];
+                    current.ys = next == null ? [] : [.. next.ys];
+                }
             }
         }
     }

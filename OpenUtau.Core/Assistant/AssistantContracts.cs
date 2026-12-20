@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using OpenUtau.Core.Ustx;
 
@@ -25,9 +26,24 @@ namespace OpenUtau.Core.Assistant {
         AssistantToolCategory Category,
         string Title,
         string Description,
-        string ParametersSchemaJson);
+        string ParametersSchemaJson) {
+        // 静态工具声明跨轮次复用。动态工具（如 MCP）的声明离开会话后可正常回收。
+        static readonly ConditionalWeakTable<AssistantToolSpec, ParsedSchema> schemas = new();
+        sealed class ParsedSchema(AssistantToolSpec spec) {
+            internal readonly JsonElement Root = JsonElement.Parse(string.IsNullOrWhiteSpace(spec.ParametersSchemaJson)
+                ? """{"type":"object"}""" : spec.ParametersSchemaJson);
+        }
+        internal JsonElement Parameters => schemas.GetValue(this, static spec => new ParsedSchema(spec)).Root;
+    }
+
+    /// <summary>对界面线程取得的快照做后台计算，返回一个只在界面线程调用的提交动作。</summary>
+    internal delegate Func<AssistantToolResult> EditorCalculation(System.Threading.CancellationToken token);
 
     public sealed record AssistantToolResult(bool Ok, string Summary, string? Detail = null) {
+        /// <summary>只在本地呈现。模型接收摘要和结构化结果，不随对话重复发送绘图点。</summary>
+        [System.Text.Json.Serialization.JsonIgnore]
+        public Editing.SmartPitchPreview? PitchPreview { get; init; }
+
         public static AssistantToolResult Success(string summary, string? detail = null) =>
             new(true, summary, detail);
 
@@ -124,6 +140,7 @@ namespace OpenUtau.Core.Assistant {
             }
             using var parsed = JsonDocument.Parse(json, new JsonDocumentOptions {
                 AllowTrailingCommas = true,
+                AllowDuplicateProperties = false,
                 CommentHandling = JsonCommentHandling.Skip,
             });
             return parsed.RootElement.Clone();

@@ -24,7 +24,7 @@ namespace OpenUtau.Core.Assistant.Agents {
         private sealed record ProviderPreset(string Id, string Name, string Endpoint, int ContextWindow,
             int MaxOutputTokens, string[] ReasoningEfforts, string? Model = null, bool AllowAnonymous = false,
             string? BundledApiKey = null);
-        private static readonly Uri YegouEndpoint = new("https://yegou.work/v1");
+        private static readonly Uri YegouEndpoint = new(YegouApi.Endpoint);
 
         internal static bool ApplyShippedProviderPreset(Preferences.SerializablePreferences prefs, string json) {
             var preset = JsonSerializer.Deserialize<ProviderPreset>(json);
@@ -47,7 +47,7 @@ namespace OpenUtau.Core.Assistant.Agents {
             if (imported.Contains(preset.Id, StringComparer.Ordinal)) return false;
             var channels = ReadList<AgentModelChannel>(prefs.AssistantModelChannels).ToList();
             var target = new Uri(preset.Endpoint.TrimEnd('/'));
-            var channel = channels.FirstOrDefault(c => IsChannelEndpoint(c.Endpoint)
+            var channel = channels.FirstOrDefault(c => !YegouApi.IsManaged(c) && IsChannelEndpoint(c.Endpoint)
                 && target.Equals(new Uri(c.Endpoint.TrimEnd('/'))));
             bool newChannel = channel == null;
             if (channel == null && !channels.Any(c => c.Id == preset.Id)) {

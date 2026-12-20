@@ -13,7 +13,7 @@ using Serilog;
 namespace OpenUtau.Core.Assistant.Agents {
     /// <summary>
     /// 可选的在线规划器：把一句中文指令转成工具调用（OpenAI 兼容的
-    /// <c>POST /chat/completions</c> + tools）。不做任何歌词生成，也不捆绑模型；
+    /// 由模型 ID 自动选择 Responses 或 Chat Completions）。不做任何歌词生成，也不捆绑模型；
     /// 没配端点时整条链路自动跳过，配置失败一律静默降级到本地 RecipePlanner。
     ///
     /// 环境变量：
@@ -38,6 +38,9 @@ namespace OpenUtau.Core.Assistant.Agents {
         readonly string? apiKey;
         readonly string? reasoningEffort;
         readonly HttpClient http;
+        AgentModelConfiguration? managed;
+        AgentModelConfiguration? responses;
+        AgentModelConfiguration? outputSettings;
 
         HttpChatPlanner(IAgentToolPort? tools, string? endpoint, string model, string? apiKey,
                 string? reasoningEffort, HttpClient? http) {
@@ -72,14 +75,18 @@ namespace OpenUtau.Core.Assistant.Agents {
                 Log.Warning("Ignoring invalid model endpoint configuration.");
                 return new HttpChatPlanner(tools, null, model, key, configuration.ReasoningEffort, http);
             }
-            return new HttpChatPlanner(tools, endpoint!.Trim(), model, key, configuration.ReasoningEffort, http);
+            return new HttpChatPlanner(tools, endpoint!.Trim(), model, key, configuration.ReasoningEffort, http) {
+                managed = configuration.YegouGroupId == null ? null : configuration,
+                responses = AgentModelConfiguration.IsResponsesModel(model) ? configuration with { Model = model } : null,
+                outputSettings = configuration.MaxOutputTokens > 0 ? configuration : null,
+            };
         }
 
         public string Id => "http";
 
         public string Name => "在线模型";
 
-        public bool IsConfigured => endpoint != null && !string.IsNullOrWhiteSpace(apiKey);
+        public bool IsConfigured => endpoint != null && (managed?.IsValid ?? !string.IsNullOrWhiteSpace(apiKey));
 
         public string Model => model;
 
@@ -111,6 +118,17 @@ namespace OpenUtau.Core.Assistant.Agents {
                 return AssistantPlan.Empty(string.Empty);
             }
             try {
+                if (responses != null) {
+                    using var client = new AgentModelClient(responses, http);
+                    var turn = await client.CompleteAsync([
+                        AgentMessage.System("你是 NEXTUTAU 的编辑助手。把用户的中文指令翻译成工具调用，只调用给定的工具，不要编造工具名，不要生成歌词。"),
+                        AgentMessage.User(instruction + "\n\n工程上下文：\n" + DescribeContext(context)),
+                    ], tools?.Specs ?? [], cancellationToken).ConfigureAwait(false);
+                    if (turn.ToolCalls.Count == 0) return AssistantPlan.Empty(turn.Text);
+                    List<AssistantStep> steps = [.. turn.ToolCalls.Select(call => new AssistantStep(call.Name,
+                        AssistantJson.Parse(call.ArgumentsJson), call.Name))];
+                    return new AssistantPlan($"在线模型给出 {steps.Count} 个操作", steps);
+                }
                 string body = BuildRequest(instruction, context);
                 using var request = new HttpRequestMessage(
                     HttpMethod.Post, ComposeUrl(endpoint!)) {
@@ -119,8 +137,9 @@ namespace OpenUtau.Core.Assistant.Agents {
                 if (!string.IsNullOrWhiteSpace(apiKey)) {
                     request.Headers.TryAddWithoutValidation("Authorization", "Bearer " + apiKey);
                 }
-                using var response = await http.SendAsync(request, cancellationToken)
-                    .ConfigureAwait(false);
+                using var response = managed != null
+                    ? await YegouApi.SendChatAsync(managed, body, false, cancellationToken).ConfigureAwait(false)
+                    : await http.SendAsync(request, cancellationToken).ConfigureAwait(false);
                 string payload = await response.Content.ReadAsStringAsync(cancellationToken)
                     .ConfigureAwait(false);
                 if (!response.IsSuccessStatusCode) {
@@ -139,10 +158,7 @@ namespace OpenUtau.Core.Assistant.Agents {
         }
 
         static string ComposeUrl(string endpoint) {
-            string trimmed = endpoint.TrimEnd('/');
-            return trimmed.EndsWith("/chat/completions", StringComparison.OrdinalIgnoreCase)
-                ? trimmed
-                : trimmed + "/chat/completions";
+            return AgentModelConfiguration.BaseEndpoint(endpoint) + "/chat/completions";
         }
 
         string BuildRequest(string instruction, AssistantContext context) {
@@ -160,6 +176,10 @@ namespace OpenUtau.Core.Assistant.Agents {
             using (var writer = new Utf8JsonWriter(buffer)) {
                 writer.WriteStartObject();
                 writer.WriteString("model", model);
+                outputSettings?.WriteOutputLimit(writer, AgentContextHistory.EstimateText(instruction)
+                    + AgentContextHistory.EstimateText(DescribeContext(context))
+                    + functions.Sum(f => AgentContextHistory.EstimateText(f.function.parameters.GetRawText())
+                        + AgentContextHistory.EstimateText(f.function.description) + AgentContextHistory.EstimateText(f.function.name)) + 100);
                 if (!string.IsNullOrWhiteSpace(reasoningEffort)) {
                     writer.WriteString("reasoning_effort", reasoningEffort);
                 }

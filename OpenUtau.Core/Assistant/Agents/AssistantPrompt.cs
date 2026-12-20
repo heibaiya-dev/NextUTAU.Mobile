@@ -109,7 +109,7 @@ namespace OpenUtau.Core.Assistant.Agents {
 
             if (context.HasPart) {
                 var part = context.Part!;
-                builder.Append("当前片段：第 ").Append(part.trackNo + 1).Append(" 轨，位置 ")
+                builder.Append("当前片段：part=").Append(project.parts.IndexOf(part)).Append("，track=").Append(part.trackNo).Append("，位置 ")
                     .Append(part.position).Append("，时长 ").Append(part.Duration)
                     .Append("，音符 ").Append(part.notes?.Count ?? 0).Append(" 个。\n");
             }
@@ -119,7 +119,7 @@ namespace OpenUtau.Core.Assistant.Agents {
                     .Append(selected.Min(note => note.tone)).Append('~')
                     .Append(selected.Max(note => note.tone)).Append("。");
             } else {
-                builder.Append("当前没有选中音符（默认作用于整个片段）。");
+                builder.Append("当前没有选中音符。需要范围的工具请明确指定目标，仅在用户要求整段时传 all=true。");
             }
             return builder.ToString();
         }

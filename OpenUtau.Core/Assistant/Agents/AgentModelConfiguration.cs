@@ -22,7 +22,20 @@ namespace OpenUtau.Core.Assistant.Agents {
         public string Provider { get; init; } = "自定义供应商";
         public string ChannelId { get; init; } = string.Empty;
         public bool AllowAnonymous { get; init; }
+        [JsonIgnore] public string? YegouGroupId { get; init; }
+        [JsonIgnore] public string? YegouAccount { get; init; }
+        [JsonIgnore] public bool HasYegouSession => YegouGroupId is { Length: > 0 } && Endpoint == YegouApi.Endpoint
+            && YegouApi.CanUseAccount(YegouAccount);
         public int ContextWindow { get; init; }
+        /// <summary>输出上限按模型独立设置。零表示由服务端决定。</summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public int MaxOutputTokens { get; init; }
+        /// <summary>记录用户是否已确认配置，允许特意清空自动推荐值。</summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public bool ProfileConfigured { get; init; }
+        /// <summary>只有仍由目录管理的字段才随启动同步更新。</summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public ModelProfileFieldsAuto AutomaticFields { get; init; }
         public IReadOnlyList<string> ReasoningEfforts { get; init; } = Array.Empty<string>();
         public string? ExtraBodyJson { get; init; }
         public bool DemoteNonLeadingSystem { get; init; }
@@ -42,6 +55,52 @@ namespace OpenUtau.Core.Assistant.Agents {
             Preferences.Default.AssistantLlmReasoningEffort?.Trim());
 
         public string Name => string.IsNullOrWhiteSpace(DisplayName) ? Model : DisplayName;
+
+        /// <summary>按实际模型 ID 选择协议，兼容渠道命名空间与版本后缀。显示名不参与路由。</summary>
+        [JsonIgnore] public bool UsesResponses => IsResponsesModel(Model);
+
+        public static bool IsResponsesModel(string model) {
+            string id = model.Trim();
+            id = id[(id.LastIndexOf('/') + 1)..];
+            if (id.StartsWith("openai:", StringComparison.OrdinalIgnoreCase)) id = id[7..];
+            const RegexOptions flags = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
+            return Regex.IsMatch(id, @"^(?:chatgpt(?:\d+o?)?|gpt[-_ ]?\d+(?:\.\d+)?o?|o[134]|codex)(?:$|[-_.: @\[])", flags)
+                && !Regex.IsMatch(id, @"(?:^|[-_.])(?:audio|image|realtime|tts|transcribe)(?:$|[-_.])", flags);
+        }
+
+        /// <summary>同时接受服务根地址和完整推理路径，列模型和发消息都从同一个基础地址出发。</summary>
+        public static string BaseEndpoint(string endpoint) {
+            string url = endpoint.Trim().TrimEnd('/');
+            const string chat = "/chat/completions", responses = "/responses";
+            if (url.EndsWith(chat, StringComparison.OrdinalIgnoreCase)) url = url[..^chat.Length];
+            else if (url.EndsWith(responses, StringComparison.OrdinalIgnoreCase)) url = url[..^responses.Length];
+            if (url.Equals("https://api.openai.com", StringComparison.OrdinalIgnoreCase) ||
+                    url.Equals(YegouApi.Issuer, StringComparison.OrdinalIgnoreCase)) url += "/v1";
+            return url;
+        }
+
+        internal string InferencePath => UsesResponses ? "/responses" : "/chat/completions";
+
+        /// <summary>旧版渠道的输出限制保存在额外参数中，手写参数优先，避免发送重复字段。</summary>
+        [JsonIgnore]
+        public bool HasOutputOverride {
+            get {
+                if (string.IsNullOrWhiteSpace(ExtraBodyJson)) return false;
+                try {
+                    using var doc = JsonDocument.Parse(ExtraBodyJson);
+                    var body = doc.RootElement;
+                    return body.ValueKind == JsonValueKind.Object && (body.TryGetProperty("max_tokens", out _)
+                        || body.TryGetProperty("max_completion_tokens", out _) || body.TryGetProperty("max_output_tokens", out _));
+                } catch (JsonException) { return false; }
+            }
+        }
+
+        /// <summary>给已占用的上下文留出空间，使用当前协议的输出上限字段。</summary>
+        internal void WriteOutputLimit(Utf8JsonWriter writer, int inputTokens) {
+            if (MaxOutputTokens <= 0 || HasOutputOverride) return;
+            int limit = ContextWindow > 0 ? Math.Min(MaxOutputTokens, Math.Max(1, ContextWindow - inputTokens)) : MaxOutputTokens;
+            writer.WriteNumber(UsesResponses ? "max_output_tokens" : "max_tokens", limit);
+        }
 
         public bool HasValidReasoningEffort {
             get {
@@ -68,8 +127,9 @@ namespace OpenUtau.Core.Assistant.Agents {
             && Uri.TryCreate(Endpoint, UriKind.Absolute, out var uri)
             && AgentModelCatalog.IsChannelEndpoint(Endpoint)
             && !string.IsNullOrWhiteSpace(Model)
-            && (AllowAnonymous || !string.IsNullOrWhiteSpace(ApiKey))
+            && (YegouGroupId != null ? HasYegouSession : AllowAnonymous || !string.IsNullOrWhiteSpace(ApiKey))
             && ContextWindow >= 0
+            && MaxOutputTokens >= 0 && (ContextWindow == 0 || MaxOutputTokens <= ContextWindow)
             && HasValidReasoningEffort
             && HasValidExtraBody;
 
@@ -79,8 +139,11 @@ namespace OpenUtau.Core.Assistant.Agents {
                 if (string.IsNullOrWhiteSpace(Endpoint)) return "请填写供应商 API 地址。";
                 if (!AgentModelCatalog.IsChannelEndpoint(Endpoint)) return "请使用不含密钥或查询参数的 HTTPS API 地址。";
                 if (string.IsNullOrWhiteSpace(Model)) return "请填写 API 模型名称。";
-                if (!AllowAnonymous && string.IsNullOrWhiteSpace(ApiKey)) return "请填写该供应商的 API Key。";
+                if (YegouGroupId != null && !HasYegouSession) return "请重新连接野狗 API 或选择当前账号的模型。";
+                if (YegouGroupId == null && !AllowAnonymous && string.IsNullOrWhiteSpace(ApiKey)) return "请填写该供应商的 API Key。";
                 if (ContextWindow < 0) return "上下文窗口不能为负数。";
+                if (MaxOutputTokens < 0 || ContextWindow > 0 && MaxOutputTokens > ContextWindow)
+                    return "最大输出长度应为非负整数，且不能超过上下文窗口。";
                 if (!HasValidReasoningEffort) return "所选 reasoning_effort 不在此模型声明的档位中。";
                 if (!HasValidExtraBody) return "高级请求参数必须是有效的 JSON 对象。";
                 return string.Empty;
@@ -199,11 +262,14 @@ namespace OpenUtau.Core.Assistant.Agents {
             var models = StoredModels.ToList();
             int index = models.FindIndex(model => model.Id == id);
             if (index < 0) return null;
-            var current = models[index];
+            var current = AgentModelProfile.FillLegacy(models[index]);
             if (!string.IsNullOrWhiteSpace(effort)
                     && !current.ReasoningEfforts.Contains(effort, StringComparer.Ordinal))
                 throw new ArgumentException("当前模型没有声明这个思考强度。");
-            models[index] = current with { ReasoningEffort = effort };
+            models[index] = current with {
+                ReasoningEffort = effort,
+                AutomaticFields = current.AutomaticFields & ~ModelProfileFieldsAuto.DefaultEffort,
+            };
             SaveModels(models, Preferences.Default.AssistantSelectedModelId);
             return models[index];
         }

@@ -180,6 +180,10 @@ namespace OpenUtau.Core.ExpressionGraph {
         /// <summary>Whether the graph drives the pitch.</summary>
         public bool DrivesPitch => pitch.Outputs.Count > 0;
 
+        /// <summary>只检查实际连接到音高输出的输入节点，忽略画布上未接入的曲线。</summary>
+        internal bool PitchReadsCurve(string abbr) => pitch.Order.Any(n =>
+            n.Type.Name is GraphNodeTypes.CurveInput or GraphNodeTypes.MaskedCurveInput && n.GetString("abbr") == abbr);
+
 
         /// <summary>The driven pitch in cents at the given part-relative ticks, or null when the graph doesn't drive it.</summary>
         public float[]? EvaluatePitch(GraphContext context, int[] ticks) =>

@@ -13,6 +13,8 @@ namespace OpenUtau.Core.Assistant.Agents {
     public enum AgentExecutionMode { Plan, Agent, Auto }
 
     public sealed record AgentTranscriptItem(string Id, string Role, string Text, DateTime Time, string? CallId = null, bool Success = true) {
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public Editing.SmartPitchPreview? PitchPreview { get; init; }
         public static AgentTranscriptItem Create(string role, string text) =>
             new(Guid.NewGuid().ToString("N"), role, text, DateTime.Now);
     }

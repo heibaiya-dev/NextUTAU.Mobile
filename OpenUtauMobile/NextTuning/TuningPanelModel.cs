@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using OpenUtau.Core;
 using OpenUtau.Core.DiffSinger;
+using OpenUtau.Core.Editing;
 using OpenUtau.Core.Pipeline;
 using OpenUtau.Core.Render;
 using OpenUtau.Core.Ustx;
@@ -57,6 +58,9 @@ public sealed class TuningPanelModel : PopupViewModelBase
     private readonly UExpressionDescriptor[] _whisper;
     private TuningOption _selected;
     private CancellationTokenSource? _active;
+    private SmartPitch.Job? _previewJob;
+    private int _previewIndex;
+    private bool _settingPreset;
 
     public string Title => Text("智能调音", "Smart tuning");
     public string Scope { get; }
@@ -66,6 +70,19 @@ public sealed class TuningPanelModel : PopupViewModelBase
     public string RandomLabel => Text("换一个种子", "Randomize seed");
     public string CorrectionLabel => Text("音准修正 · 减少漂移", "Pitch correction · reduce drift");
     public string ResetLabel => Text("恢复默认参数", "Reset parameters");
+    public string GentleLabel => Text("轻柔", "Gentle");
+    public string NaturalLabel => Text("自然", "Natural");
+    public string StrongLabel => Text("有力", "Strong");
+    public string PreviewLabel => Text("音高偏移预览", "Pitch deviation preview");
+    public string NextLabel => Text("预览下一个音符", "Preview next note");
+    [Reactive] public bool CanCycle { get; private set; }
+    [Reactive] public SmartPitchPreview? Preview { get; private set; }
+    [Reactive] public string PreviewNote { get; private set; } = string.Empty;
+    [Reactive] public string PreviewPeak { get; private set; } = string.Empty;
+    [Reactive] public string PlaybackHint { get; private set; } = string.Empty;
+    [Reactive] public bool Gentle { get; private set; }
+    [Reactive] public bool Natural { get; private set; }
+    [Reactive] public bool Strong { get; private set; }
     public List<TuningOption> Options { get; } = [];
     public TuningOption Selected
     {
@@ -90,6 +107,10 @@ public sealed class TuningPanelModel : PopupViewModelBase
     public ReactiveCommand<Unit, Unit> CloseCommand { get; }
     public ReactiveCommand<Unit, Unit> RollCommand { get; }
     public ReactiveCommand<Unit, Unit> ResetCommand { get; }
+    public ReactiveCommand<Unit, Unit> GentleCommand { get; }
+    public ReactiveCommand<Unit, Unit> NaturalCommand { get; }
+    public ReactiveCommand<Unit, Unit> StrongCommand { get; }
+    public ReactiveCommand<Unit, Unit> NextCommand { get; }
 
     internal TuningPanelModel(PianoRollViewModel editor, UProject project, UVoicePart part, UTrack track,
         UNote[] notes, bool wholePart, DsConfig? config)
@@ -108,11 +129,14 @@ public sealed class TuningPanelModel : PopupViewModelBase
             ? Text($"未选中音符 · 全片段 {notes.Length} 个音符", $"No selection · all {notes.Length} notes")
             : Text($"仅处理选中的 {notes.Length} 个音符", $"Selection only · {notes.Length} notes");
         UExpressionDescriptor? pitch = Supported(Expr.PITD);
+        var defaults = SmartPitchSettings.Natural;
         Options.Add(new(TuningMode.Pitch, Text("智能音高线", "Smart pitch"), Icon.WaveSine,
-            Text("根据前后音符生成 PITD。跳过重叠音符，已有颤音不叠加尾颤。",
-                "Generate PITD from neighboring notes. Overlaps are skipped and existing vibrato is preserved."),
-            [new(Text("表现力", "Expression"), 0, 100, 24), new(Text("颤音 1", "Vibrato 1"), -100, 100, 36),
-             new(Text("颤音 2", "Vibrato 2"), -100, 100, 48), new(Text("衔接", "Transition"), -100, 100, -2)],
+            Text("按前后音符调整起音和收尾。跳过重叠音符，已有颤音不再叠加。",
+                "Shape attacks and releases. Skips overlaps and preserves existing vibrato."),
+            [new(Text("表现力 (%)", "Expression (%)"), 0, 100, defaults.Expression),
+             new(Text("主颤音", "Main vibrato"), -100, 100, defaults.Vibrato1),
+             new(Text("次颤音", "Secondary vibrato"), -100, 100, defaults.Vibrato2),
+             new(Text("衔接力度", "Transition"), -100, 100, defaults.Transition)],
             Text("覆盖已有 PITD 曲线", "Replace existing PITD"),
             pitch == null ? Text("当前渲染器不支持 PITD，请检查音轨设置。", "PITD unavailable. Check your track settings.") :
             notes.Sum(n => Math.Max(0L, n.duration)) > 500_000 ? Text("音符总时长过长，请分批生成。", "Select a shorter passage.") : "", pitch));
@@ -154,11 +178,28 @@ public sealed class TuningPanelModel : PopupViewModelBase
                 [new(Text("起点", "Start"), min, max, baseline), new(Text("终点", "End"), min, max, baseline)], Descriptor: descriptor));
         }
         _selected = Options[0];
+        GentleCommand = ReactiveCommand.Create(() => SetPreset(SmartPitchSettings.Gentle));
+        NaturalCommand = ReactiveCommand.Create(() => SetPreset(SmartPitchSettings.Natural));
+        StrongCommand = ReactiveCommand.Create(() => SetPreset(SmartPitchSettings.Strong));
+        NextCommand = ReactiveCommand.Create(() =>
+        {
+            _previewIndex++;
+            RefreshPreview();
+        });
+        foreach (var parameter in _selected.Parameters)
+            parameter.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(TuningParameter.Value)) RefreshPreview(); };
+        PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(Toggle)) _previewIndex = 0;
+            if (e.PropertyName is nameof(Seed) or nameof(Correction) or nameof(Toggle) or nameof(Selected)) RefreshPreview();
+        };
+        RefreshPreview();
         CloseCommand = ReactiveCommand.Create(RequestBack);
         RollCommand = ReactiveCommand.Create(() => { Seed = SmartPitch.NewSeed().ToString(CultureInfo.InvariantCulture); });
         ResetCommand = ReactiveCommand.Create(() =>
         {
-            foreach (TuningParameter parameter in Selected.Parameters) parameter.Reset();
+            if (Selected.IsPitch) SetPreset(SmartPitchSettings.Natural);
+            else foreach (TuningParameter parameter in Selected.Parameters) parameter.Reset();
             Toggle = false;
             Correction = true;
             Error = string.Empty;
@@ -168,6 +209,70 @@ public sealed class TuningPanelModel : PopupViewModelBase
     }
 
     private UExpressionDescriptor? Supported(string key) => SelectionTuning.Supported(_project, _track, key, _config);
+
+    /// <summary>只调整声音参数，保留种子和覆盖选项。</summary>
+    private void SetPreset(SmartPitchSettings preset)
+    {
+        if (!Selected.IsPitch || Busy) return;
+        _settingPreset = true;
+        var p = Selected.Parameters;
+        p[0].Value = preset.Expression;
+        p[1].Value = preset.Vibrato1;
+        p[2].Value = preset.Vibrato2;
+        p[3].Value = preset.Transition;
+        _settingPreset = false;
+        RefreshPreview();
+    }
+
+    private SmartPitchSettings? ReadPitch()
+    {
+        if (!int.TryParse(Seed?.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int seed)) return null;
+        var p = Options[0].Parameters;
+        return new SmartPitchSettings(p[0].Number, p[1].Number, p[2].Number, p[3].Number, seed, Correction, Toggle);
+    }
+
+    /// <summary>预览只计算当前展示的音符。反复拖动滑杆时复用面板原始快照。</summary>
+    private void RefreshPreview()
+    {
+        if (_settingPreset || Busy || !Selected.IsPitch || !Selected.Available) return;
+        Error = string.Empty;
+        var settings = ReadPitch();
+        var voice = settings == null ? null : settings with { Seed = null, PitchCorrection = true, ReplaceExisting = false };
+        Gentle = voice == SmartPitchSettings.Gentle;
+        Natural = voice == SmartPitchSettings.Natural;
+        Strong = voice == SmartPitchSettings.Strong;
+        if (settings == null)
+        {
+            Preview = null;
+            CanCycle = false;
+            PreviewNote = Text("请输入有效的随机种子。", "Enter a valid seed.");
+            PreviewPeak = string.Empty;
+            return;
+        }
+        _previewJob ??= SmartPitch.Prepare(_project, _part, _notes, settings);
+        PlaybackHint = _previewJob.PlaybackHint switch
+        {
+            PitchPlaybackHint.Disconnected => Text("音高输出未接入 PITD，请检查表情图。", "Connect PITD to the pitch output to hear changes."),
+            PitchPlaybackHint.Override => Text("此范围含 PITO，播放时可能优先使用覆盖音高。", "PITO may override PITD in this range."),
+            _ => string.Empty
+        };
+        int count = _previewJob.PreviewCount(settings.ReplaceExisting);
+        CanCycle = count > 1;
+        if (_previewIndex >= count) _previewIndex = 0;
+        Preview = _previewJob.Preview(settings, _previewIndex);
+        if (Preview is not { } preview)
+        {
+            PreviewNote = _previewJob.PreviewCount(true) > 0
+                ? Text("已有音高线。勾选覆盖可预览，点应用才会替换。", "Enable replacement to preview. Only Apply changes the curve.")
+                : Text("请检查音符是否重叠或超出片段。", "Check for overlaps or notes outside the part.");
+            PreviewPeak = string.Empty;
+            return;
+        }
+        int index = preview.NoteIndex + 1;
+        PreviewNote = preview.Excerpt ? Text($"第 {index} 个音符 · 起音", $"Note {index} · Attack")
+            : Text($"第 {index} 个音符 · PITD", $"Note {index} · PITD");
+        PreviewPeak = Text($"峰值 {preview.PeakCents} 音分", $"Peak {preview.PeakCents} cents");
+    }
 
     private bool StillCurrent() => DocManager.Inst.Project == _project && _editor.EditingVoicePart == _part &&
         _project.parts.Contains(_part) && (uint)_part.trackNo < (uint)_project.tracks.Count && _project.tracks[_part.trackNo] == _track &&
@@ -210,16 +315,16 @@ public sealed class TuningPanelModel : PopupViewModelBase
             switch (option.Mode)
             {
                 case TuningMode.Pitch:
-                    if (!int.TryParse(Seed?.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int seed))
+                    if (ReadPitch() is not { } settings)
                     {
                         Error = Text("种子须为 0–2147483647 的整数。", "Enter a whole number from 0 to 2147483647.");
                         return;
                     }
-                    SmartPitch job = new(_project, _part, _notes, option.Descriptor!, new(seed, p[0], p[1], p[2], p[3], Correction, Toggle));
+                    var job = _previewJob?.WithSettings(settings) ?? SmartPitch.Prepare(_project, _part, _notes, settings);
                     Progress<int> progress = new(value => { if (_active == cancel) ProgressValue = value; });
-                    (UCurve? curve, int count) = await Task.Run(() => job.Generate(cancel.Token, progress), cancel.Token);
+                    var pitch = await Task.Run(() => job.Generate(cancel.Token, progress), cancel.Token);
                     cancel.Token.ThrowIfCancellationRequested();
-                    if (curve == null)
+                    if (pitch.GeneratedNotes == 0)
                     {
                         Error = Text("没有可生成的音符。请检查重叠、表现力或覆盖选项。", "Nothing to generate. Check overlaps, expression and replacement settings.");
                         return;
@@ -229,9 +334,10 @@ public sealed class TuningPanelModel : PopupViewModelBase
                         Error = stale;
                         return;
                     }
-                    edit.Curve(curve, option.Descriptor!);
-                    summary = Text($"已生成 {count} 个音符的音高线，跳过 {_notes.Length - count} 个。", $"Pitch generated: {count} notes, {_notes.Length - count} skipped.");
-                    break;
+                    var result = pitch.Apply();
+                    if (!result.Ok) Error = Text(result.Summary, "Could not apply pitch. Reopen this panel.");
+                    else RaiseClose(Text(result.Summary, $"Pitch generated for {pitch.GeneratedNotes} notes, peak {pitch.PeakCents} cents, {pitch.SkippedNotes} skipped."));
+                    return;
                 case TuningMode.Whisper:
                     edit.Whisper(_whisper, p[0], p.Length > 1 ? p[1] : 0);
                     break;

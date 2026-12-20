@@ -30,6 +30,10 @@ namespace OpenUtau.Core.Assistant {
         IReadOnlyList<ExpressionCurveShape>? curveShapes;
 
         internal static AssistantToolResult Invoke(IAssistantTool tool, JsonElement arguments, AssistantToolSource source,
+                CancellationToken token, Action<AssistantPartActivity> report) =>
+            Invoke(tool.Spec.Name, () => tool.Invoke(arguments), source, token, report);
+
+        internal static AssistantToolResult Invoke(string name, Func<AssistantToolResult> action, AssistantToolSource source,
                 CancellationToken token, Action<AssistantPartActivity> report) {
             var doc = DocManager.Inst;
             var project = doc.Project;
@@ -39,14 +43,14 @@ namespace OpenUtau.Core.Assistant {
             doc.AddSubscriber(capture);
             current = capture;
             try {
-                result = tool.Invoke(arguments);
+                result = action();
             } finally {
                 current = previous;
                 doc.RemoveSubscriber(capture);
             }
             if (!result.Ok || token.IsCancellationRequested || project == null || !ReferenceEquals(project, doc.Project)) return result;
             try {
-                var activities = capture.Collect(project, tool.Spec.Name, source).ToArray();
+                var activities = capture.Collect(project, name, source).ToArray();
                 foreach (var activity in activities) {
                     if (token.IsCancellationRequested) break;
                     foreach (var handler in Delegate.EnumerateInvocationList(report)) {

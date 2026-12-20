@@ -6,6 +6,7 @@ using OpenUtau.Core.Ustx;
 using OpenUtauMobile.Controls;
 using OpenUtauMobile.Helpers;
 using OpenUtauMobile.Services.Dialogs;
+using OpenUtauMobile.Services.Platform;
 using OpenUtauMobile.ViewModels;
 using Serilog;
 
@@ -26,9 +27,22 @@ internal sealed class NoteExtractionAction
                 new NoteExtractionPopup(), new NoteExtractionPopupViewModel());
             if (request == null || !ReferenceEquals(project, DocManager.Inst.Project) || !project.parts.Contains(source)) return;
             UVoicePart? result = null;
-            await LoadingPopupService.RunAsync(L.S("NoteExtraction.Running"), 0,
-                async (loading, cancellation) =>
+            string notes = L.S("NoteExtraction.Running");
+            string pitch = L.S("NoteExtraction.ExtractingPitch");
+            using CancellationTokenSource stop = new();
+            using IExtractionProgress? background = ServiceHub.BeginNoteExtraction?.Invoke(notes, stop.Cancel);
+            await LoadingPopupService.RunAsync(notes, 0,
+                async (loading, dialogToken) =>
                 {
+                    using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(dialogToken, stop.Token);
+                    CancellationToken cancellation = linked.Token;
+                    void Report(string stage, int current, int total)
+                    {
+                        double percent = total > 0 ? Math.Clamp(100d * current / total, 0, 100) : 0;
+                        loading.UpdateProgress(percent, stage);
+                        background?.Report(stage, percent);
+                    }
+
                     loading.SetIndeterminate();
                     // 加载任务完成后再读取 PCM；操作期间弹窗阻止编辑源分片。
                     if (source.Peaks != null) await source.Peaks.WaitAsync(cancellation);
@@ -40,20 +54,22 @@ internal sealed class NoteExtractionAction
                         {
                             Log.Information("Note extraction: requested and active backend = {Backend}", backend.Name);
                             extracted = NoteExtractionService.Extract(project, source, backend, cancellation,
-                                (current, total) => loading.UpdateProgress(current, total), request.Settings);
+                                (current, total) => Report(notes, current, total), request.Settings);
                         }
                         // 释放 GAME 模型后再加载 RMVPE，避免两套模型同时占用移动设备内存。
                         if (request.Settings.ExtractPitch)
                         {
-                            loading.UpdateProgress(0d, L.S("NoteExtraction.ExtractingPitch"));
+                            cancellation.ThrowIfCancellationRequested();
+                            Report(pitch, 0, 1);
                             NoteExtractionService.ExtractPitch(project, source, extracted, cancellation,
-                                (current, total) => loading.UpdateProgress(current, total));
+                                (current, total) => Report(pitch, current, total));
                         }
                         return extracted;
                     }, cancellation);
                     cancellation.ThrowIfCancellationRequested();
                 });
 
+            stop.Token.ThrowIfCancellationRequested();
             if (!ReferenceEquals(project, DocManager.Inst.Project) || !project.parts.Contains(source)) return;
             if (result == null || result.notes.Count == 0)
             {

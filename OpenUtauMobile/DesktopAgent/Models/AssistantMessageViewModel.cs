@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Linq;
+using OpenUtau.Core.Editing;
 using ReactiveUI;
 
 namespace OpenUtau.App.ViewModels.Assistant {
@@ -48,10 +49,10 @@ namespace OpenUtau.App.ViewModels.Assistant {
             AddStep(new AssistantStepViewModel(id, name));
             NotifySteps();
         }
-        public void AddToolResult(string id, string observation, bool ok) {
+        public void AddToolResult(string id, string observation, bool ok, SmartPitchPreview? preview = null) {
             var step = Steps.LastOrDefault(item => item.Id == id && item.IsPending);
             if (step == null) AddStep(step = new AssistantStepViewModel(id, "工具结果"));
-            step.Complete(observation, ok);
+            step.Complete(observation, ok, preview);
             if (!ok) IsExpanded = true;
             NotifySteps();
         }
@@ -82,26 +83,46 @@ namespace OpenUtau.App.ViewModels.Assistant {
         bool showOutput;
         bool ok;
         bool pending = true;
-        public AssistantStepViewModel(string id, string name) { Id = id; Label = name; }
+        public AssistantStepViewModel(string id, string name) {
+            Id = id;
+            Label = name;
+            DisplayLabel = OpenUtau.Core.Assistant.AssistantToolRegistry.Specs.FirstOrDefault(tool => tool.Name == name)?.Title ?? name;
+        }
         public string Id { get; }
         public string Label { get; }
-        public string DisplayLabel => OpenUtau.Core.Assistant.AssistantToolRegistry.Specs.FirstOrDefault(tool => tool.Name == Label)?.Title ?? Label;
-        public string StatusLabel => IsPending ? "执行中" : Ok ? "完成" : "失败";
-        string FirstLine => Summary.Split('\n', 2)[0];
-        public string PreviewLine => FirstLine.Length > 160 ? FirstLine[..157] + "…" : FirstLine;
-        public bool HasLongOutput => Summary.Contains('\n') || FirstLine.Length > 160;
+        public string DisplayLabel { get; }
+        public string StatusLabel => IsPending ? "执行中" : !Ok ? "失败" : PitchPreview?.DryRun == true ? "预览"
+            : Label == "inspect_pitch_curve" ? "只读" : "完成";
+        public SmartPitchPreview? PitchPreview { get; private set; }
+        public bool HasPitchPreview => PitchPreview is { Points.Count: > 1 };
+        public string PitchCaption {
+            get {
+                if (PitchPreview is not { } p || !HasPitchPreview) return "";
+                string scope = p.NoteIndex >= 0 ? $"第 {p.NoteIndex + 1} 个音符" : $"tick {p.Points[0].Tick}–{p.Points[^1].Tick}";
+                return scope + (p.Excerpt ? "开头" : "") + $" · 峰值 {p.PeakCents} 音分" + (p.Seed is int seed ? $" · 种子 {seed}" : "");
+            }
+        }
+        public string PreviewLine { get; private set; } = "正在执行…";
+        public bool HasLongOutput { get; private set; }
         public bool OutputExpanded { get => showOutput; set => this.RaiseAndSetIfChanged(ref showOutput, value); }
         public string Summary { get => summary; private set => this.RaiseAndSetIfChanged(ref summary, value); }
         public bool Ok { get => ok; private set => this.RaiseAndSetIfChanged(ref ok, value); }
         public bool IsPending { get => pending; private set => this.RaiseAndSetIfChanged(ref pending, value); }
         public bool IsFailed => !IsPending && !Ok;
         public string Glyph => IsPending ? "⋯" : Ok ? "✓" : "×";
-        public void Complete(string observation, bool success) {
+        public void Complete(string observation, bool success, SmartPitchPreview? preview = null) {
             string prefix = success ? "OK: " : "ERROR: ";
             Summary = observation.StartsWith(prefix, System.StringComparison.Ordinal) ? observation[prefix.Length..] : observation;
+            int newline = Summary.IndexOf('\n');
+            int length = newline >= 0 ? newline : Summary.Length;
+            PreviewLine = length > 160 ? Summary[..157] + "…" : Summary[..length];
+            HasLongOutput = newline >= 0 || length > 160;
+            PitchPreview = success ? preview : null;
             Ok = success; IsPending = false;
             if (!success) OutputExpanded = true;
-            foreach (string property in new[] { nameof(Glyph), nameof(IsFailed), nameof(StatusLabel), nameof(PreviewLine), nameof(HasLongOutput) }) this.RaisePropertyChanged(property);
+            foreach (string property in new[] { nameof(Glyph), nameof(IsFailed), nameof(StatusLabel), nameof(PreviewLine),
+                    nameof(HasLongOutput), nameof(PitchPreview), nameof(HasPitchPreview), nameof(PitchCaption) })
+                this.RaisePropertyChanged(property);
         }
     }
 }

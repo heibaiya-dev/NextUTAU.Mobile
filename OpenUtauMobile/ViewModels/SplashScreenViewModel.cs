@@ -9,6 +9,7 @@ using Avalonia.Styling;
 using OpenUtau.Api;
 using OpenUtau.Classic;
 using OpenUtau.Core;
+using OpenUtau.Core.Assistant.Agents;
 using OpenUtau.Core.Util;
 using OpenUtauMobile.Helpers;
 using OpenUtauMobile.Services;
@@ -95,6 +96,7 @@ public class SplashScreenViewModel : NavigateViewModelBase, IDisposable
                 CultureInfo.DefaultThreadCurrentCulture = culture;
                 CultureInfo.DefaultThreadCurrentUICulture = culture;
                 PostToUI(() => LocalizationManager.LoadLanguage(languagePreference));
+                AgentModelSync.Start();
                 Log.Information($"语言偏好：{languagePreference}, 实际加载：{resolvedLanguage}");
                 PostToUI(() => ProgressPercent = 28);
                 Log.Information("语言本地化初始化完成");

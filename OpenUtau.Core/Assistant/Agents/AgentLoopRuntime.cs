@@ -11,7 +11,9 @@ using OpenUtau.Core.Util;
 
 namespace OpenUtau.Core.Assistant.Agents {
     public enum AgentLoopEventKind { SessionReset, UserMessage, TextDelta, ReasoningDelta, AssistantMessage, ToolStarted, ToolResult, Status, Usage, CompactionStarted, CompactionFinished, PlanChanged, Question, Finished, Failed, Cancelled, SessionChanged, QueueChanged, QuestionClosed }
-    public sealed record AgentLoopEvent(AgentLoopEventKind Kind, string Text = "", string Id = "", string ModelId = "", bool Success = true, int Number = 0, string? Diagnostic = null, AgentQuestionPrompt? Question = null);
+    public sealed record AgentLoopEvent(AgentLoopEventKind Kind, string Text = "", string Id = "", string ModelId = "", bool Success = true, int Number = 0, string? Diagnostic = null, AgentQuestionPrompt? Question = null) {
+        public Editing.SmartPitchPreview? PitchPreview { get; init; }
+    }
 
     /// <summary>A single consumer owns the session journal through the final disk write. No idle polling or additional model calls.</summary>
     public sealed class AgentLoopRuntime : IDisposable {
@@ -114,8 +116,8 @@ namespace OpenUtau.Core.Assistant.Agents {
             _ = Task.Run(() => Consume(input,config,owner,cts));
             Emit(new(AgentLoopEventKind.QueueChanged));
         }
-        void Record(string role,string text,string? callId = null,bool success = true) {
-            lock(gate) session.Transcript.Add(AgentTranscriptItem.Create(role,text) with { CallId = callId, Success = success });
+        void Record(string role,string text,string? callId = null,bool success = true, Editing.SmartPitchPreview? preview = null) {
+            lock(gate) session.Transcript.Add(AgentTranscriptItem.Create(role,text) with { CallId = callId, Success = success, PitchPreview = preview });
         }
         async Task Consume(Input input, AgentModelConfiguration? config, int owner, CancellationTokenSource cts) {
             var terminal = new AgentLoopEvent(AgentLoopEventKind.Finished); var trace = new StringBuilder(); var partialText = new StringBuilder();
@@ -127,7 +129,7 @@ namespace OpenUtau.Core.Assistant.Agents {
                     case AgentLoopEventKind.TextDelta: partialText.Append(e.Text); break;
                     case AgentLoopEventKind.AssistantMessage: Record("assistant",e.Text); partialText.Clear(); break;
                     case AgentLoopEventKind.ToolStarted: Record("tool_start",e.Text,e.Id); break;
-                    case AgentLoopEventKind.ToolResult: Record("tool_result",e.Text,e.Id,e.Success); break;
+                    case AgentLoopEventKind.ToolResult: Record("tool_result",e.Text,e.Id,e.Success,e.PitchPreview); break;
                     case AgentLoopEventKind.Question: Record("question",e.Text); break;
                     case AgentLoopEventKind.CompactionFinished: Record("compaction",e.Text); session.Compactions++; break;
                 }

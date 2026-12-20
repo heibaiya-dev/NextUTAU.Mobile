@@ -6,7 +6,9 @@ using System.Threading.Tasks;
 using Avalonia.Threading;
 using OpenUtau.Core;
 using OpenUtau.Core.Ustx;
+using OpenUtauMobile.Services;
 using OpenUtauMobile.Services.Dialogs;
+using OpenUtauMobile.Services.Platform;
 using OpenUtauMobile.ViewModels;
 using Serilog;
 using static OpenUtauMobile.NextAudio.SeparationText;
@@ -121,30 +123,38 @@ public static class VocalSeparationAction
         string label = choice.VocalsOnly ? T("人声", "Vocals") : T("伴奏", "Backing");
         string separating = T($"正在提取{label}…", $"Extracting {label.ToLowerInvariant()}…");
         string loadingWave = T("正在生成新轨波形…", "Building the new waveform…");
+        string downloading = T("正在下载 UVR-MDX 模型…", "Downloading UVR-MDX…");
+        string firstStage = installed ? separating : downloading;
+        using CancellationTokenSource stop = new();
+        using IExtractionProgress? background = ServiceHub.BeginNoteExtraction?.Invoke(firstStage, stop.Cancel);
         string? ownedFile = null;
         try
         {
-            await LoadingPopupService.RunAsync(installed ? separating : T("正在下载 UVR-MDX 模型…", "Downloading UVR-MDX…"),
+            await LoadingPopupService.RunAsync(firstStage,
                 async (loading, cancel) =>
                 {
-                    using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(cancel, watch.Token);
+                    using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(cancel, watch.Token, stop.Token);
                     CancellationToken token = linked.Token;
                     await Task.Run(async () =>
                     {
-                        if (!installed) await SeparationModel.DownloadAsync(model, loading, token);
+                        if (!installed)
+                            await SeparationModel.DownloadAsync(model, new SeparationProgress(downloading, loading, background), token);
                         token.ThrowIfCancellationRequested();
                         loading.SetIndeterminate(separating);
+                        background?.Report(separating, null);
                         Directory.CreateDirectory(folder);
                         string pending = Path.Combine(folder, $".{Guid.NewGuid():N}.tmp");
                         using (FileStream file = new(pending, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                         {
                             ownedFile = pending;
-                            VocalSeparationService.Separate(model, samples, channels, choice.VocalsOnly, file, loading, token);
+                            VocalSeparationService.Separate(model, samples, channels, choice.VocalsOnly, file,
+                                new SeparationProgress(separating, loading, background), token);
                         }
 
                         // 先释放 ONNX 及频谱缓冲，再由 Core 加载新音频。取消时也等待读取句柄关闭。
                         token.ThrowIfCancellationRequested();
                         loading.SetIndeterminate(loadingWave);
+                        background?.Report(loadingWave, null);
                         result.FilePath = pending;
                         result.Load(timing);
                         if (await result.Peaks == null || result.Samples is not { Length: > 0 } || result.Duration <= 0)
@@ -156,6 +166,7 @@ public static class VocalSeparationAction
                     token.ThrowIfCancellationRequested();
                 });
             CheckDocument();
+            stop.Token.ThrowIfCancellationRequested();
             watch.Stop();
             Commit(document, project, track, result, label, choice.Source.MuteSource);
             ownedFile = null;
@@ -172,6 +183,26 @@ public static class VocalSeparationAction
                     Log.Warning(ex, "Cannot clean up unused separation output {Path}", ownedFile);
                 }
             }
+        }
+    }
+
+    /// <summary>两个界面共享真实进度；用已处理的音频估算剩余时间，不虚增百分比。</summary>
+    private sealed class SeparationProgress(string stage, LoadingPopupViewModel loading, IExtractionProgress? background)
+        : IProgress<double>
+    {
+        private readonly long start = Environment.TickCount64;
+
+        public void Report(double value)
+        {
+            double elapsed = (Environment.TickCount64 - start) / 1000d;
+            string text = stage;
+            if (elapsed >= 5 && value is > 0 and < 99)
+            {
+                int minutes = (int)Math.Ceiling(elapsed * (100 - value) / (60 * value));
+                text += T($"  预计剩余 {minutes} 分钟", $"  About {minutes} min left");
+            }
+            loading.UpdateProgress(value, text);
+            background?.Report(text, value);
         }
     }
 

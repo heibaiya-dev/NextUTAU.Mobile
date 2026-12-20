@@ -156,26 +156,9 @@ namespace OpenUtau.Core.Assistant.Agents {
                 return AssistantToolResult.Failure("计划里出现了空的工具调用。");
             }
 
-            AssistantToolResult? captured = null;
-            bool executed = false;
-            void Body() {
-                cancellationToken.ThrowIfCancellationRequested();
-                executed = true;
-                captured = tools.InvokeInContext(step.ToolName, step.Arguments, context, source, cancellationToken);
-            }
-
-            if (dispatch == null) {
-                Body();
-            } else {
-                await dispatch(Body).ConfigureAwait(false);
-            }
-
-            if (!executed) {
-                cancellationToken.ThrowIfCancellationRequested();
-                return AssistantToolResult.Failure($"工具 {step.ToolName} 没有被执行。");
-            }
-            return captured ?? AssistantToolResult.Failure(
-                $"工具 {step.ToolName} 没有返回结果。");
+            // 离线配方已在外层锁定整个步骤序列，不能在同一任务内重复取锁。
+            return await tools.InvokeOnEditorAsync(step.ToolName, step.Arguments, () => context,
+                source, dispatch, null, cancellationToken).ConfigureAwait(false);
         }
 
         string StepTitle(AssistantStep step) {

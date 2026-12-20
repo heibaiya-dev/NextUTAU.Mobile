@@ -9,6 +9,10 @@ using OpenUtau.Core.Util;
 namespace OpenUtau.Core.Assistant.Agents {
     public sealed record AgentModelChannel(string Id, string Name, string Endpoint, bool Enabled = true,
         bool AllowAnonymous = false, string ProtectedKey = "", string KeyEnvironment = "") {
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? YegouGroupId { get; init; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? YegouAccount { get; init; }
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
         public int DefaultModelContextWindow { get; init; }
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
@@ -16,26 +20,29 @@ namespace OpenUtau.Core.Assistant.Agents {
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string[]? DefaultModelReasoningEfforts { get; init; }
 
-        public AgentModelConfiguration CreateModelDraft(string model = "") => new("", model, "", true) {
+        public AgentModelConfiguration CreateModelDraft(string model = "") => AgentModelProfile.Fill(new("", model, "", true) {
             Id = AgentModelCatalog.NewModelId(),
             ContextWindow = DefaultModelContextWindow,
             ReasoningEfforts = DefaultModelReasoningEfforts ?? Array.Empty<string>(),
             ExtraBodyJson = DefaultModelMaxOutputTokens > 0 ? JsonSerializer.Serialize(new { max_tokens = DefaultModelMaxOutputTokens }) : null,
-        };
+        });
 
         [JsonIgnore] public bool HasKey => ProtectedKey.Length > 0 || KeyEnvironment.Length > 0;
         public string ResolveKey() {
-            if (AllowAnonymous) return "";
+            if (AllowAnonymous || YegouGroupId != null) return "";
             if (KeyEnvironment.Length != 0) return Environment.GetEnvironmentVariable(KeyEnvironment)?.Trim() ?? "";
             if (ProtectedKey.Length == 0 || !AgentSecretProtection.Available) return "";
             try { return AgentSecretProtection.Unprotect(ProtectedKey); }
             catch (Exception e) when (e is FormatException or CryptographicException) { return ""; }
         }
         public AgentModelConfiguration Resolve(AgentModelConfiguration model) => Resolve(model, ResolveKey());
-        internal AgentModelConfiguration Resolve(AgentModelConfiguration model, string key) => model with {
-            Endpoint = Endpoint, Provider = Name, ApiKey = key, ChannelId = Id,
-            Enabled = model.Enabled && Enabled, AllowAnonymous = AllowAnonymous,
-        };
+        internal AgentModelConfiguration Resolve(AgentModelConfiguration model, string key) {
+            return AgentModelProfile.FillLegacy(model) with {
+                Endpoint = Endpoint, Provider = Name, ApiKey = key, ChannelId = Id,
+                YegouGroupId = YegouGroupId, YegouAccount = YegouAccount,
+                Enabled = model.Enabled && Enabled, AllowAnonymous = AllowAnonymous,
+            };
+        }
         public AgentModelChannel WithNewKey(string key) => this with {
             ProtectedKey = AgentSecretProtection.Protect(key), KeyEnvironment = "", AllowAnonymous = false,
         };
@@ -66,6 +73,10 @@ namespace OpenUtau.Core.Assistant.Agents {
             && string.IsNullOrEmpty(uri.Query) && string.IsNullOrEmpty(uri.Fragment);
 
         public static void SaveChannel(AgentModelChannel channel, IEnumerable<AgentModelConfiguration> models) {
+            if (YegouApi.IsManaged(channel) && (channel.Endpoint != YegouApi.Endpoint || channel.HasKey ||
+                    channel.AllowAnonymous || string.IsNullOrWhiteSpace(channel.YegouGroupId) ||
+                    string.IsNullOrWhiteSpace(channel.YegouAccount)))
+                throw new ArgumentException("野狗 API 授权渠道须使用原站点和账号分组。");
             if (string.IsNullOrWhiteSpace(channel.Name) || !IsChannelEndpoint(channel.Endpoint))
                 throw new ArgumentException("请填写渠道名称和有效的 HTTP(S) Base URL（不含用户名、查询参数或片段）。");
             var list = Channels.ToList();
@@ -75,7 +86,8 @@ namespace OpenUtau.Core.Assistant.Agents {
             var legacyIds = allModels.Where(model => string.IsNullOrEmpty(model.ChannelId)).Select(model => model.Id).ToHashSet(StringComparer.Ordinal);
             var assigned = models.Select(model => string.IsNullOrEmpty(model.Id) ? model with { Id = NewModelId() } : model).ToArray();
             if (assigned.Select(model => model.Id).Distinct(StringComparer.Ordinal).Count() != assigned.Length
-                    || assigned.Any(model => string.IsNullOrWhiteSpace(model.Model) || !model.HasValidExtraBody || model.ContextWindow < 0))
+                    || assigned.Any(model => string.IsNullOrWhiteSpace(model.Model) || !model.HasValidExtraBody || model.ContextWindow < 0
+                        || model.MaxOutputTokens < 0 || model.ContextWindow > 0 && model.MaxOutputTokens > model.ContextWindow))
                 throw new ArgumentException("渠道内存在无效或重复的模型条目。");
             if (assigned.Any(model => allModels.Any(existing => existing.Id == model.Id) && !legacyIds.Contains(model.Id)))
                 throw new ArgumentException("模型已属于另一个渠道。");
@@ -135,7 +147,8 @@ namespace OpenUtau.Core.Assistant.Agents {
             }
         }
 
-        public static IReadOnlyList<AgentModelConfiguration> ChannelModels(string id) => StoredModels.Where(model => model.ChannelId == id).ToArray();
+        public static IReadOnlyList<AgentModelConfiguration> ChannelModels(string id) =>
+            [.. StoredModels.Where(model => model.ChannelId == id).Select(AgentModelProfile.FillLegacy)];
 
         public static string NewChannelId() => "channel-" + Guid.NewGuid().ToString("N");
         public static string NewModelId() => NewId();

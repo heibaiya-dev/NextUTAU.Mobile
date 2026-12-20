@@ -1,5 +1,6 @@
 <UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:controls="using:OpenUtau.App.Controls"
+             xmlns:tuning="using:OpenUtauMobile.NextTuning"
              xmlns:avm="using:OpenUtau.App.ViewModels.Assistant"
              x:Class="OpenUtau.App.Views.AssistantSidebar" x:DataType="avm:AssistantSidebarViewModel">
   <UserControl.Resources>
@@ -12,7 +13,8 @@
   <!-- 与桌面共用工具栏及侧栏视图，由移动编辑器决定全屏或停靠。 -->
   <Border Name="AgentSurface" Background="{DynamicResource AgentSurfaceBrush}" BorderBrush="{DynamicResource AgentDividerBrush}"
           BorderThickness="1,0,0,0" ClipToBounds="True">
-    <Grid RowDefinitions="Auto,*">
+    <Grid>
+    <Grid Name="AgentMain" RowDefinitions="Auto,*">
       <Border Classes="agentHeader">
         <Grid Classes="agentToolbar" ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="1">
           <Grid VerticalAlignment="Center" Margin="0,0,6,0">
@@ -69,7 +71,22 @@
               </Border>
             </StackPanel>
             </Viewbox>
-            <Border Classes="agentContextChip" HorizontalAlignment="Center" CornerRadius="16" Padding="12,6" Background="{DynamicResource AgentSubtleBrush}">
+            <!-- 未配置模型时可直接注册或授权，不影响下方的本地工程操作。 -->
+            <StackPanel Name="AgentProviderOffer" Spacing="4" ClipToBounds="True" IsVisible="{Binding Chat.NeedsModelSetup}">
+              <TextBlock Text="{DynamicResource Guide.Add}" FontSize="13" FontWeight="SemiBold"
+                         HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"/>
+              <TextBlock IsVisible="{Binding !Chat.HasYegouAccount}" Classes="agentMeta" FontSize="12" TextWrapping="Wrap"
+                         HorizontalAlignment="Center" TextAlignment="Center" Text="{DynamicResource Guide.OfferQuestion}"/>
+              <WrapPanel HorizontalAlignment="Center" IsVisible="{Binding !Chat.HasYegouAccount}">
+                <Button Name="AgentRegister" Click="RegisterYegou" Content="{DynamicResource Guide.SignUp}" Classes="agentGhost"
+                        MinHeight="42" Padding="12,5" Margin="0,0,8,0" CornerRadius="10"/>
+                <Button Name="AgentAuthorize" Click="AuthorizeYegou" Content="{DynamicResource Guide.Authorize}" Classes="accent"
+                        MinHeight="42" Padding="14,5" CornerRadius="10"/>
+              </WrapPanel>
+              <Button Name="AgentConnect" Click="ConfigureYegou" Classes="accent" HorizontalAlignment="Center"
+                      IsVisible="{Binding Chat.HasYegouAccount}" Content="{DynamicResource Guide.AutoSetup}" CornerRadius="10"/>
+            </StackPanel>
+            <Border Classes="agentContextChip" IsVisible="{Binding !Chat.NeedsModelSetup}" HorizontalAlignment="Center" CornerRadius="16" Padding="12,6" Background="{DynamicResource AgentSubtleBrush}">
               <Grid ColumnDefinitions="Auto,*" ColumnSpacing="7">
                 <PathIcon Width="14" Height="14" Opacity="0.8" Data="{StaticResource AgentIconWave}"/>
                 <TextBlock Grid.Column="1" Text="{Binding Chat.ContextLine}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Chat.ContextLine}" FontSize="13"/>
@@ -83,6 +100,10 @@
             </Button>
             <Button Classes="agentGhost agentShortcut" Click="OnQuickPromptClick" Tag="检查选中的音符，指出可能需要修整的时值或间隙。先给建议，不要修改工程。" AutomationProperties.Name="检查当前选区">
               <StackPanel Orientation="Horizontal" Spacing="6"><PathIcon Data="{StaticResource AgentIconSearch}"/><TextBlock Text="检查选区"/></StackPanel>
+            </Button>
+            <!-- 直接筛出音高线工具，用户可以在发送前编辑示例。 -->
+            <Button Classes="agentGhost agentShortcut" Click="OnQuickPromptClick" Name="AssistantPitchEntry" Tag="pitch-tools" AutomationProperties.Name="音高线工具">
+              <StackPanel Orientation="Horizontal" Spacing="6"><PathIcon Data="{StaticResource AgentIconSliders}"/><TextBlock Text="音高线"/></StackPanel>
             </Button>
             <Button Classes="agentGhost agentShortcut" Click="OnQuickPromptClick" Name="AssistantTranscribeEntry" Tag="transcribe" AutomationProperties.Name="从音频扒谱">
               <StackPanel Orientation="Horizontal" Spacing="6"><PathIcon Data="{StaticResource AgentIconWave}"/><TextBlock Text="音频扒谱"/></StackPanel>
@@ -156,6 +177,12 @@
                                       <TextBlock Grid.Column="2" Text="{Binding StatusLabel}" Classes="agentMeta agentToolStatus" Classes.pending="{Binding IsPending}"/>
                                       <StackPanel Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" IsVisible="{Binding !IsPending}" Margin="0,3,0,0">
                                         <SelectableTextBlock Text="{Binding PreviewLine}" Classes="agentMeta" TextWrapping="Wrap"/>
+                                        <!-- 只展示本地结果的第一个区间，保留完整工具日志的折叠状态。 -->
+                                        <StackPanel IsVisible="{Binding HasPitchPreview}" Margin="0,6,0,4" Spacing="3">
+                                          <TextBlock Text="{Binding PitchCaption}" Classes="agentMeta" TextWrapping="Wrap"/>
+                                          <tuning:PitchPreviewPlot Preview="{Binding PitchPreview}" Ink="{DynamicResource AgentAccentBrush}"
+                                              GridInk="{DynamicResource AgentStrokeBrush}" Height="62" AutomationProperties.Name="{Binding PitchCaption}"/>
+                                        </StackPanel>
                                         <StackPanel IsVisible="{Binding HasLongOutput}">
                                           <ToggleButton Classes="agentGhost" AutomationProperties.Name="查看完整结果" HorizontalAlignment="Left"
                                                         Padding="5,3" IsChecked="{Binding OutputExpanded, Mode=TwoWay}">
@@ -399,7 +426,7 @@
                   <PathIcon Data="{StaticResource AgentIconClose}" Width="13" Height="13"/>
                 </Button>
               </Grid>
-              <TextBox Grid.Row="1" Name="AgentToolSearch" Text="{Binding Chat.ToolSearch, Mode=TwoWay}" PlaceholderText="搜索操作名称或用途"
+              <TextBox Grid.Row="1" Name="AgentToolSearch" Text="{Binding Chat.ToolSearch, Mode=TwoWay}" PlaceholderText="搜索音高线、公式、量化…"
                        PlaceholderForeground="{DynamicResource SystemControlForegroundBaseMediumBrush}" CornerRadius="7" VerticalContentAlignment="Center"
                        AutomationProperties.Name="搜索工程操作" KeyDown="OnToolSearchKeyDown">
                 <TextBox.InnerLeftContent>
@@ -426,14 +453,16 @@
                       </Button>
                     </DataTemplate></ItemsControl.ItemTemplate>
                   </ItemsControl>
-                  <Button Classes="agentRow" Margin="0,3" Click="OnQuickPromptClick" Tag="transcribe" AutomationProperties.Name="打开音频扒谱">
+                  <Button Classes="agentRow" Margin="0,3" IsVisible="{Binding Chat.ShowTranscribeAction}"
+                          Click="OnQuickPromptClick" Tag="transcribe" AutomationProperties.Name="打开音频扒谱">
                     <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
                       <PathIcon Data="{StaticResource AgentIconWave}" Foreground="{DynamicResource AgentAccentBrush}"/>
                       <TextBlock Grid.Column="1" Text="打开音频扒谱" FontSize="13" TextWrapping="Wrap"/>
                       <PathIcon Grid.Column="2" Data="{StaticResource AgentIconChevronRight}" Width="10" Height="10"/>
                     </Grid>
                   </Button>
-                  <Button Classes="agentRow" Margin="0,3" Click="OnModelCenterClick" AutomationProperties.Name="管理本地模型资源">
+                  <Button Classes="agentRow" Margin="0,3" IsVisible="{Binding Chat.ShowModelAction}"
+                          Click="OnModelCenterClick" AutomationProperties.Name="管理本地模型资源">
                     <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
                       <PathIcon Data="{StaticResource AgentIconSettings}" Foreground="{DynamicResource AgentAccentBrush}"/>
                       <TextBlock Grid.Column="1" Text="下载与管理本地模型" FontSize="13" TextWrapping="Wrap"/>
@@ -665,6 +694,26 @@
           </Border>
         </Grid>
       </Grid>
+    </Grid>
+    <!-- 接入过程留在当前侧栏，关闭后返回原对话和未发送的草稿。 -->
+    <Grid Name="AgentSetupLayer" IsVisible="False" RowDefinitions="*,Auto" Margin="14,12" RowSpacing="12"
+          KeyDown="OnSetupKeyDown">
+      <ScrollViewer Name="AgentSetupScroll" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+        <StackPanel Spacing="12" Margin="1,2,5,2">
+          <TextBlock Text="{DynamicResource Guide.Add}" FontWeight="SemiBold" FontSize="17" TextWrapping="Wrap"/>
+          <TextBlock Name="AgentSetupHint" TextWrapping="Wrap" FontSize="14"/>
+          <ContentControl Name="AgentSetupHost" HorizontalContentAlignment="Stretch"/>
+          <TextBlock Name="AgentSetupError" IsVisible="False" TextWrapping="Wrap" FontSize="13"/>
+        </StackPanel>
+      </ScrollViewer>
+      <WrapPanel Grid.Row="1" HorizontalAlignment="Right">
+        <Button Click="OtherServices" Classes="agentGhost" Content="{DynamicResource Guide.Other}" MinHeight="42" Padding="8,5"/>
+        <Button Name="AgentSetupLater" Click="CloseSetup" Classes="agentGhost" Content="{DynamicResource Guide.DeferSetup}"
+                MinHeight="42" Padding="8,5" Margin="4,0"/>
+        <Button Name="AgentSetupUse" Click="UseYegou" Content="{DynamicResource Guide.UseModel}" Classes="accent"
+                IsVisible="False" MinHeight="42" Padding="10,5" CornerRadius="9"/>
+      </WrapPanel>
+    </Grid>
     </Grid>
   </Border>
 </UserControl>

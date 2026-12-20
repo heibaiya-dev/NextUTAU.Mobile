@@ -11,7 +11,10 @@ using OpenUtau.Core.Analysis;
 using OpenUtau.Core.Assistant;
 using OpenUtau.Core.Assistant.Transcribe;
 using OpenUtau.Core.Ustx;
+using OpenUtauMobile.Services;
+using OpenUtauMobile.Services.Platform;
 using OpenUtauMobile.Storage;
+using MobileSeparator = OpenUtauMobile.NextAudio.VocalSeparationService;
 using ReactiveUI;
 
 namespace OpenUtau.App.ViewModels.Assistant {
@@ -320,24 +323,36 @@ namespace OpenUtau.App.ViewModels.Assistant {
             var request = BuildRequest();
             bool useIsolation = IsolateVocals;
             DirectoryInfo? temporary = null;
-            IProgress<double> progressReporter =
-                new System.Progress<double>(value => Progress = Math.Clamp(value * 100.0, 0.0, 100.0));
             try {
                 if (!await EnsureRmvpe(cts.Token)) return;
+                if (useIsolation && !await EnsureSeparation(cts.Token)) return;
+                cts.Token.ThrowIfCancellationRequested();
+                const string vocalsStage = "正在分离人声…";
+                const string notesStage = "正在用 RMVPE 扒谱…";
+                using IExtractionProgress? background = ServiceHub.BeginNoteExtraction?.Invoke(
+                    useIsolation ? vocalsStage : notesStage, Cancel);
+                IProgress<double> StageProgress(string stage) => new Progress<double>(value =>
+                {
+                    if (disposed || cancellation != cts || cts.IsCancellationRequested || StatusText != stage) return;
+                    Progress = Math.Clamp(value * 100.0, 0.0, 100.0);
+                    background?.Report(stage, Progress);
+                });
                 var analysisRequest = request;
                 if (useIsolation) {
-                    if (!await EnsureSeparation(cts.Token)) return;
                     temporary = Directory.CreateTempSubdirectory("nextutau-vocals-");
                     string vocals = Path.Combine(temporary.FullName, "vocals.wav");
-                    StatusText = "正在分离人声…";
+                    StatusText = vocalsStage;
                     Progress = 0;
-                    await VocalSeparationService.SeparateAsync(request.AudioPath, vocals, vocalsOnly: true, progressReporter, cts.Token);
+                    IProgress<double> stemProgress = StageProgress(vocalsStage);
+                    await MobileSeparator.SeparateFileAsync(request.AudioPath, vocals, true,
+                        new Progress<double>(p => stemProgress.Report(p / 100d)), cts.Token);
                     analysisRequest = request with { AudioPath = vocals };
                 }
-                StatusText = "正在用 RMVPE 扒谱…";
+                StatusText = notesStage;
                 Progress = 0;
+                background?.Report(notesStage, null);
                 var result = await AssistantTranscribeService.Shared
-                    .TranscribeAsync(analysisRequest, project, progressReporter, cts.Token)
+                    .TranscribeAsync(analysisRequest, project, StageProgress(notesStage), cts.Token)
                     .ConfigureAwait(true);
                 cts.Token.ThrowIfCancellationRequested();
                 stopwatch.Stop();
@@ -394,10 +409,16 @@ namespace OpenUtau.App.ViewModels.Assistant {
             try
             {
                 if (!await EnsureSeparation(cts.Token)) return;
-                StatusText = $"正在生成{stem}…";
+                string stage = $"正在生成{stem}…";
+                StatusText = stage;
                 Progress = 0;
-                await VocalSeparationService.SeparateAsync(path, destination, vocalsOnly,
-                    new System.Progress<double>(p => Progress = p * 100), cts.Token);
+                using IExtractionProgress? background = ServiceHub.BeginNoteExtraction?.Invoke(stage, Cancel);
+                await MobileSeparator.SeparateFileAsync(path, destination, vocalsOnly, new Progress<double>(p =>
+                {
+                    if (disposed || cancellation != cts || cts.IsCancellationRequested) return;
+                    Progress = p;
+                    background?.Report(stage, p);
+                }), cts.Token);
                 StatusText = $"已保存{stem}：{destination}";
                 Progress = 100;
             }

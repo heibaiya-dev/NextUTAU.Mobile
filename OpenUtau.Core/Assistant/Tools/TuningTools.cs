@@ -350,8 +350,8 @@ namespace OpenUtau.Core.Assistant.Tools {
         public override AssistantToolSpec Spec { get; } = new AssistantToolSpec(
             "set_pitch_curve",
             AssistantToolCategory.Tuning,
-            "设置音高曲线",
-            "用控制点重画目标音符的音高曲线：要么给 points（相对音分 + 毫秒/比例），"
+            "设置音符滑音",
+            "只改音符自身的滑音控制点，保留 PITD。要么给 points（相对音分 + 毫秒/比例），"
             + "要么给 preset（scoop しゃくり / fall フォール / slide 滑音 / flat 拉直）。"
             + "曲线按给定值精确生效，不再自动吸附前一个音。",
             Schema);

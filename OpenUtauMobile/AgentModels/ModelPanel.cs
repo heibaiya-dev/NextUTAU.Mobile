@@ -15,7 +15,19 @@ namespace OpenUtauMobile.AgentModels;
 /// <summary>在手机端编辑桌面 Agent 的同一份渠道、模型与槽位配置。</summary>
 public sealed class ModelPanel : StudioPanel
 {
-    private ModelPanel() : base("模型服务与扩展") { Library(); }
+    private readonly TextBlock syncStatus = Text("", 13);
+    private ModelPanel() : base("模型服务与扩展")
+    {
+        AttachedToVisualTree += (_, _) =>
+        {
+            syncStatus.Text = AgentModelSync.Status;
+            AgentModelSync.Updated += OnModelsUpdated;
+        };
+        DetachedFromVisualTree += (_, _) => AgentModelSync.Updated -= OnModelsUpdated;
+        Library();
+    }
+
+    private void OnModelsUpdated() => Avalonia.Threading.Dispatcher.UIThread.Post(() => syncStatus.Text = AgentModelSync.Status);
     public static Task ShowAsync() => new ModelPanel().Open();
 
     private void Library()
@@ -23,14 +35,19 @@ public sealed class ModelPanel : StudioPanel
         Body.Children.Clear(); Top();
         var all = AgentModelCatalog.Models.Where(m => m.IsValid).ToList();
         Add(Text("对话模型", 18, true), Text("发送后，指令、必要的工程信息及工具结果会交给所选服务。没有密钥仍可使用工程操作和本地扒谱。", 13),
-            Row(Action("添加 DeepSeek", () => Edit(new(AgentModelCatalog.NewChannelId(), "DeepSeek", "https://api.deepseek.com/v1"), null, "deepseek-chat"), true),
-                Action("自定义渠道", () => Edit(new(AgentModelCatalog.NewChannelId(), "", ""), null, ""))));
+            syncStatus, Action("野狗 API · 官方 API 站推荐", OpenYegou, true),
+            Action("自定义渠道", () => Edit(new(AgentModelCatalog.NewChannelId(), "", ""), null, "")));
         foreach (var channel in AgentModelCatalog.Channels)
         {
             var models = AgentModelCatalog.ChannelModels(channel.Id);
-            Add(Text(channel.Name + (channel.Enabled ? "" : " · 已停用"), 17, true), Text(channel.Endpoint, 12));
+            string state = !channel.Enabled ? " · 已停用" : !YegouApi.IsManaged(channel) ? "" :
+                YegouApi.IsConnectedChannel(channel) ? " · 已授权" : " · 需连接对应账号";
+            Add(Text(channel.Name + state, 17, true), Text(channel.Endpoint, 12));
             foreach (var m in models) Add(Action($"{m.Name}   ·   {(m.Enabled ? "编辑" : "停用中")}", () => Edit(channel, m, m.Model)));
-            Add(Row(Action("＋ 模型", () => Edit(channel, null, "")), ButtonFor("移除渠道", async () => {
+            Add(Row(Action("＋ 模型", () => {
+                if (YegouApi.IsManaged(channel)) OpenYegou();
+                else Edit(channel, null, "");
+            }), ButtonFor("移除渠道", async () => {
                 if (!await Confirm("移除渠道", $"删除 {channel.Name} 和其 {models.Count} 个模型？这不会删除会话。", "移除")) return;
                 AgentModelCatalog.RemoveChannel(channel.Id); Library();
             })));
@@ -62,6 +79,32 @@ public sealed class ModelPanel : StudioPanel
         Add(ButtonFor("技能、记忆、网页权限与 MCP", ExtensionsPanel.ShowAsync));
     }
 
+    /// <summary>选择分组并添加模型，用户可以在离开后重新打开此处管理授权。</summary>
+    private void OpenYegou()
+    {
+        Body.Children.Clear();
+        Top();
+        YegouSetup setup = new();
+        void Activate()
+        {
+            var added = setup.SaveModel();
+            if (AgentModelCatalog.Select(added.Id) == null) throw new ArgumentException("请检查分组和模型。");
+            Library();
+            Info($"已自动配置野狗 API，默认使用 {added.Name}。");
+        }
+        var save = Action("设为默认模型", Activate, true);
+        setup.AutoUseRequested += () =>
+        {
+            if (AgentModelCatalog.Models.Any(m => m.IsValid)) return;
+            try { Activate(); }
+            catch (Exception) { Info("模型未能启用，请检查账号权限和本地设置。"); }
+        };
+        setup.Changed += () => save.IsEnabled = setup.Ready;
+        setup.DetachedFromVisualTree += (_, _) => setup.Clear();
+        Add(Action("‹ 返回渠道列表", Library), Text("野狗 API · 官方 API 站推荐", 17, true), setup, save);
+        setup.Prepare();
+    }
+
     private void Edit(AgentModelChannel source, AgentModelConfiguration? existing, string preset)
     {
         Body.Children.Clear(); Top();
@@ -72,20 +115,30 @@ public sealed class ModelPanel : StudioPanel
         var key = Field("", source.HasKey ? "已加密保存，留空保留" : "API Key", true);
         var enabled = Check("启用整个渠道", source.Enabled);
         var model = Field(entry.Model, "模型 ID");
-        var nickname = Field(entry.DisplayName, "显示名称（可选）");
+        ModelProfileFields profile = new();
+        profile.Bind(model, entry);
         var active = Check("启用此模型", entry.Enabled);
-        var window = Field(entry.ContextWindow.ToString(), "0 = 未指定");
-        var efforts = Field(string.Join(", ", entry.ReasoningEfforts), "如 low, medium, high；不支持时留空");
-        var effort = Field(entry.ReasoningEffort ?? "", "默认思考档位，可留空");
         var extra = Field(entry.ExtraBodyJson ?? "", "额外 JSON 请求参数（可选，不要填密钥）");
         var demote = Check("将中途系统消息转为用户消息", entry.DemoteNonLeadingSystem);
-        var discovered = Choices([], -1); discovered.IsVisible = false;
-        discovered.SelectionChanged += (_, _) => { if (discovered.SelectedItem is string id) model.Text = id; };
+        var available = AgentModelSync.AvailableModels(source);
+        var discovered = Choices([.. available], -1);
+        discovered.IsVisible = available.Count > 0;
+        discovered.PlaceholderText = "选择已同步的模型";
+        discovered.SelectionChanged += (_, _) =>
+        {
+            if (discovered.SelectedItem is not string id) return;
+            model.Text = id;
+            profile.Flush();
+        };
         address.TextChanged += (_, _) => { if (address.Text != source.Endpoint) key.Text = ""; };
         anonymous.IsCheckedChanged += (_, _) => { if (anonymous.IsChecked == true) key.Text = ""; key.IsEnabled = anonymous.IsChecked != true; };
         key.IsEnabled = !source.AllowAnonymous;
+        bool managed = YegouApi.IsManaged(source);
+        key.IsVisible = anonymous.IsVisible = !managed;
+        address.IsReadOnly = model.IsReadOnly = managed;
         AgentModelChannel Channel()
         {
+            if (managed) return source with { Name = channelName.Text?.Trim() ?? "", Enabled = enabled.IsChecked == true };
             var endpoint = address.Text?.Trim().TrimEnd('/') ?? "";
             if (!AgentModelCatalog.IsChannelEndpoint(endpoint)) throw new ArgumentException("需填写不含凭据、查询参数和片段的 HTTPS Base URL。");
             var draft = source with { Name = channelName.Text?.Trim() ?? "", Endpoint = endpoint, Enabled = enabled.IsChecked == true,
@@ -101,28 +154,29 @@ public sealed class ModelPanel : StudioPanel
         }
         AgentModelConfiguration Model()
         {
-            if (!int.TryParse(window.Text, out int size) || size < 0) throw new ArgumentException("上下文窗口必须是非负整数。");
-            var options = AgentModelCatalog.NormalizeEfforts(efforts.Text).Split('\n', StringSplitOptions.RemoveEmptyEntries);
-            var draft = entry with { Model = model.Text?.Trim() ?? "", DisplayName = nickname.Text?.Trim() ?? "", Enabled = active.IsChecked == true,
-                ContextWindow = size, ReasoningEfforts = options, ReasoningEffort = string.IsNullOrWhiteSpace(effort.Text) ? null : effort.Text.Trim(),
-                ChannelId = source.Id, ExtraBodyJson = extra.Text?.Trim(), DemoteNonLeadingSystem = demote.IsChecked == true };
+            var draft = profile.Apply(entry with
+            {
+                Model = model.Text?.Trim() ?? "", Enabled = active.IsChecked == true,
+                ChannelId = source.Id, ExtraBodyJson = extra.Text?.Trim(), DemoteNonLeadingSystem = demote.IsChecked == true
+            });
             if (!draft.HasValidReasoningEffort || !draft.HasValidExtraBody || draft.Model.Length == 0) throw new ArgumentException("请核对模型 ID、思考档位与 JSON 参数。");
             return draft;
         }
         Add(Action("‹ 返回渠道列表", Library), Text("服务渠道", 17, true), channelName, address, key, anonymous, enabled,
-            Text("此处修改将作用于渠道下的所有模型。Android 使用设备密钥库加密保存 API Key。", 13),
-            ButtonFor("从服务获取模型列表", async () => {
+            Text(managed ? "使用野狗 API 账号授权。添加模型或断开连接请返回渠道列表，选择野狗 API。"
+                : "此处修改将作用于渠道下的所有模型。Android 使用设备密钥库加密保存 API Key。", 13));
+        if (!managed) Add(ButtonFor("从服务获取模型列表", async () => {
                 var channel = Channel();
                 using var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
                     { Timeout = TimeSpan.FromSeconds(25), MaxResponseContentBufferSize = 2 * 1024 * 1024 };
-                using var req = new HttpRequestMessage(HttpMethod.Get, channel.Endpoint + "/models");
+                using var req = new HttpRequestMessage(HttpMethod.Get, AgentModelConfiguration.BaseEndpoint(channel.Endpoint) + "/models");
                 if (!channel.AllowAnonymous) req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", channel.ResolveKey());
                 using var response = await http.SendAsync(req); response.EnsureSuccessStatusCode();
                 var ids = AgentModelDiscovery.Parse(await response.Content.ReadAsStringAsync());
                 discovered.ItemsSource = ids; discovered.IsVisible = ids.Count > 0;
                 Info(ids.Count == 0 ? "未返回模型，可手动填写。" : $"找到 {ids.Count} 个模型，请选择。");
-            }), discovered, Text("模型", 17, true), model, nickname, active, Text("上下文窗口 · tokens", 13), window,
-            Text("思考强度 · 仅填服务支持的档位", 13), efforts, effort, extra, demote,
+            }), discovered);
+        Add(Text("模型", 17, true), model, profile, active, extra, demote,
             Row(ButtonFor("测试连接", async () => {
                 var channel = Channel(); var config = channel.Resolve(Model()); config.ThrowIfInvalid();
                 if (!await Confirm("测试模型", $"向 {new Uri(channel.Endpoint).Host} 发送一条简短问候，可能产生费用，不发送工程内容。", "测试")) return;

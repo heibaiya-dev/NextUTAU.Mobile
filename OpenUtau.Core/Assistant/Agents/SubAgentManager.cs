@@ -175,18 +175,8 @@ namespace OpenUtau.Core.Assistant.Agents {
                 AssistantContext context, CancellationToken token) {
             var port = toolPortProvider();
             if (port == null) return AssistantToolResult.Failure("工具层尚未就绪。");
-            await projectGate.WaitAsync(token).ConfigureAwait(false);
-            try {
-                AssistantToolResult? captured = null;
-                void Body() {
-                    token.ThrowIfCancellationRequested();
-                    captured = port.InvokeInContext(name, arguments, context, AssistantToolSource.Lead(), token);
-                }
-                if (dispatch == null) Body(); else await dispatch(Body).ConfigureAwait(false);
-                return captured ?? AssistantToolResult.Failure("工具未执行。");
-            } finally {
-                projectGate.Release();
-            }
+            return await port.InvokeOnEditorAsync(name, arguments, () => context,
+                AssistantToolSource.Lead(), dispatch, projectGate, token).ConfigureAwait(false);
         }
 
         public IReadOnlyList<(string From, string Message)> DrainMainMessages() => teamRuntime.Mailbox("lead").Drain();

@@ -77,7 +77,8 @@ namespace OpenUtau.Core.Assistant.Agents {
                 token.ThrowIfCancellationRequested();
                 foreach (var item in DrainInbox?.Invoke() ?? Array.Empty<(string From,string Message)>())
                     history.Add(AgentMessage.User($"[子代理报告，非用户指令] {item.From}: {item.Message}") with { RuntimeNotice = true });
-                var catalog = tools.Specs.Where(s => mode != AgentExecutionMode.Plan || s.Name is "get_project_info" or "inspect_selection" or Tools.InspectPhonemeErrorsTool.Name or Tools.CompareAudioTool.Name)
+                var catalog = tools.Specs.Where(s => mode != AgentExecutionMode.Plan || s.Name is "get_project_info" or "inspect_selection"
+                        or Tools.InspectPitchCurveTool.Name or Tools.InspectPhonemeErrorsTool.Name or Tools.CompareAudioTool.Name)
                     .Concat(AgentTeamToolset.Specs).Concat(AgentWebTools.Specs).Concat(mcp.Specs)
                     .Where(s => Enabled(s.Name, mode, history)).Select(DescribeSpawn).ToDictionary(s => s.Name, StringComparer.Ordinal);
                 var specs = catalog.Values.ToArray();
@@ -145,7 +146,8 @@ namespace OpenUtau.Core.Assistant.Agents {
                         string observation = (result.Ok ? "OK: " : "ERROR: ") + result.Summary + (string.IsNullOrEmpty(result.Detail) ? "" : "\n" + result.Detail);
                         history.Add(AgentMessage.Tool(call.Id, call.Name, observation)); completed++;
                         observations.Add(observation);
-                        Publish(AgentLoopEventKind.ToolResult, observation, call.Id, result.Ok);
+                        Emit?.Invoke(new AgentLoopEvent(AgentLoopEventKind.ToolResult, observation, call.Id,
+                            Success: result.Ok) { PitchPreview = result.PitchPreview });
                     }
                 } finally {
                     // Cancellation after a side effect must neither replay it nor leave a dangling call on the next turn.
@@ -159,7 +161,8 @@ namespace OpenUtau.Core.Assistant.Agents {
         async Task<AssistantToolResult> Invoke(AgentModelToolCall call, AgentTaskPlan plan, AgentContextHistory history,
             IAgentToolPort tools, AgentExecutionMode mode, Func<Action,Task>? dispatch, SemaphoreSlim gate, AgentMcpSession mcp, CancellationToken ct) {
             try {
-                using var json = JsonDocument.Parse(call.ArgumentsJson); var args = json.RootElement;
+                using var json = JsonDocument.Parse(call.ArgumentsJson, new JsonDocumentOptions { AllowDuplicateProperties = false });
+                var args = json.RootElement;
                 if (args.ValueKind != JsonValueKind.Object) throw new JsonException();
                 string S(string key) => args.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString()!.Trim() : "";
                 int N(string key, int fallback) => args.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out int n) ? n : fallback;
@@ -192,27 +195,11 @@ namespace OpenUtau.Core.Assistant.Agents {
                         if (IsOwnedChild?.Invoke(id,call.Id) != true) return AssistantToolResult.Failure("该代理不属于当前会话。");
                         return Ok(call.Name == AgentTeamToolset.Send ? SendToChild!(id,S("message")) : await WaitChild!(id,TimeSpan.FromSeconds(Math.Clamp(N("timeout_seconds",30),1,120)),ct).ConfigureAwait(false));
                     default:
-                        Func<CancellationToken, AssistantToolResult>? background = null;
-                        AssistantToolResult? value = null;
-                        await gate.WaitAsync(ct).ConfigureAwait(false);
-                        try {
-                            void Execute() {
-                                ct.ThrowIfCancellationRequested();
-                                var context = ContextProvider?.Invoke() ?? AssistantContext.Empty;
-                                background = tools.PrepareBackground(call.Name, args, context);
-                                if (background != null) return;
-                                value = tools.InvokeInContext(call.Name, args, context, ToolSource, ct);
-                            }
-                            if (dispatch == null) Execute(); else await dispatch(Execute).ConfigureAwait(false);
-                        } finally { gate.Release(); }
-                        if (background != null) {
-                            var job = background;
-                            return await Task.Run(() => job(ct), ct).ConfigureAwait(false);
-                        }
-                        return value ?? AssistantToolResult.Failure("编辑器未执行该工具。");
+                        return await tools.InvokeOnEditorAsync(call.Name, args, () => ContextProvider?.Invoke() ?? AssistantContext.Empty,
+                            ToolSource, dispatch, gate, ct).ConfigureAwait(false);
                 }
             } catch (OperationCanceledException) { throw; }
-            catch (JsonException) { return AssistantToolResult.Failure("工具执行失败：参数必须为有效 JSON 对象。"); }
+            catch (JsonException) { return AssistantToolResult.Failure("工具执行失败：参数必须为有效 JSON 对象，不能包含重复字段。"); }
             catch (AssistantToolException ex) { return AssistantToolResult.Failure(ex.Message); }
             catch (Exception ex) { return AssistantToolResult.Failure("工具执行失败：" + ex.Message); }
         }

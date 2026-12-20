@@ -2,8 +2,12 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Threading;
+using System.Threading.Tasks;
 using Microsoft.ML.OnnxRuntime;
 using NAudio.Wave;
+using NAudio.Wave.SampleProviders;
+using OpenUtau.Core;
+using OpenUtau.Core.Format;
 using static OpenUtauMobile.NextAudio.MdxSpectrum;
 
 namespace OpenUtauMobile.NextAudio;
@@ -34,14 +38,70 @@ internal static class VocalSeparationService
     internal static void Separate(string model, float[] source, int channels, bool vocalsOnly, Stream destination,
         IProgress<double> progress, CancellationToken token)
     {
+        int frames = source.Length / channels;
+        int Read(float[] wave, int start)
+        {
+            if (start >= frames) return 0;
+            ReadWindow(source, channels, start, wave);
+            return Math.Min(frames - start, Useful);
+        }
+        SeparateWindows(model, Read, frames, vocalsOnly, destination, progress, token);
+    }
+
+    /// <summary>助手导出和扒谱预处理按窗流式读取，与编辑器复用同一推理路径。</summary>
+    internal static Task SeparateFileAsync(string inputPath, string destination, bool vocalsOnly,
+        IProgress<double> progress, CancellationToken token) => Task.Run(() =>
+    {
+        if (string.Equals(Path.GetFullPath(inputPath), Path.GetFullPath(destination), StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("输出文件不能覆盖源音频。");
+        using WaveStream reader = Wave.OpenFile(inputPath);
+        if (reader.TotalTime > TimeSpan.FromMinutes(12)) throw new InvalidDataException("请先把音频切成 12 分钟以内的片段再分离。");
+        ISampleProvider provider = reader.ToSampleProvider();
+        if (provider.WaveFormat.SampleRate != SampleRate) provider = new WdlResamplingSampleProvider(provider, SampleRate);
+        if (provider.WaveFormat.Channels == 1) provider = new MonoToStereoSampleProvider(provider);
+        if (provider.WaveFormat.Channels != 2) throw new InvalidDataException("仅支持单声道或双声道音频。");
+        int carry = 0;
+        int Read(float[] wave, int start)
+        {
+            if (start > 0) Array.Copy(wave, Useful * 2, wave, 0, Margin * 4);
+            int end = Margin * 2 + carry;
+            while (end < wave.Length)
+            {
+                token.ThrowIfCancellationRequested();
+                int n = provider.Read(wave, end, wave.Length - end);
+                if (n == 0) break;
+                end += n;
+            }
+            Array.Clear(wave, end, wave.Length - end);
+            int buffered = end - Margin * 2;
+            carry = Math.Max(0, buffered - Useful * 2);
+            return Math.Min(Useful, buffered / 2);
+        }
+        string model = ModelAssets.GetPath(ModelCatalog.Separation);
+        string temporary = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            using (FileStream file = new(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                SeparateWindows(model, Read, (int)(reader.TotalTime.TotalSeconds * SampleRate), vocalsOnly, file, progress, token);
+            token.ThrowIfCancellationRequested();
+            File.Move(temporary, destination, overwrite: true);
+        }
+        finally { if (File.Exists(temporary)) File.Delete(temporary); }
+    }, token);
+
+    /// <summary>固定输入形状复用内存布局，限制线程数并关闭空转，避免后台长期占满 CPU。</summary>
+    private static void SeparateWindows(string model, Func<float[], int, int> read, int frames, bool vocalsOnly,
+        Stream destination, IProgress<double> progress, CancellationToken token)
+    {
         token.ThrowIfCancellationRequested();
         using SessionOptions options = new()
         {
-            IntraOpNumThreads = Math.Clamp(Environment.ProcessorCount / 2, 1, 2),
+            IntraOpNumThreads = Math.Clamp(Environment.ProcessorCount - 1, 1, 4),
             InterOpNumThreads = 1,
             EnableCpuMemArena = false,
-            EnableMemoryPattern = false,
+            EnableMemoryPattern = true,
         };
+        options.AddSessionConfigEntry("session.intra_op.allow_spinning", "0");
         using InferenceSession session = new(model, options);
         if (session.InputMetadata.Count != 1 || session.OutputMetadata.Count != 1 ||
             session.InputMetadata.Values.Single().Dimensions is not [_, 4, Bins, Frames])
@@ -62,12 +122,16 @@ internal static class VocalSeparationService
         MdxSpectrum codec = new();
         float[] wave = new float[BlockSize * 2];
         float[] instrumental = new float[wave.Length];
-        int frames = source.Length / channels;
-        for (int start = 0; start < frames; start += Useful)
+        for (int start = 0; ; start += Useful)
         {
             token.ThrowIfCancellationRequested();
-            int count = Math.Min(frames - start, Useful);
-            ReadWindow(source, channels, start, wave);
+            int count = read(wave, start);
+            if (count == 0)
+            {
+                if (start == 0) throw new InvalidDataException("音频没有可用内容。");
+                break;
+            }
+            if (start + count > SampleRate * 60 * 12) throw new InvalidDataException("音频超过 12 分钟。");
             if (wave.AsSpan().IndexOfAnyExcept(0f) < 0)
             {
                 Array.Clear(instrumental, Margin * 2, count * 2);
@@ -92,10 +156,12 @@ internal static class VocalSeparationService
                 }
             }
             // 只写入中间有效区，丢弃两端重叠的上下文；最后一块不要补长音频。
-            writer.WriteSamples(instrumental, Margin * 2, count * 2);
-            progress.Report(100d * (start + count) / frames);
+            writer.Write(System.Runtime.InteropServices.MemoryMarshal.AsBytes(instrumental.AsSpan(Margin * 2, count * 2)));
+            progress.Report(Math.Min(99, 100d * (start + count) / Math.Max(1, frames)));
+            if (count < Useful) break;
         }
         token.ThrowIfCancellationRequested();
+        progress.Report(100);
     }
 
     /// <summary>单声道复制到左右声道；前后窗在原始只读采样上重叠，越界部分补零。</summary>

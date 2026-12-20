@@ -1,13 +1,12 @@
 using System;
 using System.Collections.Generic;
-using System.Threading;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Styling;
+using OpenUtau.Core.Editing;
 using OpenUtau.Core.Format;
 using OpenUtau.Core.Ustx;
-using OpenUtauMobile.NextTuning;
 
 namespace OpenUtauMobile.NextHome;
 
@@ -26,7 +25,7 @@ public sealed class WelcomeScore : Control
     private readonly IPen stroke;
     private int expression = -1;
     private double progress;
-    private UCurve? pitch;
+    private SmartPitch.Result? pitch;
 
     public WelcomeScore()
     {
@@ -50,8 +49,7 @@ public sealed class WelcomeScore : Control
     {
         if (expression == value) return;
         expression = value;
-        SmartPitch generator = new(project, part, notes, project.expressions[Ustx.PITD], new(42, expression));
-        pitch = generator.Generate(CancellationToken.None).Curve;
+        pitch = SmartPitch.Prepare(project, part, notes, new SmartPitchSettings(Expression: expression, Seed: 42)).Generate();
         InvalidateVisual();
     }
 
@@ -110,7 +108,7 @@ public sealed class WelcomeScore : Control
                 tone += (notes[index - 1].tone - note.tone) * Blend(tick - note.position);
             else if (index + 1 < notes.Length && note.End - tick < 80)
                 tone += (notes[index + 1].tone - note.tone) * Blend(note.End - tick);
-            points.Add(new Point(X(tick), Y(tone + (pitch?.Sample(tick) ?? 0) / 100d)));
+            points.Add(new Point(X(tick), Y(tone + (pitch?.SampleDeviation(tick) ?? 0) / 100d)));
             if (tick == lastTick) break;
         }
         if (points.Count > 1) context.DrawGeometry(null, stroke, new PolylineGeometry(points, false));

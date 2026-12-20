@@ -16,7 +16,7 @@ namespace OpenUtau.App.ViewModels.Assistant {
     /// <summary>UI-thread projection of a runtime. Sending is not itself a transcript event.</summary>
     public sealed partial class AssistantChatViewModel : ViewModelBase, IDisposable {
         readonly AgentLoopRuntime runtime;
-        readonly IReadOnlyList<AssistantToolSpec> specs = AssistantToolRegistry.Specs.ToList();
+        readonly AssistantToolGroupViewModel[] toolCatalog;
         readonly ConcurrentQueue<AgentLoopEvent> events = new();
         readonly Dictionary<string, AssistantMessageViewModel> pendingCalls = new(StringComparer.Ordinal);
         int scheduled;
@@ -38,6 +38,10 @@ namespace OpenUtau.App.ViewModels.Assistant {
             NewSessionCommand = ReactiveCommand.CreateFromTask(NewSessionAsync);
             ForkSessionCommand = ReactiveCommand.CreateFromTask(ForkSessionAsync);
             InitializeLocalActions();
+            // 工具定义不随搜索词变化，复用命令与参数解析结果。
+            toolCatalog = [.. AssistantToolRegistry.Specs.GroupBy(spec => spec.Category).OrderBy(group => group.Key)
+                .Select(group => new AssistantToolGroupViewModel(CategoryTitle(group.Key),
+                    [.. group.Select(spec => new AssistantToolItemViewModel(spec, DraftTool))]))];
             ApplyToolFilter();
             SyncModels();
             Messages.CollectionChanged += (_, _) => this.RaisePropertyChanged(nameof(IsEmpty));
@@ -156,6 +160,10 @@ namespace OpenUtau.App.ViewModels.Assistant {
         public string ModelShortStatus => model == null ? "添加模型"
             : Models.Any(entry => entry.Id != model.Id && entry.Name == model.Name && entry.ChannelId != model.ChannelId) ? $"{model.Provider} / {model.Name}" : model.Name;
         public bool IsModelConfigured => model?.IsValid == true;
+        /// <summary>已有可用渠道时仍让用户自行切换，只有无可用模型时才显示首次接入提示。</summary>
+        public bool NeedsModelSetup => !IsModelConfigured && !Models.Any(item => item.IsEnabled);
+        public bool HasYegouAccount => YegouApi.IsConnected;
+        public event Action? ModelSetupRequested;
         public string ModelStatus => model == null ? "请先添加并启用一个模型。" : model.IsValid ? $"{model.Provider} · {model.Name} · {EffortLabel}" : model.ValidationError;
         public IReadOnlyList<string> CurrentEfforts => model?.ReasoningEfforts ?? Array.Empty<string>();
         public int EffortMaximum => CurrentEfforts.Count;
@@ -200,7 +208,7 @@ namespace OpenUtau.App.ViewModels.Assistant {
             Models.Clear();
             foreach (var entry in AgentModelCatalog.Models) Models.Add(new AssistantModelChoiceViewModel(entry, entry.Id == CurrentModelId));
             foreach (var name in new[] { nameof(CurrentModel), nameof(CurrentModelId), nameof(ModelShortStatus), nameof(ModelStatus), nameof(IsModelConfigured),
-                    nameof(CurrentEfforts), nameof(EffortIndex), nameof(EffortMaximum), nameof(EffortLabel), nameof(HasEfforts), nameof(CanChangeEffort) }) this.RaisePropertyChanged(name);
+                    nameof(NeedsModelSetup), nameof(HasYegouAccount), nameof(CurrentEfforts), nameof(EffortIndex), nameof(EffortMaximum), nameof(EffortLabel), nameof(HasEfforts), nameof(CanChangeEffort) }) this.RaisePropertyChanged(name);
             SyncUsage();
         }
         void SyncUsage() { stats = runtime.ContextStats; this.RaisePropertyChanged(nameof(ContextUsage)); this.RaisePropertyChanged(nameof(ContextTooltip)); }
@@ -208,6 +216,14 @@ namespace OpenUtau.App.ViewModels.Assistant {
         public void Send() {
             string instruction = Input.Trim();
             if (disposed || !HasInput) return;
+            if (!IsRunning && ModelSetupRequested != null && runtime.CurrentModel?.IsValid != true) {
+                SyncModels();
+                if (NeedsModelSetup) {
+                    // 注册或授权与发送分开，草稿及附加的选区保留到用户再次点击发送。
+                    ModelSetupRequested.Invoke();
+                    return;
+                }
+            }
             RefreshContext?.Invoke();
             // Invalid configuration is handled by the same Failed event as a provider failure.
             // Keep that draft so the user can fix their settings and retry it.
@@ -280,7 +296,8 @@ namespace OpenUtau.App.ViewModels.Assistant {
                     default:
                         changed |= Project(e);
                         if (e.Kind == AgentLoopEventKind.UserMessage) { IsRunning = true; StatusText = "正在准备上下文…"; }
-                        if (e.Kind == AgentLoopEventKind.ToolStarted) StatusText = "正在执行：" + e.Text;
+                        if (e.Kind == AgentLoopEventKind.ToolStarted)
+                            StatusText = "正在执行 " + (AssistantToolRegistry.TryGet(e.Text, out var tool) ? tool.Spec.Title : e.Text);
                         if (e.Kind == AgentLoopEventKind.Question) {
                             StatusText = "等待你的回答";
                             PendingQuestion = e.Question;
@@ -322,7 +339,7 @@ namespace OpenUtau.App.ViewModels.Assistant {
                     tools.AddToolStart(e.Id, e.Text); pendingCalls[e.Id] = tools; break;
                 case AgentLoopEventKind.ToolResult:
                     var owner = pendingCalls.Remove(e.Id, out var card) ? card : tools ??= Add(AssistantMessageViewModel.Assistant(""));
-                    owner.AddToolResult(e.Id, e.Text, e.Success); break;
+                    owner.AddToolResult(e.Id, e.Text, e.Success, e.PitchPreview); break;
                 case AgentLoopEventKind.Question:
                     if (e.Question != null) return false; // The live card displays the question until it is closed.
                     output = reasoning = tools = null; Add(AssistantMessageViewModel.Assistant(e.Text)); break;
@@ -353,7 +370,7 @@ namespace OpenUtau.App.ViewModels.Assistant {
                     "error" => AgentLoopEventKind.Failed, "cancelled" => AgentLoopEventKind.Cancelled,
                     _ => AgentLoopEventKind.CompactionFinished, // notice, compaction, and older display-only records
                 };
-                Project(new AgentLoopEvent(kind, item.Text, item.CallId ?? item.Id, Success: item.Success));
+                Project(new AgentLoopEvent(kind, item.Text, item.CallId ?? item.Id, Success: item.Success) { PitchPreview = item.PitchPreview });
             }
             EndTurn("此会话没有记录工具结果。");
             IsRunning = false; Input = ""; ClearNoteAttachment(); StatusText = ""; IsEffortOpen = false; ShowHistory = false; ShowTools = false; ShowQueue = false;
@@ -372,12 +389,20 @@ namespace OpenUtau.App.ViewModels.Assistant {
             foreach (var action in localActions.Where(action => Matches(query, action.Title, action.Description, action.Name)))
                 VisibleLocalActions.Add(action);
             this.RaisePropertyChanged(nameof(HasLocalActions));
-            foreach (var group in specs.GroupBy(spec => spec.Category).OrderBy(group => group.Key)) {
-                var items = group.Where(spec => Matches(query, spec.Name, spec.Title, spec.Description)).Select(spec => new AssistantToolItemViewModel(spec, DraftTool)).ToList();
-                if (items.Count == 0) continue;
-                matched += items.Count; ToolGroups.Add(new AssistantToolGroupViewModel(CategoryTitle(group.Key), items));
+            this.RaisePropertyChanged(nameof(ShowTranscribeAction));
+            this.RaisePropertyChanged(nameof(ShowModelAction));
+            foreach (var group in toolCatalog) {
+                if (query.Length == 0) {
+                    ToolGroups.Add(group);
+                    continue;
+                }
+                AssistantToolItemViewModel[] items = [.. group.Items.Where(item => item.MatchesSearch(query))];
+                if (items.Length == 0) continue;
+                matched += items.Length;
+                ToolGroups.Add(group with { Items = items });
             }
-            ToolCountText = query.Length == 0 ? $"{specs.Count + localActions.Count} 项操作" : $"匹配 {matched + VisibleLocalActions.Count} 项";
+            int total = (query.Length == 0 ? AssistantToolRegistry.Specs.Count : matched) + VisibleLocalActions.Count + OtherActions;
+            ToolCountText = query.Length == 0 ? $"{total} 项操作" : $"匹配 {total} 项";
             this.RaisePropertyChanged(nameof(NoToolResults));
         }
         static string CategoryTitle(AssistantToolCategory category) => category switch {
@@ -388,8 +413,18 @@ namespace OpenUtau.App.ViewModels.Assistant {
 
     public sealed record AssistantToolGroupViewModel(string Title, IReadOnlyList<AssistantToolItemViewModel> Items);
     public sealed class AssistantToolItemViewModel {
+        readonly string searchText;
         public AssistantToolItemViewModel(AssistantToolSpec spec, Action<AssistantToolItemViewModel> run) {
-            Name = spec.Name; Title = spec.Title; Description = spec.Description;
+            Name = spec.Name;
+            Title = spec.Title;
+            Description = Name switch {
+                "inspect_pitch_curve" => "只读查看音高线的范围、峰值和采样点。",
+                "draw_pitch_curve" => "用控制点画出下探、回弹或上扬的音高线。",
+                "apply_pitch_formula" => "用公式放大音高线或叠加尾颤，例如 p * 1.4。",
+                "generate_smart_pitch" => "自动生成轻柔、自然或有力的音高线，保留已有手绘线。",
+                _ => spec.Description,
+            };
+            searchText = $"{Name}\n{Title}\n{Description}\n{spec.Description}";
             try {
                 using var schema = JsonDocument.Parse(spec.ParametersSchemaJson);
                 HasParameters = schema.RootElement.TryGetProperty("properties", out var properties)
@@ -399,6 +434,7 @@ namespace OpenUtau.App.ViewModels.Assistant {
         }
         public string Name { get; } public string Title { get; } public string Description { get; }
         public bool HasParameters { get; }
+        internal bool MatchesSearch(string query) => searchText.Contains(query, StringComparison.OrdinalIgnoreCase);
         public ICommand RunCommand { get; }
     }
     public sealed class AssistantPlanItemViewModel(AgentPlanItem item) {

@@ -157,30 +157,29 @@ namespace OpenUtau.Core {
         /// render thread, where an exception takes the whole app down.
         /// </summary>
         TempoSegment TempoSegmentAtTick(double tick) {
-            if (!double.IsNaN(tick)) {
-                for (var i = 0; i < tempoSegments.Count; ++i) { // TODO: optimize
-                    var segment = tempoSegments[i];
-                    if (segment.tickPos == tick || segment.tickEnd > tick) {
-                        return segment;
-                    }
-                }
+            // 音高曲线逐点查表。变速点属于后一段，NaN 和超出末尾的坐标仍取最后一段。
+            int lo = 0, hi = tempoSegments.Count - 1;
+            while (lo < hi) {
+                int mid = lo + ((hi - lo) >> 1);
+                var segment = tempoSegments[mid];
+                if (tick == segment.tickPos || tick < segment.tickEnd) hi = mid;
+                else lo = mid + 1;
             }
-            return tempoSegments[tempoSegments.Count - 1];
+            return tempoSegments[lo];
         }
 
         /// <summary>
         /// Ms counterpart of <see cref="TempoSegmentAtTick"/>. Also never throws.
         /// </summary>
         TempoSegment TempoSegmentAtMsPos(double ms) {
-            if (!double.IsNaN(ms)) {
-                for (var i = 0; i < tempoSegments.Count; ++i) { // TODO: optimize
-                    var segment = tempoSegments[i];
-                    if (segment.msPos == ms || segment.msEnd > ms) {
-                        return segment;
-                    }
-                }
+            int lo = 0, hi = tempoSegments.Count - 1;
+            while (lo < hi) {
+                int mid = lo + ((hi - lo) >> 1);
+                var segment = tempoSegments[mid];
+                if (ms == segment.msPos || ms < segment.msEnd) hi = mid;
+                else lo = mid + 1;
             }
-            return tempoSegments[tempoSegments.Count - 1];
+            return tempoSegments[lo];
         }
 
         TimeSigSegment TimeSigSegmentAtTick(int tick) {

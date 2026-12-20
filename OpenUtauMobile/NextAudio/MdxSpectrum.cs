@@ -14,7 +14,9 @@ internal sealed class MdxSpectrum
     internal const int BlockSize = Hop * (Frames - 1);
     private const int FftSize = 6144;
     internal const int Margin = FftSize / 2;
-    private readonly ArbitraryFft fft = new(FftSize);
+    private const int Third = FftSize / 3;
+    private readonly FastFourierTransform fft = new(Third);
+    private readonly Complex[] twiddle = new Complex[FftSize];
     private readonly Complex[] values = new Complex[FftSize];
     private readonly double[] window = new double[FftSize];
     private readonly double[] norm = new double[BlockSize];
@@ -22,7 +24,11 @@ internal sealed class MdxSpectrum
     internal MdxSpectrum()
     {
         // 固定块长下，各窗相加的归一化系数与音频内容无关，只算一次。
-        for (int i = 0; i < FftSize; i++) window[i] = .5 - .5 * Math.Cos(Math.Tau * i / FftSize);
+        for (int i = 0; i < FftSize; i++)
+        {
+            twiddle[i] = Complex.FromPolarCoordinates(1, -Math.Tau * i / FftSize);
+            window[i] = .5 - .5 * twiddle[i].Real;
+        }
         for (int t = 0; t < Frames; t++)
         {
             int offset = t * Hop - Margin;
@@ -37,7 +43,6 @@ internal sealed class MdxSpectrum
     /// <summary>将交错立体声转换为四个频谱平面，按模型要求清除最低三个频点。</summary>
     internal void Analyze(ReadOnlySpan<float> samples, Span<float> spectrum, CancellationToken token)
     {
-        for (int channel = 0; channel < 2; channel++)
         for (int t = 0; t < Frames; t++)
         {
             token.ThrowIfCancellationRequested();
@@ -46,13 +51,19 @@ internal sealed class MdxSpectrum
             {
                 int at = offset + i;
                 at = at < 0 ? -at : at >= BlockSize ? 2 * BlockSize - 2 - at : at;
-                values[i] = samples[2 * at + channel] * window[i];
+                // 左右声道分别作为实部与虚部，只做一次复数变换。
+                values[(i % 3) * Third + i / 3] = new Complex(
+                    samples[2 * at] * window[i], samples[2 * at + 1] * window[i]);
             }
-            fft.Transform(values, inverse: false);
+            Transform();
             for (int f = 0; f < Bins; f++)
             {
-                spectrum[Index(2 * channel, f, t)] = f < 3 ? 0 : (float)values[f].Real;
-                spectrum[Index(2 * channel + 1, f, t)] = f < 3 ? 0 : (float)values[f].Imaginary;
+                Complex a = f < 3 ? Complex.Zero : values[f];
+                Complex b = f < 3 ? Complex.Zero : values[FftSize - f];
+                spectrum[Index(0, f, t)] = (float)((a.Real + b.Real) * .5);
+                spectrum[Index(1, f, t)] = (float)((a.Imaginary - b.Imaginary) * .5);
+                spectrum[Index(2, f, t)] = (float)((a.Imaginary + b.Imaginary) * .5);
+                spectrum[Index(3, f, t)] = (float)((b.Real - a.Real) * .5);
             }
         }
     }
@@ -61,22 +72,28 @@ internal sealed class MdxSpectrum
     internal void Synthesize(ReadOnlySpan<float> spectrum, Span<float> output, CancellationToken token)
     {
         output.Clear();
-        for (int channel = 0; channel < 2; channel++)
         for (int t = 0; t < Frames; t++)
         {
             token.ThrowIfCancellationRequested();
-            values[0] = spectrum[Index(2 * channel, 0, t)];
-            values[Bins] = Complex.Zero;
+            // 逆变换用共轭后的正变换，直流项只保留各自实部，奈奎斯特项恒为零。
+            values[0] = new Complex(spectrum[Index(0, 0, t)], -spectrum[Index(2, 0, t)]);
+            values[Bins / 3] = Complex.Zero;
             for (int f = 1; f < Bins; f++)
             {
-                Complex value = new(spectrum[Index(2 * channel, f, t)], spectrum[Index(2 * channel + 1, f, t)]);
-                values[f] = value;
-                values[FftSize - f] = Complex.Conjugate(value);
+                double lr = spectrum[Index(0, f, t)], li = spectrum[Index(1, f, t)];
+                double rr = spectrum[Index(2, f, t)], ri = spectrum[Index(3, f, t)];
+                int mirror = FftSize - f;
+                values[(f % 3) * Third + f / 3] = new Complex(lr - ri, -li - rr);
+                values[(mirror % 3) * Third + mirror / 3] = new Complex(lr + ri, li - rr);
             }
-            fft.Transform(values, inverse: true);
+            Transform();
             int offset = t * Hop - Margin;
             for (int i = Math.Max(0, -offset); i < Math.Min(FftSize, BlockSize - offset); i++)
-                output[(offset + i) * 2 + channel] += (float)(values[i].Real * window[i]);
+            {
+                double factor = window[i] / FftSize;
+                output[(offset + i) * 2] += (float)(values[i].Real * factor);
+                output[(offset + i) * 2 + 1] -= (float)(values[i].Imaginary * factor);
+            }
         }
         for (int i = 0; i < BlockSize; i++)
         {
@@ -85,45 +102,22 @@ internal sealed class MdxSpectrum
         }
     }
 
-    /// <summary>桌面版 Bluestein 变换，用二次幂卷积处理 6144 点的非二次幂 FFT。</summary>
-    internal sealed class ArbitraryFft
+    /// <summary>6144 = 3 × 2048。按下标模三分组后做三个短 FFT，原位合并三个频段。</summary>
+    private void Transform()
     {
-        private readonly FastFourierTransform fft;
-        private readonly Complex[] chirp;
-        private readonly Complex[] kernel;
-        private readonly Complex[] scratch;
-
-        internal ArbitraryFft(int size)
+        for (int i = 0; i < FftSize; i += Third) fft.Forward(values.AsSpan(i, Third));
+        for (int k = 0; k < Third; k++)
         {
-            int length = 1;
-            while (length < 2 * size - 1) length *= 2;
-            chirp = new Complex[size];
-            kernel = new Complex[length];
-            scratch = new Complex[length];
-            fft = new(length);
-            for (int i = 0; i < size; i++)
-            {
-                chirp[i] = Complex.FromPolarCoordinates(1, -Math.PI * ((long)i * i % (2L * size)) / size);
-                kernel[i] = Complex.Conjugate(chirp[i]);
-                if (i > 0) kernel[length - i] = kernel[i];
-            }
-            fft.Forward(kernel);
-        }
-
-        /// <summary>复用预计算卷积核和工作缓冲区，原位完成正向或逆向变换。</summary>
-        internal void Transform(Complex[] data, bool inverse)
-        {
-            Array.Clear(scratch);
-            for (int i = 0; i < chirp.Length; i++)
-                scratch[i] = (inverse ? Complex.Conjugate(data[i]) : data[i]) * chirp[i];
-            fft.Forward(scratch);
-            for (int i = 0; i < scratch.Length; i++) scratch[i] *= kernel[i];
-            fft.Inverse(scratch);
-            for (int i = 0; i < chirp.Length; i++)
-            {
-                Complex value = scratch[i] * chirp[i];
-                data[i] = inverse ? Complex.Conjugate(value) / chirp.Length : value;
-            }
+            Complex a = values[k];
+            Complex b = values[k + Third] * twiddle[k];
+            Complex c = values[k + 2 * Third] * twiddle[2 * k];
+            Complex sum = b + c;
+            Complex middle = a - .5 * sum;
+            Complex diff = (b - c) * (Math.Sqrt(3) * .5);
+            Complex turn = new(diff.Imaginary, -diff.Real);
+            values[k] = a + sum;
+            values[k + Third] = middle + turn;
+            values[k + 2 * Third] = middle - turn;
         }
     }
 }

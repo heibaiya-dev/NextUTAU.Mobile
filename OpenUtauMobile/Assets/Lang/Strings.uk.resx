@@ -2770,15 +2770,13 @@ Applying replaces the source of this input.</value></data>
   <data name="Guide.Tagline" xml:space="preserve"><value>Від першого рядка до живого вокалу.</value></data>
   <data name="Guide.Offline" xml:space="preserve"><value>Закрийте це вікно, виберіть приклад на головній і натисніть «Відтворити». Вхід і завантаження не потрібні.</value></data>
   <data name="Guide.Storage" xml:space="preserve"><value>Голосові банки та сховище</value></data>
-  <data name="Guide.RegistrationTitle" xml:space="preserve"><value>Ключ API DeepSeek</value></data>
-  <data name="Guide.Register" xml:space="preserve"><value>Реєстрація або вхід</value></data>
-  <data name="Guide.RegisterHint" xml:space="preserve"><value>Увійдіть на платформу DeepSeek і пройдіть перевірку.</value></data>
-  <data name="Guide.Platform" xml:space="preserve"><value>Відкрити DeepSeek</value></data>
-  <data name="Guide.CreateKey" xml:space="preserve"><value>Створіть і скопіюйте ключ</value></data>
-  <data name="Guide.CreateHint" xml:space="preserve"><value>Створіть ключ у розділі API keys. Вставте в налаштуваннях, не в текст пісні, чат чи знімок екрана.</value></data>
+  <data name="Guide.RegistrationTitle" xml:space="preserve"><value>Yegou API · Офіційна рекомендація</value></data>
+  <data name="Guide.Register" xml:space="preserve"><value>Обліковий запис Yegou API</value></data>
+  <data name="Guide.RegisterHint" xml:space="preserve"><value>Якщо ви маєте обліковий запис, увійдіть під час налаштування. Код запрошення для реєстрації — {0}.</value></data>
+  <data name="Guide.Platform" xml:space="preserve"><value>Реєстрація в Yegou API</value></data>
   <data name="Guide.Keys" xml:space="preserve"><value>Ключі API</value></data>
-  <data name="Guide.Balance" xml:space="preserve"><value>Перевірте баланс</value></data>
-  <data name="Guide.Billing" xml:space="preserve"><value>Перевірте тарифи. Для локальної роботи ШІ не потрібен.</value></data>
+  <data name="Guide.Balance" xml:space="preserve"><value>Виберіть групу й модель</value></data>
+  <data name="Guide.Billing" xml:space="preserve"><value>Перевірте тариф групи та виберіть модель із підтримкою чату й інструментів. Для локальної роботи цей крок можна пропустити.</value></data>
   <data name="Guide.EffortTitle" xml:space="preserve"><value>Модель і глибина аналізу</value></data>
   <data name="Guide.Switch" xml:space="preserve"><value>У редакторі натисніть Agent, потім назву моделі під полем вводу, щоб змінити модель або глибину аналізу.</value></data>
   <data name="Guide.Effort" xml:space="preserve"><value>Глибина аналізу</value></data>
@@ -2788,7 +2786,7 @@ Applying replaces the source of this input.</value></data>
   <data name="Guide.lowHint" xml:space="preserve"><value>Швидка перевірка виділення або пошук інструмента.</value></data>
   <data name="Guide.highHint" xml:space="preserve"><value>Почніть звідси. Попросіть перевірити переходи в приспіві та запропонувати зміни.</value></data>
   <data name="Guide.maxHint" xml:space="preserve"><value>Порівняйте ритм і дихання на кількох доріжках.</value></data>
-  <data name="Guide.EffortHint" xml:space="preserve"><value>Спробуйте повзунок офлайн. Flash — для простих завдань, Pro — для складних. Глибший аналіз може потребувати більше часу й токенів.</value></data>
+  <data name="Guide.EffortHint" xml:space="preserve"><value>Повзунок працює офлайн. Рівні залежать від моделі. Вищий рівень може збільшити час і витрати.</value></data>
   <data name="Guide.PitchTitle" xml:space="preserve"><value>Крива висоти тону</value></data>
   <data name="Guide.Expression" xml:space="preserve"><value>Виразність</value></data>
   <data name="Guide.PitchHint" xml:space="preserve"><value>Рухайте повзунок. Приклад працює локально й не змінює проєкт.</value></data>
@@ -2797,10 +2795,10 @@ Applying replaces the source of this input.</value></data>
   <data name="Guide.Pitch3" xml:space="preserve"><value>3. Застосуйте й прослухайте. Наявні криві зберігаються. Зміни можна скасувати.</value></data>
   <data name="Guide.SetupTitle" xml:space="preserve"><value>Налаштування ШІ</value></data>
   <data name="Guide.Service" xml:space="preserve"><value>Сервіс ШІ</value></data>
-  <data name="Guide.Add" xml:space="preserve"><value>Додати DeepSeek</value></data>
+  <data name="Guide.Add" xml:space="preserve"><value>Yegou API · Офіційна рекомендація</value></data>
   <data name="Guide.Existing" xml:space="preserve"><value>Збережена модель</value></data>
-  <data name="Guide.Protected" xml:space="preserve"><value>Ключ шифрується на пристрої. Адреса:</value></data>
-  <data name="Guide.NoStorage" xml:space="preserve"><value>Немає захищеного сховища. Виберіть наявний сервіс або пропустіть крок.</value></data>
+  <data name="Guide.Protected" xml:space="preserve"><value>Ключ шифрується на пристрої та використовується для автоматичного отримання моделей.</value></data>
+  <data name="Guide.NoStorage" xml:space="preserve"><value>На цьому пристрої вхід діє до закриття застосунку.</value></data>
   <data name="Guide.Model" xml:space="preserve"><value>Типова модель</value></data>
   <data name="Guide.Default" xml:space="preserve"><value>Типове значення</value></data>
   <data name="Guide.Providers" xml:space="preserve"><value>Інші сервіси</value></data>
@@ -2809,7 +2807,7 @@ Applying replaces the source of this input.</value></data>
   <data name="Guide.Testing" xml:space="preserve"><value>Перевірка зв’язку…</value></data>
   <data name="Guide.Success" xml:space="preserve"><value>З’єднання є. Збережіть модель.</value></data>
   <data name="Guide.Timeout" xml:space="preserve"><value>Перевірку скасовано або час вичерпано.</value></data>
-  <data name="Guide.Failed" xml:space="preserve"><value>Перевірте мережу, ключ, доступ і баланс.</value></data>
+  <data name="Guide.Failed" xml:space="preserve"><value>Перевірте мережу, авторизацію, доступ до моделі й баланс.</value></data>
   <data name="Guide.Unavailable" xml:space="preserve"><value>Виберіть доступну модель.</value></data>
   <data name="Guide.InvalidKey" xml:space="preserve"><value>Вставте ключ повністю або пропустіть крок.</value></data>
   <data name="Guide.ServiceError" xml:space="preserve"><value>Перевірте сховище ключів і вільне місце.</value></data>
@@ -2840,4 +2838,46 @@ Applying replaces the source of this input.</value></data>
   <data name="Guide.Done" xml:space="preserve"><value>Готово</value></data>
   <data name="Guide.Later" xml:space="preserve"><value>Пізніше</value></data>
   <data name="Guide.Privacy" xml:space="preserve"><value>Під час використання ШІ повідомлення й потрібні дані проєкту передаються вибраному сервісу.</value></data>
+  <data name="Guide.Connect" xml:space="preserve"><value>Авторизація у браузері</value></data>
+  <data name="Guide.ConnectHint" xml:space="preserve"><value>У налаштуваннях ШІ натисніть «Авторизувати» й перевірте дозволи. Моделі налаштуються автоматично. Можна скористатися особистим ключем API.</value></data>
+  <data name="Guide.Login" xml:space="preserve"><value>Увійти в Yegou API</value></data>
+  <data name="Guide.LoginHint" xml:space="preserve"><value>Після авторизації помічник використовує ваш пакет чи баланс без окремого ліміту застосунку. Код реєстрації — {0}.</value></data>
+  <data name="Guide.Connected" xml:space="preserve"><value>Підключено. Перед використанням перевірте тариф і множник групи.</value></data>
+  <data name="Guide.Disconnect" xml:space="preserve"><value>Від’єднати</value></data>
+  <data name="Guide.DisconnectHint" xml:space="preserve"><value>Відкликати доступ на цьому пристрої? Моделі залишаться.</value></data>
+  <data name="Guide.RevokeFailed" xml:space="preserve"><value>Локальний вихід виконано. Перевірте дозволи застосунків на сайті Yegou API.</value></data>
+  <data name="Guide.Group" xml:space="preserve"><value>Виберіть групу</value></data>
+  <data name="Guide.UseLogin" xml:space="preserve"><value>Увійти через обліковий запис</value></data>
+  <data name="Guide.UseKey" xml:space="preserve"><value>Використати особистий ключ API</value></data>
+  <data name="Guide.LoadModels" xml:space="preserve"><value>Завантажити моделі</value></data>
+  <data name="Guide.ModelId" xml:space="preserve"><value>Введіть ID моделі</value></data>
+  <data name="Guide.Waiting" xml:space="preserve"><value>Очікування авторизації…</value></data>
+  <data name="Guide.Loading" xml:space="preserve"><value>Підключення до Yegou API…</value></data>
+  <data name="Guide.AuthCancelled" xml:space="preserve"><value>Дію скасовано або минув час очікування.</value></data>
+  <data name="Guide.Reselect" xml:space="preserve"><value>Група недоступна. Виберіть іншу.</value></data>
+  <data name="Profile.Name" xml:space="preserve"><value>Назва</value></data>
+  <data name="Profile.Context" xml:space="preserve"><value>Контекстне вікно (токени)</value></data>
+  <data name="Profile.Output" xml:space="preserve"><value>Максимальна відповідь (токени)</value></data>
+  <data name="Profile.Efforts" xml:space="preserve"><value>Рівні міркування через кому</value></data>
+  <data name="Profile.Default" xml:space="preserve"><value>Рівень за замовчуванням</value></data>
+  <data name="Profile.Service" xml:space="preserve"><value>Як у постачальника</value></data>
+  <data name="Profile.Filled" xml:space="preserve"><value>Значення підібрано за ID моделі. Їх можна змінити.</value></data>
+  <data name="Profile.Unknown" xml:space="preserve"><value>Моделі немає в каталозі. Залиште поля порожніми для налаштувань сервісу.</value></data>
+  <data name="Profile.Invalid" xml:space="preserve"><value>Вкажіть цілі невід’ємні числа. Вивід не має перевищувати контекст.</value></data>
+  <data name="Profile.Details" xml:space="preserve"><value>Параметри моделі</value></data>
+  <data name="Profile.BriefContext" xml:space="preserve"><value>Контекст</value></data>
+  <data name="Profile.BriefOutput" xml:space="preserve"><value>Вивід</value></data>
+  <data name="Profile.BriefEffort" xml:space="preserve"><value>Рівень</value></data>
+  <data name="Guide.Authorize" xml:space="preserve"><value>Авторизувати</value></data>
+  <data name="Guide.SignUp" xml:space="preserve"><value>Реєстрація</value></data>
+  <data name="Guide.AfterRegistration" xml:space="preserve"><value>Після реєстрації поверніться та натисніть «Авторизувати», щоб отримати перелік моделей.</value></data>
+  <data name="Guide.ChooseGroup" xml:space="preserve"><value>Виберіть тарифну групу. Параметри моделі заповняться автоматично.</value></data>
+  <data name="Guide.AutoSetup" xml:space="preserve"><value>Налаштувати моделі</value></data>
+  <data name="Guide.Other" xml:space="preserve"><value>Інші сервіси</value></data>
+  <data name="Guide.DeferSetup" xml:space="preserve"><value>Пізніше</value></data>
+  <data name="Guide.UseModel" xml:space="preserve"><value>Застосувати</value></data>
+  <data name="Guide.AutoSetupHint" xml:space="preserve"><value>Завантажуємо моделі. Якщо доступно кілька груп, виберіть тарифну групу.</value></data>
+  <data name="Guide.SetupQuestion" xml:space="preserve"><value>Немає доступних моделей. Зареєструватись у Yegou API чи авторизувати наявний обліковий запис? Моделі завантажаться й налаштуються автоматично.</value></data>
+  <data name="Guide.UseHint" xml:space="preserve"><value>Для групи буде підібрано модель. Чернетку не буде надіслано автоматично.</value></data>
+  <data name="Guide.OfferQuestion" xml:space="preserve"><value>Немає моделі. Зареєструватися чи авторизувати обліковий запис?</value></data>
 </root>

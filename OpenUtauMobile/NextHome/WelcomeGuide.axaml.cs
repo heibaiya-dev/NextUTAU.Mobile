@@ -7,6 +7,7 @@ using Avalonia.Interactivity;
 using Avalonia.Threading;
 using OpenUtau.App.Views;
 using OpenUtau.Core;
+using OpenUtau.Core.Assistant.Agents;
 using OpenUtau.Core.Util;
 using OpenUtauMobile.Controls;
 using OpenUtauMobile.Helpers;
@@ -54,7 +55,9 @@ public sealed partial class WelcomeGuide : PopupDialogControl
         ServiceBox.SelectionChanged += (_, _) => { if (!updating) FillModels(); };
         ModelBox.SelectionChanged += (_, _) => { if (!updating) FillEfforts(); };
         EffortBox.SelectionChanged += (_, _) => ResetTest();
-        KeyBox.TextChanged += (_, _) => ResetTest();
+        RegisterHint.Text = string.Format(Text("RegisterHint"), YegouApi.Affiliate);
+        ConnectHint.Text = Text("ConnectHint");
+        Yegou.Changed += UpdateYegouActions;
         animation.Tick += (_, _) =>
         {
             double t = Math.Min(1, clock.Elapsed.TotalMilliseconds / 1080);
@@ -93,7 +96,7 @@ public sealed partial class WelcomeGuide : PopupDialogControl
                 guide.closed = true;
                 guide.animation.Stop();
                 guide.lifetime.Cancel();
-                guide.KeyBox.Text = string.Empty;
+                guide.Yegou.Clear();
                 guide.lifetime.Dispose();
             }
             if (completed && !Preferences.Default.WelcomeGuideCompleted)
@@ -122,6 +125,7 @@ public sealed partial class WelcomeGuide : PopupDialogControl
     {
         if (closed) return;
         if (next == Page.Setup) beforeSetup = page;
+        if (page == Page.Setup && next != Page.Setup) Yegou.Clear();
         page = next;
         animation.Stop();
         NextButton.IsEnabled = true;
@@ -187,6 +191,7 @@ public sealed partial class WelcomeGuide : PopupDialogControl
     {
         if (closed || saving) return;
         if (testing != null) { testing.Cancel(); return; }
+        if (Yegou.Busy) { Yegou.Cancel(); return; }
         if (download != null) { CancelDownload(); return; }
         if (page is Page.Welcome or Page.Resources) Finish();
         else ShowPage(page == Page.Setup ? beforeSetup : page - 1);
@@ -198,7 +203,7 @@ public sealed partial class WelcomeGuide : PopupDialogControl
         if (page == Page.Resources) Finish();
         else if (page == Page.Setup)
         {
-            KeyBox.Text = string.Empty;
+            Yegou.Clear();
             ShowPage(Page.Resources);
         }
         else ShowPage(Page.Setup);
@@ -236,16 +241,13 @@ public sealed partial class WelcomeGuide : PopupDialogControl
         finally { Shell.Opacity = 1; }
     }
 
-    private void OpenPlatform(object? sender, RoutedEventArgs args) => OpenLink("https://platform.deepseek.com/");
-    private void OpenKeys(object? sender, RoutedEventArgs args) => OpenLink("https://platform.deepseek.com/api_keys");
-
-    private async void OpenLink(string url)
+    private async void OpenPlatform(object? sender, RoutedEventArgs args)
     {
         try
         {
-            if ((await ExternalUrlService.OpenAsync(url)).Succeeded) return;
+            if ((await ExternalUrlService.OpenAsync(YegouApi.SignUpUrl)).Succeeded) return;
         }
-        catch (Exception error) { Log.Warning(error, "无法打开外部浏览器"); }
-        if (!closed) ShowError(Text("OpenFailed") + " " + url);
+        catch (Exception) { }
+        if (!closed) ShowError(Text("OpenFailed") + " " + YegouApi.Issuer);
     }
 }

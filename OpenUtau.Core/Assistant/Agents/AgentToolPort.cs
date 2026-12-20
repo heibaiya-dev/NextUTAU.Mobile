@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
 using System.Threading;
+using System.Threading.Tasks;
 
 namespace OpenUtau.Core.Assistant.Agents {
     /// <summary>
@@ -32,14 +33,61 @@ namespace OpenUtau.Core.Assistant.Agents {
 
         // Capture an immutable read on the editor thread; the job itself runs outside the project gate.
         Func<CancellationToken, AssistantToolResult>? PrepareBackground(string name, JsonElement arguments, AssistantContext context) => null;
+
+        /// <summary>需要回到编辑器提交的后台工具。在同一次调度内完成快照和上下文切换。</summary>
+        internal EditorCalculation? PrepareEdit(string name, JsonElement arguments, AssistantToolSource source) => null;
     }
 
     public static class AgentToolPortExtensions {
-        // Push and restore the editor context within the same synchronous UI dispatch.
-        internal static AssistantToolResult InvokeInContext(this IAgentToolPort port, string name, JsonElement arguments,
-                AssistantContext context, AssistantToolSource source, CancellationToken token) {
-            using var scope = port.PushContext(context);
-            return port.Invoke(name, arguments, source, token);
+        /// <summary>主助手和子任务共用调度。只在取快照及提交时占用工程锁，离线配方可在外层持锁。</summary>
+        internal static async Task<AssistantToolResult> InvokeOnEditorAsync(this IAgentToolPort port,
+                string name, JsonElement arguments, Func<AssistantContext> contextProvider, AssistantToolSource source,
+                Func<Action, Task>? dispatch, SemaphoreSlim? gate, CancellationToken token) {
+            Func<CancellationToken, AssistantToolResult>? background = null;
+            EditorCalculation? calculate = null;
+            AssistantToolResult? result = null;
+
+            async Task OnEditor(Action action) {
+                if (gate != null) await gate.WaitAsync(token).ConfigureAwait(false);
+                try {
+                    void Run() {
+                        token.ThrowIfCancellationRequested();
+                        action();
+                    }
+                    if (dispatch == null) Run();
+                    else await dispatch(Run).ConfigureAwait(false);
+                } finally {
+                    gate?.Release();
+                }
+            }
+
+            try {
+                await OnEditor(() => {
+                    var context = contextProvider();
+                    background = port.PrepareBackground(name, arguments, context);
+                    if (background != null) return;
+                    using var scope = port.PushContext(context);
+                    calculate = port.PrepareEdit(name, arguments, source);
+                    if (calculate == null) result = port.Invoke(name, arguments, source, token);
+                    else if (dispatch == null) {
+                        // 无调度器的宿主无法保证线程池计算后回到文档所属线程，保留同步调用语义。
+                        var apply = calculate(token);
+                        token.ThrowIfCancellationRequested();
+                        result = apply();
+                        calculate = null;
+                    }
+                }).ConfigureAwait(false);
+                if (background is { } read) return await Task.Run(() => read(token), token).ConfigureAwait(false);
+                if (calculate is { } job) {
+                    var commit = await Task.Run(() => job(token), token).ConfigureAwait(false);
+                    await OnEditor(() => result = commit()).ConfigureAwait(false);
+                }
+                return result ?? AssistantToolResult.Failure($"编辑器未执行工具 {name}。");
+            } catch (AssistantToolException error) {
+                return AssistantToolResult.Failure(error.Message);
+            } catch (ArgumentException error) {
+                return AssistantToolResult.Failure(error.Message);
+            }
         }
 
         /// <summary>按名字找工具声明；找不到返回 null（规划器据此降级）。</summary>

@@ -34,6 +34,8 @@ public static class ServiceHub
     public static IGraphicsBackendService? GraphicsBackendService { get; set; }
     public static Controls.Gestures.IViewportInputPlatform? ViewportInputPlatform { get; set; }
     public static Action? InitAudioOutput { get; set; }
+    /// <summary>提取音符期间由平台维持后台运行；释放会话即撤销通知及唤醒锁。</summary>
+    public static Func<string, Action, IExtractionProgress?>? BeginNoteExtraction { get; set; }
     /// <summary>创建系统管理的音频路由选择控件，路由变化时通知设置页刷新。</summary>
     public static Func<Action, Avalonia.Controls.Control>? AudioDevicePickerFactory { get; set; }
     /// <summary>读取系统路由的实际输出端口，独立于当前音频后端的设备枚举。</summary>

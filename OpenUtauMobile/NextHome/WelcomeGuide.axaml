@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:home="using:OpenUtauMobile.NextHome"
+             xmlns:models="using:OpenUtauMobile.AgentModels"
              xmlns:dialogs="using:OpenUtauMobile.Controls"
              xmlns:agent="using:OpenUtau.App.Controls"
              xmlns:icons="https://github.com/MahApps/IconPacks.Avalonia"
@@ -86,20 +87,19 @@
                         <TextBlock Classes="hint" Text="{DynamicResource Guide.Offline}" TextAlignment="Center"/>
                         <Button Classes="link" Click="OpenStorage" Content="{DynamicResource Guide.Storage}"/>
                     </StackPanel>
-                    <!-- 平台链接只在主动点击后交给系统浏览器。 -->
+                    <!-- 注册链接在系统浏览器打开，邀请码在点击前可见。 -->
                     <Grid x:Name="Registration" IsVisible="False" ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto"
                           ColumnSpacing="10" RowSpacing="12">
                         <Border Classes="number"><TextBlock Text="1"/></Border>
                         <StackPanel Grid.Column="1" Spacing="5">
                             <TextBlock Classes="step" Text="{DynamicResource Guide.Register}"/>
-                            <TextBlock Classes="hint" Text="{DynamicResource Guide.RegisterHint}"/>
+                            <TextBlock Classes="hint" x:Name="RegisterHint"/>
                             <Button Classes="tonal" Click="OpenPlatform" Content="{DynamicResource Guide.Platform}"/>
                         </StackPanel>
                         <Border Classes="number" Grid.Row="1"><TextBlock Text="2"/></Border>
                         <StackPanel Grid.Row="1" Grid.Column="1" Spacing="5">
-                            <TextBlock Classes="step" Text="{DynamicResource Guide.CreateKey}"/>
-                            <TextBlock Classes="hint" Text="{DynamicResource Guide.CreateHint}"/>
-                            <Button Classes="tonal" Click="OpenKeys" Content="{DynamicResource Guide.Keys}"/>
+                            <TextBlock Classes="step" Text="{DynamicResource Guide.Connect}"/>
+                            <TextBlock Classes="hint" x:Name="ConnectHint"/>
                         </StackPanel>
                         <Border Classes="number" Grid.Row="2"><TextBlock Text="3"/></Border>
                         <StackPanel Grid.Row="2" Grid.Column="1" Spacing="5">
@@ -138,31 +138,27 @@
                             <TextBlock Classes="step" Text="{DynamicResource Guide.Expression}"/>
                             <TextBlock Grid.Column="1" x:Name="ExpressionReadout" Foreground="{DynamicResource Sem.Color.Primary}" FontWeight="Bold"/>
                         </Grid>
-                        <Slider x:Name="ExpressionSlider" Minimum="0" Maximum="100" Value="54" TickFrequency="1"
+                        <Slider x:Name="ExpressionSlider" Minimum="0" Maximum="100" Value="64" TickFrequency="1"
                                 IsSnapToTickEnabled="True" AutomationProperties.Name="{DynamicResource Guide.Expression}"/>
                         <TextBlock Classes="hint" Text="{DynamicResource Guide.PitchHint}"/>
                         <TextBlock Text="{DynamicResource Guide.Pitch1}" LineHeight="21"/>
                         <TextBlock Text="{DynamicResource Guide.Pitch2}" LineHeight="21"/>
                         <TextBlock Text="{DynamicResource Guide.Pitch3}" LineHeight="21"/>
                     </StackPanel>
-                    <!-- 新建服务和已保存渠道共用模型及强度选择；只有新服务显示密钥框。 -->
+                    <!-- 野狗 API 的授权和密钥设置与模型管理共用，已保存渠道保留自己的思考档位。 -->
                     <StackPanel x:Name="Setup" IsVisible="False" Spacing="8">
                         <TextBlock Classes="hint" Text="{DynamicResource Guide.Privacy}"/>
                         <ComboBox x:Name="ServiceBox" AutomationProperties.Name="{DynamicResource Guide.Service}"/>
-                        <StackPanel x:Name="KeySection" Spacing="6">
-                            <TextBox x:Name="KeyBox" PasswordChar="●" PlaceholderText="DeepSeek API Key" AutomationProperties.Name="DeepSeek API Key"/>
-                            <TextBlock Classes="hint" x:Name="KeyHelp"/>
+                        <models:YegouSetup x:Name="Yegou"/>
+                        <StackPanel x:Name="ExistingModels" Spacing="8">
+                            <TextBlock Classes="step" Text="{DynamicResource Guide.Model}"/>
+                            <ComboBox x:Name="ModelBox" AutomationProperties.Name="{DynamicResource Guide.Model}"/>
+                            <TextBlock Classes="step" Text="{DynamicResource Guide.Effort}"/>
+                            <ComboBox x:Name="EffortBox" AutomationProperties.Name="{DynamicResource Guide.Effort}"/>
                         </StackPanel>
-                        <TextBlock Classes="step" Text="{DynamicResource Guide.Model}"/>
-                        <ComboBox x:Name="ModelBox" AutomationProperties.Name="{DynamicResource Guide.Model}"/>
-                        <TextBlock Classes="step" Text="{DynamicResource Guide.Effort}"/>
-                        <ComboBox x:Name="EffortBox" AutomationProperties.Name="{DynamicResource Guide.Effort}"/>
                         <Button x:Name="TestButton" Classes="tonal" Content="{DynamicResource Guide.Test}" Click="TestService"/>
                         <TextBlock x:Name="TestResult" Classes="hint"/>
-                        <WrapPanel HorizontalAlignment="Center">
-                            <Button Classes="link" Click="OpenKeys" Content="{DynamicResource Guide.Keys}"/>
-                            <Button Classes="link" Click="OpenProviders" Content="{DynamicResource Guide.Providers}"/>
-                        </WrapPanel>
+                        <Button x:Name="ProvidersButton" Classes="link" Click="OpenProviders" Content="{DynamicResource Guide.Providers}"/>
                     </StackPanel>
                     <!-- 只在用户明确点击下载后启动队列，校验过的文件不重复下载。 -->
                     <StackPanel x:Name="ResourcesPage" IsVisible="False" Spacing="8">

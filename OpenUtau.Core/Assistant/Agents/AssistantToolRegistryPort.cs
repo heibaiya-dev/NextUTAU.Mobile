@@ -21,6 +21,15 @@ namespace OpenUtau.Core.Assistant.Agents {
 
         public AssistantContext Context => AssistantToolRegistry.Context ?? AssistantContext.Empty;
 
+        EditorCalculation? IAgentToolPort.PrepareEdit(string name, JsonElement arguments, AssistantToolSource source) {
+            if (!AssistantToolRegistry.TryGet(name, out var tool) || tool is not Tools.PitchToolBase pitch) return null;
+            var calculate = pitch.Prepare(arguments);
+            return token => {
+                var commit = calculate(token);
+                return () => AssistantToolRegistry.InvokeTracked(tool.Spec.Name, commit, source, token);
+            };
+        }
+
         public AssistantToolResult Invoke(string toolName, JsonElement arguments) =>
             ((IAgentToolPort)this).Invoke(toolName, arguments, AssistantToolSource.Lead(), default);
 
@@ -30,6 +39,8 @@ namespace OpenUtau.Core.Assistant.Agents {
             }
             try {
                 return AssistantToolRegistry.Invoke(toolName, arguments, source, token);
+            } catch (OperationCanceledException) when (token.IsCancellationRequested) {
+                throw;
             } catch (AssistantToolException e) {
                 return AssistantToolResult.Failure(e.Message);
             } catch (Exception e) {

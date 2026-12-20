@@ -12,11 +12,12 @@ namespace OpenUtau.Core.Assistant.Agents {
     public sealed record AgentMessage(string Role, string? Content,
         string? ToolCallId = null, string? ToolName = null,
         JsonElement? OriginalAssistantMessage = null, bool RuntimeNotice = false) {
+        [System.Text.Json.Serialization.JsonIgnore] internal ResponseReplay? Replay { get; init; }
         public static AgentMessage System(string text) => new("system", text);
         public static AgentMessage User(string text) => new("user", text);
         public static AgentMessage Assistant(string text) => new("assistant", text);
         public static AgentMessage Assistant(AgentModelTurn turn) =>
-            new("assistant", turn.Text, OriginalAssistantMessage: turn.OriginalMessage);
+            new("assistant", turn.Text, OriginalAssistantMessage: turn.OriginalMessage) { Replay = turn.Replay };
         public static AgentMessage Tool(string id, string name, string text) => new("tool", text, id, name);
     }
 
@@ -29,7 +30,7 @@ namespace OpenUtau.Core.Assistant.Agents {
     /// any number of tool calls; deltas are presented immediately while the exact tool-call
     /// batch is retained for protocol-correct history replay. No provider error body is logged.
     /// </summary>
-    public sealed class AgentModelClient : IDisposable {
+    public sealed partial class AgentModelClient : IDisposable {
         static readonly HttpClient SharedHttp = new(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false }) { Timeout = TimeSpan.FromSeconds(300) };
         readonly AgentModelConfiguration configuration;
         readonly HttpClient http;
@@ -64,18 +65,25 @@ namespace OpenUtau.Core.Assistant.Agents {
             }
         }
 
-        async Task<AgentModelTurn> SendAsync(IReadOnlyList<AgentMessage> messages,
-                IReadOnlyList<AssistantToolSpec> tools, bool stream, Action<AgentStreamDelta>? onDelta,
-                CancellationToken cancellationToken) {
-            string payload = BuildRequest(messages, tools, stream);
-            using var request = new HttpRequestMessage(HttpMethod.Post, ComposeUrl(configuration.Endpoint)) {
+        async Task<HttpResponseMessage> PostAsync(string payload, bool stream, CancellationToken cancellationToken) {
+            if (configuration.YegouGroupId != null)
+                return await YegouApi.SendChatAsync(configuration, payload, stream, cancellationToken).ConfigureAwait(false);
+            string url = AgentModelConfiguration.BaseEndpoint(configuration.Endpoint) + configuration.InferencePath;
+            using var request = new HttpRequestMessage(HttpMethod.Post, url) {
                 Content = new StringContent(payload, Encoding.UTF8, "application/json"),
             };
             if (!string.IsNullOrWhiteSpace(configuration.ApiKey))
                 request.Headers.TryAddWithoutValidation("Authorization", "Bearer " + configuration.ApiKey);
             request.Headers.TryAddWithoutValidation("Accept", stream ? "text/event-stream" : "application/json");
-            using var response = await http.SendAsync(request,
-                HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+            return await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+        }
+
+        async Task<AgentModelTurn> SendAsync(IReadOnlyList<AgentMessage> messages,
+                IReadOnlyList<AssistantToolSpec> tools, bool stream, Action<AgentStreamDelta>? onDelta,
+                CancellationToken cancellationToken) {
+            string payload = configuration.UsesResponses ? BuildResponsesRequest(messages, tools, stream)
+                : BuildRequest(messages, tools, stream);
+            using var response = await PostAsync(payload, stream, cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             if (!response.IsSuccessStatusCode) {
                 string error = Redact(await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false));
@@ -89,6 +97,8 @@ namespace OpenUtau.Core.Assistant.Agents {
                 throw new AgentModelException(message, (int)response.StatusCode, error);
             }
             string mediaType = response.Content.Headers.ContentType?.MediaType ?? string.Empty;
+            if (configuration.UsesResponses)
+                return await ReadResponsesAsync(response, mediaType, onDelta, cancellationToken).ConfigureAwait(false);
             if (stream && mediaType.Contains("event-stream", StringComparison.OrdinalIgnoreCase))
                 return await ReadStreamAsync(response, onDelta, cancellationToken).ConfigureAwait(false);
             string payloadText = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
@@ -129,6 +139,12 @@ namespace OpenUtau.Core.Assistant.Agents {
                     }
                 }
                 writer.WriteString("model", configuration.Model);
+                if (configuration.MaxOutputTokens > 0) {
+                    int input = messages.Sum(AgentContextHistory.Estimate) + tools.Sum(t =>
+                        AgentContextHistory.EstimateText(t.Name) + AgentContextHistory.EstimateText(t.Description)
+                        + AgentContextHistory.EstimateText(t.ParametersSchemaJson));
+                    configuration.WriteOutputLimit(writer, input);
+                }
                 if (!string.IsNullOrWhiteSpace(configuration.ReasoningEffort))
                     writer.WriteString("reasoning_effort", configuration.ReasoningEffort);
                 writer.WriteBoolean("stream", stream);
@@ -159,23 +175,20 @@ namespace OpenUtau.Core.Assistant.Agents {
                 }
                 writer.WriteEndArray();
                 if (tools.Count > 0) {
-                writer.WriteStartArray("tools");
-                foreach (var tool in tools) {
-                    writer.WriteStartObject();
-                    writer.WriteString("type", "function");
-                    writer.WriteStartObject("function");
-                    writer.WriteString("name", tool.Name);
-                    writer.WriteString("description", tool.Description);
-                    writer.WritePropertyName("parameters");
-                    using (var schema = JsonDocument.Parse(string.IsNullOrWhiteSpace(tool.ParametersSchemaJson)
-                        ? "{\"type\":\"object\"}" : tool.ParametersSchemaJson)) {
-                        schema.RootElement.WriteTo(writer);
+                    writer.WriteStartArray("tools");
+                    foreach (var tool in tools) {
+                        writer.WriteStartObject();
+                        writer.WriteString("type", "function");
+                        writer.WriteStartObject("function");
+                        writer.WriteString("name", tool.Name);
+                        writer.WriteString("description", tool.Description);
+                        writer.WritePropertyName("parameters");
+                        tool.Parameters.WriteTo(writer);
+                        writer.WriteEndObject();
+                        writer.WriteEndObject();
                     }
-                    writer.WriteEndObject();
-                    writer.WriteEndObject();
-                }
-                writer.WriteEndArray();
-                writer.WriteString("tool_choice", "auto");
+                    writer.WriteEndArray();
+                    writer.WriteString("tool_choice", "auto");
                 }
                 writer.WriteEndObject();
                 writer.Flush();
@@ -228,11 +241,17 @@ namespace OpenUtau.Core.Assistant.Agents {
                             if (delta.TryGetProperty("reasoning_content", out var thinkElement))
                                 AppendText(thinkElement, reasoning, AgentStreamKind.Reasoning, onDelta);
                             if (delta.TryGetProperty("tool_calls", out var toolCalls)
-                                    && toolCalls.ValueKind == JsonValueKind.Array) {
+                                    && toolCalls.ValueKind != JsonValueKind.Null) {
+                                if (toolCalls.ValueKind != JsonValueKind.Array)
+                                    throw new InvalidOperationException("工具调用列表格式错误，未执行。");
                                 int fallbackIndex = 0;
                                 foreach (var item in toolCalls.EnumerateArray()) {
-                                    int index = item.TryGetProperty("index", out var indexElement)
-                                        && indexElement.TryGetInt32(out int value) ? value : fallbackIndex;
+                                    int index = fallbackIndex;
+                                    if (item.TryGetProperty("index", out var indexElement) && indexElement.ValueKind != JsonValueKind.Null
+                                            && !indexElement.TryGetInt32(out index))
+                                        throw new InvalidOperationException("工具调用索引须为整数，未执行。");
+                                    if (index < 0 || index == int.MaxValue)
+                                        throw new InvalidOperationException("工具调用索引无效，未执行。");
                                     fallbackIndex = index + 1;
                                     if (!calls.TryGetValue(index, out var call)) calls[index] = call = new ToolAccumulator();
                                     call.Append(item);
@@ -261,9 +280,10 @@ namespace OpenUtau.Core.Assistant.Agents {
 
         static AgentModelTurn MakeTurn(string text, string reasoning, string finish,
                 AgentTokenUsage? usage, IEnumerable<ToolAccumulator> values, Action<AgentStreamDelta>? emit) {
-            var calls = values.Select(call => call.Build()).ToArray();
+            AgentModelToolCall[] calls = [.. values.Select(call => call.Build())];
+            var ids = new HashSet<string>(StringComparer.Ordinal);
             if (calls.Any(call => string.IsNullOrWhiteSpace(call.Id) || string.IsNullOrWhiteSpace(call.Name)
-                    || calls.Count(other => other.Id == call.Id) != 1))
+                    || !ids.Add(call.Id)))
                 throw new InvalidOperationException("模型返回了无效或重复的 tool call。");
             var message = new Dictionary<string, object?> {
                 ["role"] = "assistant",
@@ -326,24 +346,28 @@ namespace OpenUtau.Core.Assistant.Agents {
             return string.Empty;
         }
 
-        static string ComposeUrl(string endpoint) {
-            string trimmed = endpoint.TrimEnd('/');
-            return trimmed.EndsWith("/chat/completions", StringComparison.OrdinalIgnoreCase)
-                ? trimmed : trimmed + "/chat/completions";
-        }
-
         sealed class ToolAccumulator {
             readonly StringBuilder id = new();
             readonly StringBuilder name = new();
             readonly StringBuilder arguments = new();
             public void Append(JsonElement item) {
+                if (item.TryGetProperty("type", out var type) && type.ValueKind != JsonValueKind.Null
+                        && (type.ValueKind != JsonValueKind.String || type.GetString() != "function"))
+                    throw new InvalidOperationException("模型返回了不支持的工具类型，未执行。");
                 if (item.TryGetProperty("id", out var idElement) && idElement.ValueKind == JsonValueKind.String)
-                    id.Append(idElement.GetString());
+                    AppendIdentifier(id, idElement.GetString());
                 if (!item.TryGetProperty("function", out var function)) return;
                 if (function.TryGetProperty("name", out var nameElement) && nameElement.ValueKind == JsonValueKind.String)
-                    name.Append(nameElement.GetString());
-                if (function.TryGetProperty("arguments", out var argsElement) && argsElement.ValueKind == JsonValueKind.String)
+                    AppendIdentifier(name, nameElement.GetString());
+                if (function.TryGetProperty("arguments", out var argsElement) && argsElement.ValueKind != JsonValueKind.Null) {
+                    if (argsElement.ValueKind != JsonValueKind.String)
+                        throw new InvalidOperationException("工具参数片段必须为 JSON 字符串，未执行。");
                     arguments.Append(argsElement.GetString());
+                }
+            }
+            // 部分兼容服务在每个增量里重复完整的调用 ID 和工具名。只合并标识，不去重参数内容。
+            static void AppendIdentifier(StringBuilder dest, string? part) {
+                if (!string.IsNullOrEmpty(part) && !dest.Equals(part.AsSpan())) dest.Append(part);
             }
             public AgentModelToolCall Build() => new(id.ToString(), name.ToString(), arguments.ToString());
         }

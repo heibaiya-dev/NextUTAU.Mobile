@@ -12,6 +12,7 @@
         <NoWarn>CS0168;CS0162;CS0219;CS0649;CS0414;CS8600;CS8601;CS8602;CS8603;CS8604;CS8612;CS8618;CS8619;CS8625;CS8629;CS8714;CS8767;CS8769</NoWarn>
     </PropertyGroup>
     <ItemGroup>
+        <PackageReference Include="Microsoft.IdentityModel.JsonWebTokens" Version="8.25.0" />
         <PackageReference Include="BunLabs.NAudio.Flac" Version="2.0.1"/>
         <PackageReference Include="Concentus.OggFile" Version="1.0.6"/>
         <PackageReference Include="csharp-kana" Version="1.0.2"/>
@@ -84,6 +85,7 @@
             <LastGenOutput>VogenRes.Designer.cs</LastGenOutput>
         </EmbeddedResource>
         <EmbeddedResource Include="Js\Template\*" LogicalName="Js.Template.%(Filename)%(Extension)"/>
+        <EmbeddedResource Include="Assistant\Agents\ModelProfiles.json" LogicalName="Assistant.ModelProfiles.json" />
         <EmbeddedResource Include="Assistant\Skills\whisper-tuning\SKILL.md" LogicalName="Assistant.Skills.whisper-tuning.SKILL.md" />
     </ItemGroup>
     <ItemGroup>

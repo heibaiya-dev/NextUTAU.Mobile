@@ -3,16 +3,17 @@ using System.Text.Json;
 using OpenUtau.Core.Editing;
 
 namespace OpenUtau.Core.Assistant.Tools {
-    internal sealed class SmartPitchTool : AssistantToolBase {
+    internal sealed class SmartPitchTool : PitchToolBase {
         public override AssistantToolSpec Spec { get; } = new("generate_smart_pitch", AssistantToolCategory.Tuning,
-            "智能音高线", "根据音符生成可编辑的 PITD 曲线（不是从音频提取）。与钢琴卷帘里的智能音高线使用同一算法。"
-            + "默认保留已有 PITD；仅在用户明确允许时传 replace_existing。可选指定音符索引、选区或明确指定 all=true，不必打开钢琴卷帘。一次撤销。",
+            "智能音高线", "根据前后音符生成有起音、衔接、尾颤的 PITD。默认保留已有曲线和颤音。"
+            + "仅在用户明确允许时传 replace_existing。选区、note_indices 或 all=true，预览后复用返回的 seed。精确形状用 draw_pitch_curve，变换原线用 apply_pitch_formula。",
             """
             {"type":"object","properties":{
-              "expression":{"type":"integer","minimum":0,"maximum":100,"default":24},
-              "vibrato_1":{"type":"integer","minimum":-100,"maximum":100,"default":36},
-              "vibrato_2":{"type":"integer","minimum":-100,"maximum":100,"default":48},
-              "transition":{"type":"integer","minimum":-100,"maximum":100,"default":-2},
+              "style":{"type":"string","enum":["gentle","natural","strong"],"default":"natural","description":"轻柔、自然、有力。以下数值可覆盖预设"},
+              "expression":{"type":"integer","minimum":0,"maximum":100,"description":"表现力，自然 64，有力 88"},
+              "vibrato_1":{"type":"integer","minimum":-100,"maximum":100,"description":"主颤音，-100 关闭"},
+              "vibrato_2":{"type":"integer","minimum":-100,"maximum":100,"description":"次颤音，-100 关闭"},
+              "transition":{"type":"integer","minimum":-100,"maximum":100},
               "seed":{"type":"integer","minimum":0,"maximum":2147483647,"description":"省略则随机生成，结果会返回实际种子；相同音符、设置和种子生成相同曲线"},
               "pitch_correction":{"type":"boolean","default":true,"description":"减小长音中段的自由漂移"},
               "replace_existing":{"type":"boolean","default":false},
@@ -20,7 +21,7 @@ namespace OpenUtau.Core.Assistant.Tools {
             },"additionalProperties":false}
             """);
 
-        protected override AssistantToolResult InvokeCore(JsonElement arguments) {
+        protected override EditorCalculation PrepareCore(JsonElement arguments) {
             int Read(string key, int fallback, int min, int max) {
                 double? input = ToolArgs.GetDoubleOrNull(arguments, key);
                 if (!input.HasValue) return fallback;
@@ -36,19 +37,33 @@ namespace OpenUtau.Core.Assistant.Tools {
                     throw new AssistantToolException("seed 必须是 0–2147483647 的整数。");
                 seed = parsedSeed;
             }
-            var settings = new SmartPitchSettings(Read("expression", 24, 0, 100), Read("vibrato_1", 36, -100, 100),
-                Read("vibrato_2", 48, -100, 100), Read("transition", -2, -100, 100), seed,
+            var preset = ToolArgs.GetStringOrNull(arguments, "style") switch {
+                null or "natural" => SmartPitchSettings.Natural,
+                "gentle" => SmartPitchSettings.Gentle,
+                "strong" => SmartPitchSettings.Strong,
+                _ => throw new AssistantToolException("style 须为 gentle、natural 或 strong。"),
+            };
+            var settings = new SmartPitchSettings(Read("expression", preset.Expression, 0, 100), Read("vibrato_1", preset.Vibrato1, -100, 100),
+                Read("vibrato_2", preset.Vibrato2, -100, 100), Read("transition", preset.Transition, -100, 100), seed,
                 ToolArgs.GetBool(arguments, "pitch_correction", true), ToolArgs.GetBool(arguments, "replace_existing", false));
             var notes = ToolContext.Targets(scope, arguments, allByDefault: false);
             bool preview = ToolArgs.GetBool(arguments, "dry_run", false);
-            SmartPitch.Result pitch;
-            try { pitch = SmartPitch.Prepare(scope.Project, part, notes, settings).Generate(); }
-            catch (ArgumentException error) { throw new AssistantToolException(error.Message); }
-            var result = preview ? AssistantToolResult.Success($"预览（未写入）：{pitch.GeneratedNotes} 个音符可生成，跳过 {pitch.SkippedNotes} 个。") : pitch.Apply();
-            return result.Ok ? result with { Detail = JsonSerializer.Serialize(new {
-                part = scope.Project.parts.IndexOf(part), generated_notes = pitch.GeneratedNotes,
-                skipped_notes = pitch.SkippedNotes, total_curve_points = pitch.PointCount, seed = pitch.Seed, dry_run = preview,
-            }, ProjectToolSupport.JsonOptions) } : result;
+            var job = SmartPitch.Prepare(scope.Project, part, notes, settings);
+            int partIndex = scope.Project.parts.IndexOf(part);
+            return token => {
+                var pitch = job.Generate(token);
+                var plot = pitch.ToolPreview(preview);
+                string detail = JsonSerializer.Serialize(new {
+                    part = partIndex, generated_notes = pitch.GeneratedNotes, skipped_notes = pitch.SkippedNotes, playback_hint = job.PlaybackHint.ToString(),
+                    preserved_notes = pitch.PreservedNotes, peak_cents = pitch.PeakCents, total_curve_points = pitch.PointCount,
+                    seed = pitch.Seed, dry_run = preview, written = !preview && pitch.GeneratedNotes > 0,
+                }, ProjectToolSupport.JsonOptions);
+                return () => {
+                    if (preview && !pitch.IsCurrent()) return PitchEditSnapshot.Stale();
+                    var result = preview ? AssistantToolResult.Success($"预览（未写入）：{pitch.GeneratedNotes} 个音符可生成，峰值 {pitch.PeakCents} 音分，跳过 {pitch.SkippedNotes} 个。" + job.PlaybackNotice) : pitch.Apply();
+                    return result.Ok ? result with { Detail = detail, PitchPreview = plot } : result;
+                };
+            };
         }
     }
 }

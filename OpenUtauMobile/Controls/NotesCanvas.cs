@@ -533,7 +533,7 @@ public class NotesCanvas : Control, ICmdSubscriber
                 int startIdx = Math.Max(0, (leftTick - pitchStart) / RenderPitchSampleInterval);
                 int endIdx = Math.Min(
                     phrase.pitches.Length,
-                    (rightTick - pitchStart) / RenderPitchSampleInterval + 1);
+                    (rightTick - pitchStart) / RenderPitchSampleInterval + 2);
                 if (endIdx - startIdx < 2)
                 {
                     continue;
@@ -544,8 +544,17 @@ public class NotesCanvas : Control, ICmdSubscriber
                 int cursor = firstTick;
                 if (pito != null)
                 {
-                    foreach (UMaskedRun run in pito.runs)
+                    // 从当前乐句可见范围开始查找，跳过前面所有已经结束的覆盖段。
+                    int lo = 0, hi = pito.runs.Count;
+                    while (lo < hi)
                     {
+                        int mid = lo + ((hi - lo) >> 1);
+                        if ((long)Part.position + pito.runs[mid].End < firstTick) lo = mid + 1;
+                        else hi = mid;
+                    }
+                    for (int runIndex = lo; runIndex < pito.runs.Count; runIndex++)
+                    {
+                        UMaskedRun run = pito.runs[runIndex];
                         if (run.ys.Length == 0) continue;
                         // 掩码使用分片坐标，最终音高线使用工程坐标。
                         int from = Math.Max(cursor, Part.position + run.x);
@@ -570,7 +579,10 @@ public class NotesCanvas : Control, ICmdSubscriber
                     {
                         int tick = pitchStart + i * RenderPitchSampleInterval;
                         if (tick >= to) break;
-                        target.LineTo(SamplePoint(tick));
+                        // 只在覆盖边界插值，网格内直接使用原样本，省去水平直线的中间顶点。
+                        float pitch = phrase.pitches[i];
+                        if (i + 1 < endIdx && pitch == phrase.pitches[i - 1] && pitch == phrase.pitches[i + 1]) continue;
+                        target.LineTo(ViewModel.TickPitchToPoint(tick, pitch / 100d - .5));
                     }
                     target.LineTo(SamplePoint(to));
                     target.EndFigure(false);
@@ -592,7 +604,7 @@ public class NotesCanvas : Control, ICmdSubscriber
 
         if (hasOutline)
         {
-            context.DrawGeometry(null, ThemeResources.GetPen("Sem.Color.Outline", isPitchPen ? 2 : 1), outlineGeometry);
+            context.DrawGeometry(null, ThemeResources.GetPen("Sem.Color.Outline", isPitchPen ? 2 : 1.4), outlineGeometry);
         }
         if (hasPrimary)
         {
@@ -1167,6 +1179,7 @@ public class NotesCanvas : Control, ICmdSubscriber
             case MaskedCurveCommand:
             case PhonemizedNotification:
             case PitchExpCommand: // 音高控制点增删改时刷新画布
+            case ExpCommand { Key: OpenUtau.Core.Format.Ustx.PITD } edit when edit.Part == Part:
                 InvalidateVisual();
                 break;
         }

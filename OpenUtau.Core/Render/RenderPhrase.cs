@@ -462,8 +462,10 @@ namespace OpenUtau.Core.Render {
             pitchesBeforeDeviation = pitches.ToArray();
             var pitchCurve = source.Curves.FirstOrDefault(c => c.Abbr == Format.Ustx.PITD);
             if (pitchCurve != null && !pitchCurve.IsEmpty) {
+                var reader = new OpenUtau.Core.Util.PitchCurveReader(pitchCurve.Xs, pitchCurve.Ys,
+                    default, pitchCurve.DefaultY, pitchStart);
                 for (int i = 0; i < pitches.Length; ++i) {
-                    pitches[i] += pitchCurve.Sample(pitchStart + i * pitchInterval);
+                    pitches[i] += reader.Sample(pitchStart + i * pitchInterval);
                 }
             }
 

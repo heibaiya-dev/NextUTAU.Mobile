@@ -83,6 +83,7 @@ public class MainActivity : AvaloniaMainActivity
         ServiceHub.PlatformCrashLogService = crashLogService;
         _ = crashLogService.CollectPreviousExitAsync();
         ServiceHub.InitAudioOutput = InitAudioOutput; // 设置初始化音频输出的委托
+        ServiceHub.BeginNoteExtraction = NoteExtractionForegroundService.Begin;
         Compatibility.WindowsBridge.Runtime = new BoxedWineRuntime();
         ServiceHub.PlatformExitApplication = () => CurrentActivity?.FinishAffinity();
         ServiceHub.ExternalUrlLauncher = new AndroidExternalUrlLauncher(() => CurrentActivity);
@@ -140,6 +141,7 @@ public class MainActivity : AvaloniaMainActivity
     {
         base.OnRequestPermissionsResult(requestCode, permissions, grantResults);
         (ServiceHub.ExternalStorageService as AndroidExternalStorageService)?.OnPermissionResult(requestCode);
+        NoteExtractionForegroundService.OnPermissionResult(requestCode);
     }
 
     protected override void OnDestroy()
