@@ -87,8 +87,8 @@
   </Style>
   <Style Selector="Border#AgentComposer">
     <Setter Property="BorderBrush" Value="{DynamicResource AgentDividerBrush}"/>
-    <Setter Property="Margin" Value="12,8,12,12"/>
   </Style>
+  <Style Selector="Grid#WineFoxDesk"><Setter Property="Margin" Value="12,2,12,12"/></Style>
   <Style Selector="Border#AgentComposer:focus-within"><Setter Property="BorderBrush" Value="{DynamicResource AgentAccentBrush}"/></Style>
   <Style Selector="ToggleButton.agentToolSummary">
     <Setter Property="Background" Value="{DynamicResource AgentSubtleBrush}"/>
@@ -104,10 +104,10 @@
   <Style Selector="Border.transcribeFooter"><Setter Property="Padding" Value="16,10,16,14"/></Style>
   <!-- 窄屏仍然保留全部模式、模型、追踪和发送入口。短屏只省略装饰区，操作可从加号面板进入。 -->
   <Style Selector="Border.narrow Border.agentHeader"><Setter Property="Padding" Value="12,4,4,2"/></Style>
-  <Style Selector="Border.narrow Border#AgentComposer"><Setter Property="Margin" Value="8,6,8,9"/></Style>
+  <Style Selector="Border.narrow Grid#WineFoxDesk"><Setter Property="Margin" Value="8,2,8,9"/></Style>
   <Style Selector="Border.narrow Button.agentShortcut"><Setter Property="Padding" Value="7,5"/></Style>
   <Style Selector="Border.compact Border.agentHeader"><Setter Property="Padding" Value="12,0,4,0"/></Style>
-  <Style Selector="Border.compact Border#AgentComposer"><Setter Property="Margin" Value="8,4,8,5"/></Style>
+  <Style Selector="Border.compact Grid#WineFoxDesk"><Setter Property="Margin" Value="8,0,8,5"/></Style>
   <Style Selector="Border.compact Border.transcribeFooter"><Setter Property="Padding" Value="12,4,12,6"/></Style>
   <Style Selector="Border.compact Viewbox.agentBrand"><Setter Property="MaxHeight" Value="30"/></Style>
   <Style Selector="Border.short Viewbox.agentBrand, Border.short Border.agentContextChip, Border.short ScrollViewer.quickActions">

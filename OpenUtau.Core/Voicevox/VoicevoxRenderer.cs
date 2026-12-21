@@ -145,7 +145,7 @@ namespace OpenUtau.Core.Voicevox {
                     if (File.Exists(wavPath)) {
                         using (var waveStream = new WaveFileReader(wavPath)) {
 
-                            result.samples = Wave.GetSamples(waveStream.ToSampleProvider().ToMono(1, 0));
+                            result.samples = Wave.GetMonoSamples(waveStream);
                         }
                         if (result.samples != null) {
                             Renderers.ApplyDynamics(phrase, result);

@@ -104,12 +104,14 @@ namespace OpenUtau.Classic {
                     voicebank.SingerType = USingerType.Classic;
                 }
             }
-            Encoding encoding = Encoding.GetEncoding("shift_jis");
-            if (!string.IsNullOrEmpty(bankConfig?.TextFileEncoding)) {
-                encoding = Encoding.GetEncoding(bankConfig.TextFileEncoding);
-            }
+            Encoding encoding = VoicebankEncoding.Named(bankConfig?.TextFileEncoding) ?? Encoding.GetEncoding("shift_jis");
             using (var stream = File.OpenRead(filePath)) {
-                ParseCharacterTxt(voicebank, stream, filePath, basePath, encoding);
+                // 旧安装器曾把默认编码写死在 YAML。独立探测歌手信息，不更改原始文件或 OTO 配置。
+                Encoding? configured = VoicebankEncoding.Named(bankConfig?.CharacterEncoding);
+                voicebank.ProbeLegacyOtos = configured == null;
+                Encoding character = configured ?? VoicebankEncoding.Probe(stream, encoding);
+                ParseCharacterTxt(voicebank, stream, filePath, basePath, character);
+                voicebank.TextFileEncoding = encoding;
             }
             if (bankConfig != null) {
                 ApplyConfig(voicebank, bankConfig);
@@ -131,9 +133,9 @@ namespace OpenUtau.Classic {
                     if (s.Length < 2) {
                         s = line.Split('：', 2);
                     }
-                    Array.ForEach(s, temp => temp.Trim());
                     if (s.Length == 2) {
-                        s[0] = s[0].ToLowerInvariant();
+                        s[0] = s[0].Trim().ToLowerInvariant();
+                        s[1] = s[1].Trim();
                         if (s[0] == "name") {
                             voicebank.Name = s[1];
                         } else if (s[0] == "名前" && string.IsNullOrEmpty(voicebank.Name)) {
@@ -304,13 +306,16 @@ namespace OpenUtau.Classic {
         public static void LoadOtoSets(Voicebank voicebank, string dirPath) {
             var otoFile = Path.Combine(dirPath, kOtoIni);
             if (File.Exists(otoFile)) {
-                var otoSet = ParseOtoSet(otoFile, voicebank.TextFileEncoding, voicebank.UseFilenameAsAlias);
-                var voicebankDir = Path.GetDirectoryName(voicebank.File);
-                otoSet.Name = Path.GetRelativePath(voicebankDir, dirPath);
-                if (otoSet.Name == ".") {
-                    otoSet.Name = string.Empty;
+                var otoSet = ReadOtoSet(otoFile, voicebank.TextFileEncoding,
+                    voicebank.UseFilenameAsAlias, voicebank.ProbeLegacyOtos);
+                if (otoSet != null) {
+                    var voicebankDir = Path.GetDirectoryName(voicebank.File);
+                    otoSet.Name = Path.GetRelativePath(voicebankDir, dirPath);
+                    if (otoSet.Name == ".") {
+                        otoSet.Name = string.Empty;
+                    }
+                    voicebank.OtoSets.Add(otoSet);
                 }
-                voicebank.OtoSets.Add(otoSet);
             }
             var dirs = Directory.GetDirectories(dirPath);
             foreach (var dir in dirs) {
@@ -318,14 +323,19 @@ namespace OpenUtau.Classic {
             }
         }
 
-        public static OtoSet ParseOtoSet(string filePath, Encoding encoding, bool? useFilenameAsAlias) {
+        public static OtoSet ParseOtoSet(string filePath, Encoding encoding, bool? useFilenameAsAlias) =>
+            ReadOtoSet(filePath, encoding, useFilenameAsAlias, true)!;
+
+        /// <summary>优先使用文件自身声明，已预检的新声库保留用户选择的 OTO 编码。</summary>
+        private static OtoSet? ReadOtoSet(string filePath, Encoding encoding, bool? useFilenameAsAlias, bool probeLegacy) {
             try {
-                var otoDeclaredEncoding = GetOtoDeclaredEncoding(filePath);
-                if (otoDeclaredEncoding != null) {
-                    encoding = otoDeclaredEncoding;
-                }
                 using (var stream = File.OpenRead(filePath)) {
+                    Encoding? declared = GetOtoDeclaredEncoding(stream);
+                    stream.Position = 0;
+                    encoding = declared ?? (!probeLegacy || encoding.CodePage == 65001 ? encoding
+                        : VoicebankEncoding.Probe(stream, encoding, utf8Only: true));
                     var otoSet = ParseOtoSet(stream, filePath, encoding);
+                    otoSet.HasCharsetHeader = declared != null;
                     if (!IsTest) {
                         CheckWavExist(otoSet);
                     }
@@ -342,21 +352,16 @@ namespace OpenUtau.Classic {
         }
 
         // Oto.ini can declare its own encoding at the beginning of the file with #Charset:
-        static Encoding? GetOtoDeclaredEncoding(string filePath) {
-            using (var reader = new StreamReader(filePath, Encoding.GetEncoding("shift_jis"))) {
+        internal static Encoding? GetOtoDeclaredEncoding(Stream stream) {
+            using (var reader = new StreamReader(stream, Encoding.GetEncoding("shift_jis"), true, 1024, leaveOpen: true)) {
                 for (var i = 0; i < 10; i++) {
                     var line = reader.ReadLine();
                     if (line == null) {
                         break;
                     }
                     line = line.Trim();
-                    if (line.StartsWith("#Charset:")) {
-                        try {
-                            return Encoding.GetEncoding(line.Replace("#Charset:", ""));
-                        } catch (ArgumentException) {
-                            return null;
-                        }
-                    }
+                    if (line.StartsWith("#Charset:", StringComparison.OrdinalIgnoreCase))
+                        return VoicebankEncoding.Named(line["#Charset:".Length..]);
                 }
             }
             return null;
@@ -371,6 +376,10 @@ namespace OpenUtau.Classic {
                 };
                 while (!reader.EndOfStream) {
                     var line = reader.ReadLine().Trim();
+                    if (line.StartsWith("#Charset:", StringComparison.OrdinalIgnoreCase)) {
+                        trace.lineNumber++;
+                        continue;
+                    }
                     trace.line = line;
                     try {
                         Oto oto = ParseOto(line, trace);
@@ -386,6 +395,7 @@ namespace OpenUtau.Classic {
                     trace.line = null;
                     trace.lineNumber++;
                 }
+                otoSet.SourceEncoding = reader.CurrentEncoding;
             }
             return otoSet;
         }
@@ -461,7 +471,7 @@ namespace OpenUtau.Classic {
             }
         }
 
-        static Oto ParseOto(string line, FileTrace trace) {
+        internal static Oto ParseOto(string line, FileTrace trace) {
             const string format = "<wav>=<alias>,<offset>,<consonant>,<cutoff>,<preutter>,<overlap>";
             var oto = new Oto {
                 FileTrace = new FileTrace(trace),
@@ -474,7 +484,7 @@ namespace OpenUtau.Classic {
                 oto.Error = $"Line does not match format {format}.";
                 return oto;
             }
-            oto.Wav = parts[0].Trim();
+            oto.Wav = parts[0].Trim().Replace('\\', Path.DirectorySeparatorChar).Replace('/', Path.DirectorySeparatorChar);
             parts = parts[1].Split(',');
             oto.Alias = parts.ElementAtOrDefault(0);
             if (string.IsNullOrEmpty(oto.Alias)) {
@@ -516,7 +526,7 @@ namespace OpenUtau.Classic {
         public static void WriteOtoSets(Voicebank voicebank) {
             foreach (var otoSet in voicebank.OtoSets) {
                 using (var stream = File.Open(otoSet.File, FileMode.Create, FileAccess.Write)) {
-                    WriteOtoSet(otoSet, stream, voicebank.TextFileEncoding);
+                    WriteOtoSet(otoSet, stream, otoSet.SourceEncoding ?? voicebank.TextFileEncoding);
                 }
                 Log.Information($"Write oto set {otoSet.Name}");
             }
@@ -524,6 +534,7 @@ namespace OpenUtau.Classic {
 
         public static void WriteOtoSet(OtoSet otoSet, Stream stream, Encoding encoding) {
             using (var writer = new StreamWriter(stream, encoding)) {
+                if (otoSet.HasCharsetHeader) writer.WriteLine($"#Charset:{encoding.WebName}");
                 foreach (var oto in otoSet.Otos) {
                     if (!oto.IsValid && (oto.FileTrace != null)) {
                         writer.Write(oto.FileTrace.line);

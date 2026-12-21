@@ -1605,9 +1605,6 @@
   <data name="BatchEdit.Pinned" xml:space="preserve">
     <value>置顶</value>
   </data>
-  <data name="BatchEdit.Confirm" xml:space="preserve">
-    <value>确认</value>
-  </data>
   <data name="BatchEdit.Parameter.Lyric" xml:space="preserve">
     <value>歌词</value>
   </data>
@@ -1629,8 +1626,8 @@
   <data name="BatchEdit.Validation.Number" xml:space="preserve">
     <value>请输入允许范围内的有效数字。</value>
   </data>
-  <data name="BatchEdit.Validation.Confirm" xml:space="preserve">
-    <value>此操作会修改或重置音符数据，请再次点击“确认”继续。</value>
+  <data name="BatchEdit.Validation.RendererUnsupported" xml:space="preserve">
+    <value>当前渲染器不支持“{0}”。</value>
   </data>
   <data name="BatchEdit.Status.Running" xml:space="preserve">
     <value>正在执行“{0}”…</value>
@@ -2822,8 +2819,8 @@
   <data name="Guide.RegisterHint" xml:space="preserve"><value>已有账号可直接登录。新用户通过此链接注册会使用邀请码 {0}。</value></data>
   <data name="Guide.Platform" xml:space="preserve"><value>注册野狗 API 账号</value></data>
   <data name="Guide.Keys" xml:space="preserve"><value>获取 API Key</value></data>
-  <data name="Guide.Balance" xml:space="preserve"><value>选择分组和模型</value></data>
-  <data name="Guide.Billing" xml:space="preserve"><value>核对分组倍率和价格，选择支持对话和工具调用的模型。只用本地功能可跳过 AI 设置。</value></data>
+  <data name="Guide.Balance" xml:space="preserve"><value>授权后自动添加对话模型</value></data>
+  <data name="Guide.Billing" xml:space="preserve"><value>授权后可在助手里切换模型。发送消息会消耗套餐或余额，只用本地功能可跳过 AI 设置。</value></data>
   <data name="Guide.EffortTitle" xml:space="preserve"><value>选择模型和思考强度</value></data>
   <data name="Guide.Switch" xml:space="preserve"><value>点编辑器顶部的 Agent，再点输入框下方的模型名，就能切换服务或调整思考强度。</value></data>
   <data name="Guide.Effort" xml:space="preserve"><value>思考强度</value></data>
@@ -2886,14 +2883,13 @@
   <data name="Guide.Later" xml:space="preserve"><value>稍后下载</value></data>
   <data name="Guide.Privacy" xml:space="preserve"><value>使用 AI 时，消息及任务所需的工程内容会发送给所选服务。</value></data>
   <data name="Guide.Connect" xml:space="preserve"><value>在浏览器中授权</value></data>
-  <data name="Guide.ConnectHint" xml:space="preserve"><value>在 AI 设置中点击“授权登录”，核对权限后返回。应用会自动获取模型并填好参数，也可以使用个人密钥。</value></data>
+  <data name="Guide.ConnectHint" xml:space="preserve"><value>新用户注册后请返回这里，点击“授权登录”。启用可用模型后，将自动跳过 AI 服务配置。</value></data>
   <data name="Guide.Login" xml:space="preserve"><value>登录野狗 API</value></data>
   <data name="Guide.LoginHint" xml:space="preserve"><value>在浏览器中授权后，助手可使用你的套餐或余额调用模型，应用没有单独的消费上限。新注册使用邀请码 {0}。</value></data>
-  <data name="Guide.Connected" xml:space="preserve"><value>已连接野狗 API。已自动获取模型，调用前请确认分组倍率和价格。</value></data>
+  <data name="Guide.Connected" xml:space="preserve"><value>已连接野狗 API。使用时按所示渠道计费。</value></data>
   <data name="Guide.Disconnect" xml:space="preserve"><value>断开连接</value></data>
   <data name="Guide.DisconnectHint" xml:space="preserve"><value>撤销本设备的野狗 API 授权？已保存的模型会保留。</value></data>
   <data name="Guide.RevokeFailed" xml:space="preserve"><value>本机已断开，请在野狗 API 的“已授权应用”中确认撤销。</value></data>
-  <data name="Guide.Group" xml:space="preserve"><value>选择分组</value></data>
   <data name="Guide.UseLogin" xml:space="preserve"><value>改用账号授权</value></data>
   <data name="Guide.UseKey" xml:space="preserve"><value>改用个人 API Key</value></data>
   <data name="Guide.LoadModels" xml:space="preserve"><value>获取模型列表</value></data>
@@ -2901,7 +2897,7 @@
   <data name="Guide.Waiting" xml:space="preserve"><value>正在等待浏览器授权…</value></data>
   <data name="Guide.Loading" xml:space="preserve"><value>正在连接野狗 API…</value></data>
   <data name="Guide.AuthCancelled" xml:space="preserve"><value>操作已取消或超时。</value></data>
-  <data name="Guide.Reselect" xml:space="preserve"><value>原分组已不可用，请重新选择。</value></data>
+  <data name="Guide.NoChatModels" xml:space="preserve"><value>账号暂无可用的对话模型，请检查权限或刷新目录。</value></data>
   <data name="Profile.Name" xml:space="preserve"><value>展示名</value></data>
   <data name="Profile.Context" xml:space="preserve"><value>上下文窗口（Token）</value></data>
   <data name="Profile.Output" xml:space="preserve"><value>最大输出长度（Token）</value></data>
@@ -2918,13 +2914,27 @@
   <data name="Guide.Authorize" xml:space="preserve"><value>授权登录</value></data>
   <data name="Guide.SignUp" xml:space="preserve"><value>注册账号</value></data>
   <data name="Guide.AfterRegistration" xml:space="preserve"><value>注册完成后请返回这里，点击“授权登录”自动获取模型。</value></data>
-  <data name="Guide.ChooseGroup" xml:space="preserve"><value>请确认计费分组，模型参数会自动填好。</value></data>
+  <data name="Guide.ModelsAdded" xml:space="preserve"><value>已同步 {0} 个对话模型。</value></data>
   <data name="Guide.AutoSetup" xml:space="preserve"><value>自动配置模型</value></data>
   <data name="Guide.Other" xml:space="preserve"><value>其他服务</value></data>
   <data name="Guide.DeferSetup" xml:space="preserve"><value>稍后再说</value></data>
   <data name="Guide.UseModel" xml:space="preserve"><value>使用此模型</value></data>
-  <data name="Guide.AutoSetupHint" xml:space="preserve"><value>正在获取账号的模型列表。多个分组可用时，请确认计费分组。</value></data>
+  <data name="Guide.AutoSetupHint" xml:space="preserve"><value>正在同步账号可用的对话模型…</value></data>
   <data name="Guide.SetupQuestion" xml:space="preserve"><value>还没有可用模型。要注册野狗 API，还是授权已有账号？授权后会自动获取并配置模型。</value></data>
-  <data name="Guide.UseHint" xml:space="preserve"><value>选择分组后会自动匹配对话模型。确认使用后返回原会话，草稿不会自动发送。</value></data>
+  <data name="Guide.UseHint" xml:space="preserve"><value>授权后自动添加对话模型，原会话的草稿不会自动发送。</value></data>
   <data name="Guide.OfferQuestion" xml:space="preserve"><value>还没配置模型，要注册还是授权已有账号？</value></data>
+  <data name="SingerSetup.Quick" xml:space="preserve"><value>声库快装</value></data>
+  <data name="SingerSetup.Auto" xml:space="preserve"><value>自动检测</value></data>
+  <data name="SingerSetup.Settings" xml:space="preserve"><value>修改编码和声库类型</value></data>
+  <data name="SingerSetup.Checking" xml:space="preserve"><value>正在检查文件名、歌手信息和 OTO…</value></data>
+  <data name="SingerSetup.MultipleBanks" xml:space="preserve"><value>{0} 个声库 · 文件名 {1} · 各声库单独检测</value></data>
+  <data name="SingerSetup.OtoSummary" xml:space="preserve"><value>{0} 个 OTO 文件，{1} 条有效记录。找到 {2}/{3} 个引用的音频。</value></data>
+  <data name="SingerSetup.NoOtoRequired" xml:space="preserve"><value>此类型无需 OTO 文件。</value></data>
+  <data name="SingerSetup.Partial" xml:space="preserve"><value>{0} 条 OTO 记录无效，{1} 个音频未找到。请核对预览和编码。</value></data>
+  <data name="SingerSetup.NoAudio" xml:space="preserve"><value>有 UTAU 声库找不到可用的 OTO 音频。请检查压缩包编码、文本编码和音频文件。</value></data>
+  <data name="SingerSetup.AllowIncomplete" xml:space="preserve"><value>我了解声库可能无法发声，仍然安装</value></data>
+  <data name="SingerSetup.RefreshNeeded" xml:space="preserve"><value>声库已安装，列表刷新失败。请返回歌手管理后点刷新。</value></data>
+  <data name="SingerSetup.CharacterEncoding" xml:space="preserve"><value>歌手信息编码</value></data>
+  <data name="SingerSetup.OtoEncoding" xml:space="preserve"><value>OTO 与音阶表编码</value></data>
+  <data name="errors.diffsinger.dmlmemory" xml:space="preserve"><value>DirectML 内存不足。DiffSinger 已用 CPU 完成本次推理，仅当前模型切换到 CPU，其他模型设置不变。</value></data>
 </root>

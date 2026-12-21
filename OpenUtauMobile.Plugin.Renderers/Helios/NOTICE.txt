@@ -1,0 +1,17 @@
+Helios 2.0 | JoinNet
+Created for Helios. This model predicts 16 log spectral-envelope changes, log energy
+and local pitch residuals at voiced joins. No raw recordings are embedded.
+
+Training material: VocalSet: A Singing Voice Dataset, version 1.2, excerpts
+(straight and vibrato), by Julia Wilkins, Prem Seetharaman, Alison Wahl and
+Bryan Pardo. Source: https://doi.org/10.5281/zenodo.1442513
+Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Changes: selected unaccompanied excerpts, extracted 44.1 kHz Mel and pitch
+features, masked short spans, trained a temporal convolutional residual predictor
+and exported the learned parameters to ONNX. The creators do not endorse Helios.
+
+The PC-NSF-HiFiGAN vocoder and HNSEP separator are separate packages.
+See their respective notices. OpenVPI's community vocoder weights are
+licensed CC BY-NC-SA 4.0. This notice does not relicense those weights.

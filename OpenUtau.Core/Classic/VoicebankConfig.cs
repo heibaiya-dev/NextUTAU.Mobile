@@ -47,6 +47,8 @@ namespace OpenUtau.Classic {
         public string SingerType;
         [Description("Encoding of the voicebank's text files, such as character.txt and oto.ini, e.g. shift_jis or utf-8. If unspecified, shift_jis. An oto.ini can declare its own with a #Charset: line.")]
         public string TextFileEncoding;
+        /// <summary>可选。说明文件与 OTO 编码不同或用户明确指定时单独记录。</summary>
+        public string? CharacterEncoding;
         [Description("Icon image, relative to the voicebank folder.")]
         public string Image;
         [Description("Portrait image shown in the piano roll, relative to the voicebank folder.")]

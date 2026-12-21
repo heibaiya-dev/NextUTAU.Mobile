@@ -87,26 +87,29 @@
                         <TextBlock Classes="hint" Text="{DynamicResource Guide.Offline}" TextAlignment="Center"/>
                         <Button Classes="link" Click="OpenStorage" Content="{DynamicResource Guide.Storage}"/>
                     </StackPanel>
-                    <!-- 注册链接在系统浏览器打开，邀请码在点击前可见。 -->
-                    <Grid x:Name="Registration" IsVisible="False" ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto"
-                          ColumnSpacing="10" RowSpacing="12">
-                        <Border Classes="number"><TextBlock Text="1"/></Border>
-                        <StackPanel Grid.Column="1" Spacing="5">
-                            <TextBlock Classes="step" Text="{DynamicResource Guide.Register}"/>
-                            <TextBlock Classes="hint" x:Name="RegisterHint"/>
-                            <Button Classes="tonal" Click="OpenPlatform" Content="{DynamicResource Guide.Platform}"/>
-                        </StackPanel>
-                        <Border Classes="number" Grid.Row="1"><TextBlock Text="2"/></Border>
-                        <StackPanel Grid.Row="1" Grid.Column="1" Spacing="5">
-                            <TextBlock Classes="step" Text="{DynamicResource Guide.Connect}"/>
-                            <TextBlock Classes="hint" x:Name="ConnectHint"/>
-                        </StackPanel>
-                        <Border Classes="number" Grid.Row="2"><TextBlock Text="3"/></Border>
-                        <StackPanel Grid.Row="2" Grid.Column="1" Spacing="5">
-                            <TextBlock Classes="step" Text="{DynamicResource Guide.Balance}"/>
-                            <TextBlock Classes="hint" Text="{DynamicResource Guide.Billing}"/>
-                        </StackPanel>
-                    </Grid>
+                    <!-- 注册与授权在同一页完成，授权前显示邀请码、用量和隐私提示。 -->
+                    <StackPanel x:Name="Registration" IsVisible="False" Spacing="12">
+                        <Border Background="{DynamicResource Sem.Color.SurfaceContainerLow}" CornerRadius="16" Padding="15">
+                            <StackPanel Spacing="10">
+                                <TextBlock x:Name="RegisterHint" Classes="hint"/>
+                                <TextBlock x:Name="ConnectHint" Text="{DynamicResource Guide.ConnectHint}"/>
+                                <!-- 浏览器操作必须由用户发起，等待授权时允许取消。 -->
+                                <Grid x:Name="AccountActions" ColumnDefinitions="*,*" ColumnSpacing="8">
+                                    <Button x:Name="AuthorizeButton" Classes="filled" Click="Authorize">
+                                        <TextBlock x:Name="AuthorizeLabel" TextAlignment="Center"/>
+                                    </Button>
+                                    <Button x:Name="PlatformLink" Grid.Column="1" Classes="tonal" Click="OpenPlatform">
+                                        <TextBlock Text="{DynamicResource Guide.SignUp}" TextAlignment="Center"/>
+                                    </Button>
+                                </Grid>
+                                <Button x:Name="CancelLogin" Click="CancelAuthorization" Content="{DynamicResource Common.Cancel}" IsVisible="False"/>
+                                <TextBlock x:Name="LoginStatus" Classes="hint" IsVisible="False"/>
+                                <TextBlock x:Name="SessionHint" Classes="hint" Text="{DynamicResource Guide.NoStorage}" IsVisible="False"/>
+                            </StackPanel>
+                        </Border>
+                        <TextBlock Classes="hint" Text="{DynamicResource Guide.Privacy}"/>
+                        <TextBlock Classes="hint" Text="{DynamicResource Guide.Billing}"/>
+                    </StackPanel>
                     <!-- 练习不调用远程服务，档位沿用智能助手的滑块。 -->
                     <StackPanel x:Name="ModelLesson" IsVisible="False" Spacing="16">
                         <TextBlock Text="{DynamicResource Guide.Switch}" LineHeight="22"/>

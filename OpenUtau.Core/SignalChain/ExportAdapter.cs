@@ -15,9 +15,8 @@ namespace OpenUtau.Core.SignalChain {
         }
 
         public int Read(float[] buffer, int offset, int count) {
-            for (int i = offset; i < offset + count; ++i) {
-                buffer[i] = 0;
-            }
+            // NAudio WaveBuffer 的 float[] 视图可能由 byte[] 承载，必须按浮点采样数清零。
+            buffer.AsSpan(offset, count).Clear();
             if (!source.IsReady(position, count)) {
                 throw new Exception("All sources must be ready when exporting.");
             } else {

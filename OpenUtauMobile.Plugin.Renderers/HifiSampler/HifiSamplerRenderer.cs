@@ -74,10 +74,6 @@ namespace OpenUtauMobile.Plugin.Renderers.HifiSampler {
         public Task<RenderResult> Render(RenderPhrase phrase, Progress progress, int trackNo,
             CancellationTokenSource cancellation, bool isPreRender = false,
             RenderPhraseEvents? renderEvents = null) {
-            var resamplerItems = new List<ResamplerItem>();
-            foreach (var phone in phrase.phones) {
-                resamplerItems.Add(new ResamplerItem(phrase, phone));
-            }
             var task = Task.Run(() => {
                 var result = Layout(phrase);
                 var wavPath = Path.Join((string?)PathManager.Inst.CachePath, $"hfs-{phrase.hash:x16}.wav");
@@ -90,7 +86,7 @@ namespace OpenUtauMobile.Plugin.Renderers.HifiSampler {
                 if (File.Exists(wavPath)) {
                     try {
                         using var waveStream = Wave.OpenFile(wavPath);
-                        result.samples = Wave.GetSamples(WaveExtensionMethods.ToSampleProvider(waveStream).ToMono(1, 0));
+                        result.samples = Wave.GetMonoSamples(waveStream);
                     } catch (Exception e) {
                         Log.Warning(e, "Failed to read cached wav, re-rendering.");
                         result.samples = null;
@@ -98,6 +94,11 @@ namespace OpenUtauMobile.Plugin.Renderers.HifiSampler {
                 }
 
                 if (result.samples == null) {
+                    var resamplerItems = new List<ResamplerItem>(phrase.phones.Length);
+                    foreach (var phone in phrase.phones) {
+                        if (cancellation.IsCancellationRequested) return result;
+                        resamplerItems.Add(new ResamplerItem(phrase, phone));
+                    }
                     EnsureModelsLoaded();
                     RenderPhonesToCache(phrase, resamplerItems, cancellation);
                     if (cancellation.IsCancellationRequested) {
@@ -528,7 +529,7 @@ namespace OpenUtauMobile.Plugin.Renderers.HifiSampler {
                 if (waveStream == null) {
                     return null;
                 }
-                samples = Wave.GetSamples(WaveExtensionMethods.ToSampleProvider(waveStream).ToMono(1, 0));
+                samples = Wave.GetMonoSamples(waveStream);
             }
 
             lock (sourceCacheLock) {

@@ -34,12 +34,17 @@
     <dialogs:DialogShell Header="{Binding Title}" CloseCommand="{Binding CloseCommand}">
         <dialogs:DialogShell.Footer>
             <StackPanel Spacing="{x:Static foundation:LayoutTokens.SpaceS}">
-                <ProgressBar Maximum="100" Value="{Binding ProgressValue}" IsVisible="{Binding Busy}" />
+                <ProgressBar Maximum="100" Value="{Binding ProgressValue}" IsVisible="{Binding Busy}" IsIndeterminate="{Binding Selected.IsRetake}" />
                 <TextBlock Text="{Binding Error}" TextWrapping="Wrap" Foreground="{DynamicResource Sem.Color.Error}"
                            IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                 <dialogs:DialogActionRow>
                     <Button Classes="DialogAction" Content="{DynamicResource Common.Cancel}" Command="{Binding CloseCommand}" />
-                    <Button Classes="DialogAction DialogPrimary" Content="{DynamicResource Common.Apply}" Command="{Binding ApplyCommand}" />
+                    <Button Classes="DialogAction DialogPrimary" Command="{Binding ApplyCommand}">
+                        <Panel>
+                            <TextBlock IsVisible="{Binding !Selected.IsRetake}" Text="{DynamicResource Common.Apply}" />
+                            <TextBlock IsVisible="{Binding Selected.IsRetake}" Text="{Binding RetakeLabel}" />
+                        </Panel>
+                    </Button>
                 </dialogs:DialogActionRow>
             </StackPanel>
         </dialogs:DialogShell.Footer>
@@ -76,8 +81,14 @@
                                TextWrapping="Wrap" Foreground="{DynamicResource Sem.Color.Error}" />
                     <!-- 同一套触摸滑杆展示当前工具的真实参数、取值与单位。 -->
                     <StackPanel IsVisible="{Binding Selected.Available}" Spacing="{x:Static foundation:LayoutTokens.SpaceXS}">
-                        <!-- 逐音对比三档力度，刷新预览不修改工程。 -->
-                        <StackPanel IsVisible="{Binding Selected.IsPitch}" Margin="0,0,0,8" Spacing="8">
+                        <!-- 重录维度与片段范围分开选择，发起模型请求前展示发送内容。 -->
+                        <StackPanel IsVisible="{Binding Selected.IsRetake}" Spacing="8">
+                            <ComboBox ItemsSource="{Binding RetakeLabels}" SelectedIndex="{Binding RetakeIndex, Mode=TwoWay}"
+                                      AutomationProperties.Name="{Binding RetakeLabel}" />
+                            <TextBlock Text="{Binding RetakeNotice}" Classes="Hint" />
+                        </StackPanel>
+                        <!-- 音高按音符预览，张力按乐句预览，刷新预览不修改工程。 -->
+                        <StackPanel IsVisible="{Binding Selected.HasPreview}" Margin="0,0,0,8" Spacing="8">
                             <TextBlock Text="{Binding PlaybackHint}" Classes="Hint"
                                        IsVisible="{Binding PlaybackHint, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                             <Border Background="{DynamicResource Sem.Color.SurfaceContainerLow}" CornerRadius="12" Padding="12,10">
@@ -86,13 +97,13 @@
                                     <TextBlock Grid.Column="1" Text="{Binding PreviewPeak}" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"
                                                Foreground="{DynamicResource Sem.Color.Primary}" />
                                     <Button Grid.Column="2" Classes="icon tonal" IsVisible="{Binding CanCycle}" Command="{Binding NextCommand}"
-                                            MinHeight="44" MinWidth="44" ToolTip.Tip="{Binding NextLabel}" AutomationProperties.Name="{Binding NextLabel}">
+                                            MinHeight="44" MinWidth="44" ToolTip.Tip="{Binding Selected.NextLabel}" AutomationProperties.Name="{Binding Selected.NextLabel}">
                                         <icons:PackIconPhosphorIcons Kind="CaretRight" />
                                     </Button>
-                                    <local:PitchPreviewPlot Grid.Row="1" Grid.ColumnSpan="3" Height="66" Preview="{Binding Preview}"
+                                    <local:PitchPreviewPlot Grid.Row="1" Grid.ColumnSpan="3" Height="66" Preview="{Binding Preview}" IsTension="{Binding !Selected.IsPitch}"
                                                             IsVisible="{Binding Preview, Converter={x:Static ObjectConverters.IsNotNull}}"
                                                             GridInk="{DynamicResource Sem.Color.OutlineVariant}" Ink="{DynamicResource Sem.Color.Primary}"
-                                                            AutomationProperties.Name="{Binding PreviewLabel}" />
+                                                            AutomationProperties.Name="{Binding Selected.PreviewLabel}" />
                                 </Grid>
                             </Border>
                             <!-- 每个预设保留当前种子、补正和覆盖选项。 -->

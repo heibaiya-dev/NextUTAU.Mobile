@@ -49,7 +49,7 @@ namespace OpenUtau.Classic.Hifisampler {
             float[] wave;
             using (var waveStream = Wave.OpenFile(inputFile)) {
                 // GetSamples resamples to 44.1 kHz, as WorldlineResampler reads its input.
-                wave = Wave.GetSamples(waveStream.ToSampleProvider().ToMono(1, 0));
+                wave = Wave.GetMonoSamples(waveStream);
             }
             if (wave.Length == 0) {
                 throw new Exception($"Empty samples in {inputFile}.");

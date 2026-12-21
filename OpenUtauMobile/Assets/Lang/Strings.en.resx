@@ -1605,9 +1605,6 @@
   <data name="BatchEdit.Pinned" xml:space="preserve">
     <value>Pinned</value>
   </data>
-  <data name="BatchEdit.Confirm" xml:space="preserve">
-    <value>Confirm</value>
-  </data>
   <data name="BatchEdit.Parameter.Lyric" xml:space="preserve">
     <value>Lyric</value>
   </data>
@@ -1629,8 +1626,8 @@
   <data name="BatchEdit.Validation.Number" xml:space="preserve">
     <value>Enter a valid number in the allowed range.</value>
   </data>
-  <data name="BatchEdit.Validation.Confirm" xml:space="preserve">
-    <value>This operation changes or resets note data. Select Confirm to continue.</value>
+  <data name="BatchEdit.Validation.RendererUnsupported" xml:space="preserve">
+    <value>The current renderer does not support “{0}”.</value>
   </data>
   <data name="BatchEdit.Status.Running" xml:space="preserve">
     <value>Running {0}…</value>
@@ -2822,8 +2819,8 @@ Applying replaces the source of this input.</value></data>
   <data name="Guide.RegisterHint" xml:space="preserve"><value>Already registered? Sign in during setup. New registrations use invite code {0}.</value></data>
   <data name="Guide.Platform" xml:space="preserve"><value>Sign up for Yegou API</value></data>
   <data name="Guide.Keys" xml:space="preserve"><value>Open API keys</value></data>
-  <data name="Guide.Balance" xml:space="preserve"><value>Choose a group and model</value></data>
-  <data name="Guide.Billing" xml:space="preserve"><value>Check group rates and choose a model with chat and tool support. Skip AI setup for offline use.</value></data>
+  <data name="Guide.Balance" xml:space="preserve"><value>Chat models are added automatically</value></data>
+  <data name="Guide.Billing" xml:space="preserve"><value>Switch models in the assistant. Sending messages uses your plan or balance. You can skip AI setup for offline use.</value></data>
   <data name="Guide.EffortTitle" xml:space="preserve"><value>Model and reasoning effort</value></data>
   <data name="Guide.Switch" xml:space="preserve"><value>Tap Agent in the editor, then the model name below the message field to switch models or adjust reasoning.</value></data>
   <data name="Guide.Effort" xml:space="preserve"><value>Reasoning effort</value></data>
@@ -2886,14 +2883,13 @@ Applying replaces the source of this input.</value></data>
   <data name="Guide.Later" xml:space="preserve"><value>Later</value></data>
   <data name="Guide.Privacy" xml:space="preserve"><value>When you use AI, your messages and relevant project data go to the selected provider.</value></data>
   <data name="Guide.Connect" xml:space="preserve"><value>Authorize in your browser</value></data>
-  <data name="Guide.ConnectHint" xml:space="preserve"><value>Choose Authorize in AI setup and review permissions. Your models and settings load automatically. You can also use a personal API key.</value></data>
+  <data name="Guide.ConnectHint" xml:space="preserve"><value>After signing up, return here and select Authorize. Once a chat model is ready, the guide skips AI setup.</value></data>
   <data name="Guide.Login" xml:space="preserve"><value>Sign in to Yegou API</value></data>
   <data name="Guide.LoginHint" xml:space="preserve"><value>After authorization, the assistant can spend your plan or balance with no separate app limit. Invite code for new accounts is {0}.</value></data>
-  <data name="Guide.Connected" xml:space="preserve"><value>Connected. Check group rates and pricing before using the models.</value></data>
+  <data name="Guide.Connected" xml:space="preserve"><value>Connected. Usage is billed at the rate shown for the model.</value></data>
   <data name="Guide.Disconnect" xml:space="preserve"><value>Disconnect</value></data>
   <data name="Guide.DisconnectHint" xml:space="preserve"><value>Revoke access on this device? Your saved models will remain.</value></data>
   <data name="Guide.RevokeFailed" xml:space="preserve"><value>Local sign-out complete. Check authorized apps on Yegou API to confirm revocation.</value></data>
-  <data name="Guide.Group" xml:space="preserve"><value>Select a group</value></data>
   <data name="Guide.UseLogin" xml:space="preserve"><value>Sign in instead</value></data>
   <data name="Guide.UseKey" xml:space="preserve"><value>Use a personal API key</value></data>
   <data name="Guide.LoadModels" xml:space="preserve"><value>Get models</value></data>
@@ -2901,7 +2897,7 @@ Applying replaces the source of this input.</value></data>
   <data name="Guide.Waiting" xml:space="preserve"><value>Waiting for browser approval…</value></data>
   <data name="Guide.Loading" xml:space="preserve"><value>Connecting to Yegou API…</value></data>
   <data name="Guide.AuthCancelled" xml:space="preserve"><value>Cancelled or timed out.</value></data>
-  <data name="Guide.Reselect" xml:space="preserve"><value>This group is unavailable. Choose another group.</value></data>
+  <data name="Guide.NoChatModels" xml:space="preserve"><value>No chat models are available. Check access or refresh the list.</value></data>
   <data name="Profile.Name" xml:space="preserve"><value>Display name</value></data>
   <data name="Profile.Context" xml:space="preserve"><value>Context window (tokens)</value></data>
   <data name="Profile.Output" xml:space="preserve"><value>Maximum output (tokens)</value></data>
@@ -2918,13 +2914,27 @@ Applying replaces the source of this input.</value></data>
   <data name="Guide.Authorize" xml:space="preserve"><value>Authorize</value></data>
   <data name="Guide.SignUp" xml:space="preserve"><value>Sign up</value></data>
   <data name="Guide.AfterRegistration" xml:space="preserve"><value>Return here after signing up and choose Authorize to fetch your models.</value></data>
-  <data name="Guide.ChooseGroup" xml:space="preserve"><value>Choose a billing group. Model settings will be filled in automatically.</value></data>
+  <data name="Guide.ModelsAdded" xml:space="preserve"><value>Synced {0} chat models.</value></data>
   <data name="Guide.AutoSetup" xml:space="preserve"><value>Set up models</value></data>
   <data name="Guide.Other" xml:space="preserve"><value>Other services</value></data>
   <data name="Guide.DeferSetup" xml:space="preserve"><value>Later</value></data>
   <data name="Guide.UseModel" xml:space="preserve"><value>Use model</value></data>
-  <data name="Guide.AutoSetupHint" xml:space="preserve"><value>Loading your models. Choose a billing group if several are available.</value></data>
+  <data name="Guide.AutoSetupHint" xml:space="preserve"><value>Syncing available chat models…</value></data>
   <data name="Guide.SetupQuestion" xml:space="preserve"><value>No model is ready. Sign up for Yegou API or authorize an existing account? Models are loaded and configured automatically.</value></data>
-  <data name="Guide.UseHint" xml:space="preserve"><value>A chat model is suggested for the selected group. Your draft will stay unsent.</value></data>
+  <data name="Guide.UseHint" xml:space="preserve"><value>Authorization adds chat models automatically. Your draft stays unsent.</value></data>
   <data name="Guide.OfferQuestion" xml:space="preserve"><value>No model yet. Sign up or authorize an existing account?</value></data>
+  <data name="SingerSetup.Quick" xml:space="preserve"><value>Quick voicebank install</value></data>
+  <data name="SingerSetup.Auto" xml:space="preserve"><value>Detect automatically</value></data>
+  <data name="SingerSetup.Settings" xml:space="preserve"><value>Encoding and voicebank type</value></data>
+  <data name="SingerSetup.Checking" xml:space="preserve"><value>Checking filenames, singer information and OTO files…</value></data>
+  <data name="SingerSetup.MultipleBanks" xml:space="preserve"><value>{0} banks · Filenames in {1} · Each bank checked separately</value></data>
+  <data name="SingerSetup.OtoSummary" xml:space="preserve"><value>{0} OTO files, {1} valid entries. Found {2}/{3} referenced samples.</value></data>
+  <data name="SingerSetup.NoOtoRequired" xml:space="preserve"><value>This voicebank does not require OTO files.</value></data>
+  <data name="SingerSetup.Partial" xml:space="preserve"><value>{0} invalid OTO rows and {1} missing samples. Check the preview and encoding.</value></data>
+  <data name="SingerSetup.NoAudio" xml:space="preserve"><value>A UTAU bank has no usable OTO samples. Check both encodings and the audio files.</value></data>
+  <data name="SingerSetup.AllowIncomplete" xml:space="preserve"><value>Install anyway, even if the bank may be silent</value></data>
+  <data name="SingerSetup.RefreshNeeded" xml:space="preserve"><value>Installation succeeded. Refresh the singer list manually.</value></data>
+  <data name="SingerSetup.CharacterEncoding" xml:space="preserve"><value>Singer info encoding</value></data>
+  <data name="SingerSetup.OtoEncoding" xml:space="preserve"><value>OTO and pitch map encoding</value></data>
+  <data name="errors.diffsinger.dmlmemory" xml:space="preserve"><value>DiffSinger ran out of DirectML memory. The affected model is now running on CPU. Other models keep their current settings.</value></data>
 </root>

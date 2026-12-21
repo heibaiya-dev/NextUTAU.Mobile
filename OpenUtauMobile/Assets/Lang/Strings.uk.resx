@@ -1525,9 +1525,6 @@
   <data name="BatchEdit.Pinned" xml:space="preserve">
     <value>Закріплені</value>
   </data>
-  <data name="BatchEdit.Confirm" xml:space="preserve">
-    <value>Підтвердити</value>
-  </data>
   <data name="BatchEdit.Parameter.Lyric" xml:space="preserve">
     <value>Текст</value>
   </data>
@@ -1549,8 +1546,8 @@
   <data name="BatchEdit.Validation.Number" xml:space="preserve">
     <value>Введіть коректне число в допустимому діапазоні.</value>
   </data>
-  <data name="BatchEdit.Validation.Confirm" xml:space="preserve">
-    <value>Ця операція змінює або скидає дані нот. Натисніть «Підтвердити» для продовження.</value>
+  <data name="BatchEdit.Validation.RendererUnsupported" xml:space="preserve">
+    <value>Поточний рендерер не підтримує операцію «{0}».</value>
   </data>
   <data name="BatchEdit.Status.Running" xml:space="preserve">
     <value>Виконання «{0}»…</value>
@@ -2775,8 +2772,8 @@ Applying replaces the source of this input.</value></data>
   <data name="Guide.RegisterHint" xml:space="preserve"><value>Якщо ви маєте обліковий запис, увійдіть під час налаштування. Код запрошення для реєстрації — {0}.</value></data>
   <data name="Guide.Platform" xml:space="preserve"><value>Реєстрація в Yegou API</value></data>
   <data name="Guide.Keys" xml:space="preserve"><value>Ключі API</value></data>
-  <data name="Guide.Balance" xml:space="preserve"><value>Виберіть групу й модель</value></data>
-  <data name="Guide.Billing" xml:space="preserve"><value>Перевірте тариф групи та виберіть модель із підтримкою чату й інструментів. Для локальної роботи цей крок можна пропустити.</value></data>
+  <data name="Guide.Balance" xml:space="preserve"><value>Автоматичне додавання моделей чату</value></data>
+  <data name="Guide.Billing" xml:space="preserve"><value>Модель можна змінити в помічнику. Надсилання повідомлень витрачає ліміт тарифу або баланс. Для локальної роботи налаштування можна пропустити.</value></data>
   <data name="Guide.EffortTitle" xml:space="preserve"><value>Модель і глибина аналізу</value></data>
   <data name="Guide.Switch" xml:space="preserve"><value>У редакторі натисніть Agent, потім назву моделі під полем вводу, щоб змінити модель або глибину аналізу.</value></data>
   <data name="Guide.Effort" xml:space="preserve"><value>Глибина аналізу</value></data>
@@ -2839,14 +2836,13 @@ Applying replaces the source of this input.</value></data>
   <data name="Guide.Later" xml:space="preserve"><value>Пізніше</value></data>
   <data name="Guide.Privacy" xml:space="preserve"><value>Під час використання ШІ повідомлення й потрібні дані проєкту передаються вибраному сервісу.</value></data>
   <data name="Guide.Connect" xml:space="preserve"><value>Авторизація у браузері</value></data>
-  <data name="Guide.ConnectHint" xml:space="preserve"><value>У налаштуваннях ШІ натисніть «Авторизувати» й перевірте дозволи. Моделі налаштуються автоматично. Можна скористатися особистим ключем API.</value></data>
+  <data name="Guide.ConnectHint" xml:space="preserve"><value>Після реєстрації поверніться сюди й натисніть «Авторизувати». Коли модель чату буде готова, майстер пропустить налаштування ШІ.</value></data>
   <data name="Guide.Login" xml:space="preserve"><value>Увійти в Yegou API</value></data>
   <data name="Guide.LoginHint" xml:space="preserve"><value>Після авторизації помічник використовує ваш пакет чи баланс без окремого ліміту застосунку. Код реєстрації — {0}.</value></data>
-  <data name="Guide.Connected" xml:space="preserve"><value>Підключено. Перед використанням перевірте тариф і множник групи.</value></data>
+  <data name="Guide.Connected" xml:space="preserve"><value>Підключено. Використання оплачується за вказаним тарифом.</value></data>
   <data name="Guide.Disconnect" xml:space="preserve"><value>Від’єднати</value></data>
   <data name="Guide.DisconnectHint" xml:space="preserve"><value>Відкликати доступ на цьому пристрої? Моделі залишаться.</value></data>
   <data name="Guide.RevokeFailed" xml:space="preserve"><value>Локальний вихід виконано. Перевірте дозволи застосунків на сайті Yegou API.</value></data>
-  <data name="Guide.Group" xml:space="preserve"><value>Виберіть групу</value></data>
   <data name="Guide.UseLogin" xml:space="preserve"><value>Увійти через обліковий запис</value></data>
   <data name="Guide.UseKey" xml:space="preserve"><value>Використати особистий ключ API</value></data>
   <data name="Guide.LoadModels" xml:space="preserve"><value>Завантажити моделі</value></data>
@@ -2854,7 +2850,7 @@ Applying replaces the source of this input.</value></data>
   <data name="Guide.Waiting" xml:space="preserve"><value>Очікування авторизації…</value></data>
   <data name="Guide.Loading" xml:space="preserve"><value>Підключення до Yegou API…</value></data>
   <data name="Guide.AuthCancelled" xml:space="preserve"><value>Дію скасовано або минув час очікування.</value></data>
-  <data name="Guide.Reselect" xml:space="preserve"><value>Група недоступна. Виберіть іншу.</value></data>
+  <data name="Guide.NoChatModels" xml:space="preserve"><value>Немає доступних моделей чату. Перевірте дозволи або оновіть список.</value></data>
   <data name="Profile.Name" xml:space="preserve"><value>Назва</value></data>
   <data name="Profile.Context" xml:space="preserve"><value>Контекстне вікно (токени)</value></data>
   <data name="Profile.Output" xml:space="preserve"><value>Максимальна відповідь (токени)</value></data>
@@ -2871,13 +2867,27 @@ Applying replaces the source of this input.</value></data>
   <data name="Guide.Authorize" xml:space="preserve"><value>Авторизувати</value></data>
   <data name="Guide.SignUp" xml:space="preserve"><value>Реєстрація</value></data>
   <data name="Guide.AfterRegistration" xml:space="preserve"><value>Після реєстрації поверніться та натисніть «Авторизувати», щоб отримати перелік моделей.</value></data>
-  <data name="Guide.ChooseGroup" xml:space="preserve"><value>Виберіть тарифну групу. Параметри моделі заповняться автоматично.</value></data>
+  <data name="Guide.ModelsAdded" xml:space="preserve"><value>Синхронізовано моделей чату — {0}.</value></data>
   <data name="Guide.AutoSetup" xml:space="preserve"><value>Налаштувати моделі</value></data>
   <data name="Guide.Other" xml:space="preserve"><value>Інші сервіси</value></data>
   <data name="Guide.DeferSetup" xml:space="preserve"><value>Пізніше</value></data>
   <data name="Guide.UseModel" xml:space="preserve"><value>Застосувати</value></data>
-  <data name="Guide.AutoSetupHint" xml:space="preserve"><value>Завантажуємо моделі. Якщо доступно кілька груп, виберіть тарифну групу.</value></data>
+  <data name="Guide.AutoSetupHint" xml:space="preserve"><value>Синхронізація моделей чату…</value></data>
   <data name="Guide.SetupQuestion" xml:space="preserve"><value>Немає доступних моделей. Зареєструватись у Yegou API чи авторизувати наявний обліковий запис? Моделі завантажаться й налаштуються автоматично.</value></data>
-  <data name="Guide.UseHint" xml:space="preserve"><value>Для групи буде підібрано модель. Чернетку не буде надіслано автоматично.</value></data>
+  <data name="Guide.UseHint" xml:space="preserve"><value>Після авторизації моделі чату додадуться автоматично. Чернетку не буде надіслано.</value></data>
   <data name="Guide.OfferQuestion" xml:space="preserve"><value>Немає моделі. Зареєструватися чи авторизувати обліковий запис?</value></data>
+  <data name="SingerSetup.Quick" xml:space="preserve"><value>Швидке встановлення голосу</value></data>
+  <data name="SingerSetup.Auto" xml:space="preserve"><value>Автовизначення</value></data>
+  <data name="SingerSetup.Settings" xml:space="preserve"><value>Кодування й тип голосу</value></data>
+  <data name="SingerSetup.Checking" xml:space="preserve"><value>Перевірка назв файлів, відомостей про голос та OTO…</value></data>
+  <data name="SingerSetup.MultipleBanks" xml:space="preserve"><value>Голосів: {0} · Назви файлів: {1} · Окрема перевірка</value></data>
+  <data name="SingerSetup.OtoSummary" xml:space="preserve"><value>Файлів OTO: {0}, дійсних рядків: {1}. Знайдено семплів: {2}/{3}.</value></data>
+  <data name="SingerSetup.NoOtoRequired" xml:space="preserve"><value>Для цього голосу файли OTO не потрібні.</value></data>
+  <data name="SingerSetup.Partial" xml:space="preserve"><value>Помилок в OTO: {0}, немає семплів: {1}. Перевірте кодування.</value></data>
+  <data name="SingerSetup.NoAudio" xml:space="preserve"><value>У голосі UTAU немає доступних семплів OTO. Перевірте кодування та аудіо.</value></data>
+  <data name="SingerSetup.AllowIncomplete" xml:space="preserve"><value>Встановити, навіть якщо голос може не звучати</value></data>
+  <data name="SingerSetup.RefreshNeeded" xml:space="preserve"><value>Голос встановлено. Оновіть список вручну.</value></data>
+  <data name="SingerSetup.CharacterEncoding" xml:space="preserve"><value>Кодування даних голосу</value></data>
+  <data name="SingerSetup.OtoEncoding" xml:space="preserve"><value>Кодування OTO й карти нот</value></data>
+  <data name="errors.diffsinger.dmlmemory" xml:space="preserve"><value>Бракує пам’яті для DirectML. Лише відповідну модель DiffSinger переведено на ЦП.</value></data>
 </root>

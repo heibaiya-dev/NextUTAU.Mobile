@@ -118,19 +118,6 @@ public partial class PartsCanvas : Control, ICmdSubscriber
 
     #region 内部缓存结构
 
-    /// <summary>
-    /// UVoicePart 的音符 tone 范围缓存。
-    /// 仅与 part 内容相关，视口变化不使其失效。
-    /// </summary>
-    private struct ToneRangeEntry
-    {
-        public int MinTone;
-        public int MaxTone;
-    }
-
-    private readonly Dictionary<UVoicePart, ToneRangeEntry>
-        _toneRangeCache = []; // 缓存 UVoicePart 的音符 tone 范围，避免每帧扫描所有音符计算范围
-
     private readonly WavePartEnvelopeCache _waveforms;
     private readonly Dictionary<UWavePart, Task<WavePeaks>> _pendingPeakLoads = [];
 
@@ -262,7 +249,6 @@ public partial class PartsCanvas : Control, ICmdSubscriber
         _waveforms.Clear();
         _pendingPeakLoads.Clear();
         ClearSelectedLabelCache();
-        _toneRangeCache.Clear();
     }
 
     #endregion
@@ -289,14 +275,6 @@ public partial class PartsCanvas : Control, ICmdSubscriber
     private void OnCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
         ClearSelectedLabelCache();
-        if (e.OldItems != null)
-        {
-            foreach (object? item in e.OldItems)
-            {
-                if (item is UVoicePart vp)
-                    _toneRangeCache.Remove(vp);
-            }
-        }
         InvalidateVisual();
     }
 
@@ -329,7 +307,7 @@ public partial class PartsCanvas : Control, ICmdSubscriber
 
     /// <summary>
     /// 接收 DocManager 命令通知。
-    /// 任意 NoteCommand 完成后，在 UI 线程使对应 part 的 tone 范围缓存失效。
+    /// 音符区间和音域由共享索引统一维护，通知到达时仅请求重绘。
     /// </summary>
     public void OnNext(UCommand cmd, bool isUndo)
     {
@@ -356,12 +334,8 @@ public partial class PartsCanvas : Control, ICmdSubscriber
                     ForgetWavePart(wave);
                 InvalidateVisual();
                 break;
-            case NoteCommand noteCmd:
-                Dispatcher.UIThread.Post(() =>
-                {
-                    _toneRangeCache.Remove(noteCmd.Part);
-                    InvalidateVisual();
-                });
+            case NoteCommand:
+                InvalidateVisual();
                 break;
         }
     }
@@ -611,20 +585,8 @@ public partial class PartsCanvas : Control, ICmdSubscriber
         // 快速剪枝：检查 rect 是否在视口范围内完全可见
         if (rect.Right <= 0 || rect.Left >= Bounds.Width) return;
         if (rect.Bottom <= 0 || rect.Top >= Bounds.Height) return;
-        // tone 范围：缓存命中直接用，miss 时全量扫描一次并写入
-        if (!_toneRangeCache.TryGetValue(part, out ToneRangeEntry range))
-        {
-            int minTone = int.MaxValue, maxTone = int.MinValue;
-            foreach (UNote n in part.notes)
-            {
-                if (n.tone < minTone) minTone = n.tone;
-                if (n.tone > maxTone) maxTone = n.tone;
-            }
-
-            range = new ToneRangeEntry { MinTone = minTone, MaxTone = maxTone };
-            _toneRangeCache[part] = range;
-        }
-
+        if (part.notes.Count == 0) return;
+        NoteRangeIndex range = NoteRangeIndex.For(part);
         int lo = range.MinTone, hi = range.MaxTone;
         // 至少保持 52 个半音音域，防止单一音高的音符撑满全部高度
         if (hi - lo < 52)
@@ -644,12 +606,13 @@ public partial class PartsCanvas : Control, ICmdSubscriber
         int viewLeftTick = (int)(TickOffset - part.position);
         double viewLeftX = viewLeftTick * TickWidth;
         // 视口右边缘在 part 内部坐标系下的 x，用于提前终止有序音符遍历
-        double viewRightX = (TickOffset + Bounds.Width / TickWidth - part.position) * TickWidth;
+        double viewRightTick = TickOffset + Bounds.Width / TickWidth - part.position;
+        double viewRightX = viewRightTick * TickWidth;
 
         using (context.PushClip(new RoundedRect(rect, PartCornerRadius)))
         using (context.PushTransform(Matrix.CreateTranslation(rect.X, rect.Y + 2)))
         {
-            foreach (UNote note in part.notes)
+            foreach (UNote note in range.Candidates(viewLeftTick, viewRightTick))
             {
                 double noteX1 = note.position * TickWidth;
 

@@ -422,6 +422,8 @@ namespace OpenUtau.App.ViewModels.Assistant {
                 "draw_pitch_curve" => "用控制点画出下探、回弹或上扬的音高线。",
                 "apply_pitch_formula" => "用公式放大音高线或叠加尾颤，例如 p * 1.4。",
                 "generate_smart_pitch" => "自动生成轻柔、自然或有力的音高线，保留已有手绘线。",
+                "generate_smart_tension" => "按乐句生成张力曲线，调整起音、延音和收尾。",
+                "retake_performance" => "重录音高、音色、时值、发音，或一次处理全部维度。",
                 _ => spec.Description,
             };
             searchText = $"{Name}\n{Title}\n{Description}\n{spec.Description}";

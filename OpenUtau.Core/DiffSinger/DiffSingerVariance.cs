@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
-using K4os.Hash.xxHash;
 using Serilog;
 using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
@@ -78,16 +77,17 @@ namespace OpenUtau.Core.DiffSinger{
                 throw new Exception("Configuration key \"linguistic\" is null.");
             }
             var linguisticModelPath = Path.Join(rootPath, dsConfig.linguistic);
-            var linguisticModelBytes = File.ReadAllBytes(linguisticModelPath);
-            linguisticHash = XXH64.DigestOf(linguisticModelBytes);
-            linguisticModel = Onnx.getInferenceSession(linguisticModelBytes);
             var varianceModelPath = Path.Join(rootPath, dsConfig.variance);
-            var varianceModelBytes = File.ReadAllBytes(varianceModelPath);
-            varianceHash = XXH64.DigestOf(varianceModelBytes);
-            varianceModel = Onnx.getInferenceSession(varianceModelBytes);
             frameMs = 1000f * dsConfig.hop_size / dsConfig.sample_rate;
             //Load g2p
             g2p = LoadG2p(rootPath);
+            linguisticModel = DiffSingerInference.Load(linguisticModelPath, out linguisticHash);
+            try {
+                varianceModel = DiffSingerInference.Load(varianceModelPath, out varianceHash);
+            } catch {
+                linguisticModel.Dispose();
+                throw;
+            }
         }
 
         protected IG2p LoadG2p(string rootPath) {
@@ -174,8 +174,10 @@ namespace OpenUtau.Core.DiffSinger{
                 ? new DiffSingerCache(linguisticHash, linguisticInputs)
                 : null;
             var linguisticOutputs = linguisticCache?.Load();
+            // 下游模型会直接读取编码器张量，直到本次预测结束再释放原生输出。
+            using var nativeLinguistic = linguisticOutputs == null ? linguisticModel.Run(linguisticInputs) : null;
             if (linguisticOutputs is null) {
-                linguisticOutputs = linguisticModel.Run(linguisticInputs).Cast<NamedOnnxValue>().ToList();
+                linguisticOutputs = [.. nativeLinguistic!];
                 linguisticCache?.Save(linguisticOutputs);
                 phrase.AddCacheFile(linguisticCache?.Filename);
             }
@@ -334,7 +336,7 @@ namespace OpenUtau.Core.DiffSinger{
                         .Reshape(new[] { 1, totalFrames, numVariances }));
             }
             Onnx.VerifyInputNames(varianceModel, varianceInputs);
-            var varianceOutputs = varianceModel.Run(varianceInputs).Cast<NamedOnnxValue>().ToList();
+            using var varianceOutputs = varianceModel.Run(varianceInputs);
             Tensor<float>? energy_pred = dsConfig.predict_energy
                 ? varianceOutputs
                     .Where(o => o.Name == "energy_pred")

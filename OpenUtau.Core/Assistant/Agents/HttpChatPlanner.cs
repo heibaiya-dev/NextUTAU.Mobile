@@ -13,7 +13,7 @@ using Serilog;
 namespace OpenUtau.Core.Assistant.Agents {
     /// <summary>
     /// 可选的在线规划器：把一句中文指令转成工具调用（OpenAI 兼容的
-    /// 由模型 ID 自动选择 Responses 或 Chat Completions）。不做任何歌词生成，也不捆绑模型；
+    /// 按渠道配置选择 Responses 或 Chat Completions）。不做任何歌词生成，也不捆绑模型；
     /// 没配端点时整条链路自动跳过，配置失败一律静默降级到本地 RecipePlanner。
     ///
     /// 环境变量：
@@ -75,9 +75,10 @@ namespace OpenUtau.Core.Assistant.Agents {
                 Log.Warning("Ignoring invalid model endpoint configuration.");
                 return new HttpChatPlanner(tools, null, model, key, configuration.ReasoningEffort, http);
             }
+            configuration = configuration with { Model = model };
             return new HttpChatPlanner(tools, endpoint!.Trim(), model, key, configuration.ReasoningEffort, http) {
                 managed = configuration.YegouGroupId == null ? null : configuration,
-                responses = AgentModelConfiguration.IsResponsesModel(model) ? configuration with { Model = model } : null,
+                responses = configuration.UsesResponses ? configuration : null,
                 outputSettings = configuration.MaxOutputTokens > 0 ? configuration : null,
             };
         }

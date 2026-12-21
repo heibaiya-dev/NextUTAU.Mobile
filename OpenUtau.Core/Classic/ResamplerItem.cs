@@ -142,7 +142,7 @@ namespace OpenUtau.Classic {
         }
 
         ulong Hash() {
-            using (var stream = new MemoryStream()) {
+            using (var stream = new RenderHashStream()) {
                 using (var writer = new BinaryWriter(stream)) {
                     writer.Write(resampler.ToString());
                     writer.Write(inputFile);
@@ -165,17 +165,17 @@ namespace OpenUtau.Classic {
                     writer.Write(skipOver);
 
                     writer.Write(tempo);
-                    foreach (int pitch in pitches) {
-                        writer.Write(pitch);
+                    if (BitConverter.IsLittleEndian) {
+                        writer.Write(System.Runtime.InteropServices.MemoryMarshal.AsBytes(pitches.AsSpan()));
+                    } else {
+                        foreach (int pitch in pitches) writer.Write(pitch);
                     }
                     foreach (var curve in new[] { tension, breathiness, voicing, gender, growl }) {
                         if (curve != null) {
-                            foreach (float v in curve) {
-                                writer.Write(v);
-                            }
+                            RenderHashStream.WriteCurve(writer, curve);
                         }
                     }
-                    return XXH64.DigestOf(stream.ToArray());
+                    return stream.Digest();
                 }
             }
         }

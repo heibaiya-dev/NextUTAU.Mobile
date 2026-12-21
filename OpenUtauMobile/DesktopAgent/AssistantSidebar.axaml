@@ -237,11 +237,7 @@
           <!-- 活动区保留任务状态、待发队列和展开计划；键盘挤压视口时限制整体高度。 -->
           <ScrollViewer Grid.Row="2" Name="ActivityViewport" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
           <StackPanel Margin="12,0" Spacing="5">
-            <Grid IsVisible="{Binding Chat.HasActivity}" ColumnDefinitions="Auto,*,Auto" Margin="5,1,0,0">
-              <controls:ToolRunIndicator IsVisible="{Binding Chat.IsRunning}" Width="14" Height="14" Margin="0,0,7,0"
-                                         Foreground="{DynamicResource AgentAccentBrush}" VerticalAlignment="Center"/>
-              <TextBlock Grid.Column="1" Text="{Binding Chat.StatusText}" Classes="agentMeta" VerticalAlignment="Center" Margin="0,0,6,0"
-                         TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Chat.StatusText}"/>
+            <Grid IsVisible="{Binding Chat.HasQueue}" ColumnDefinitions="Auto,*,Auto" Margin="5,1,0,0">
               <ToggleButton Grid.Column="2" IsVisible="{Binding Chat.HasQueue}" Classes="agentGhost" Classes.active="{Binding Chat.ShowQueue}"
                             MinHeight="40" Padding="9,2" CornerRadius="14" IsChecked="{Binding Chat.ShowQueue, Mode=TwoWay}" AutomationProperties.Name="查看待发送任务">
                 <StackPanel Orientation="Horizontal" Spacing="6">
@@ -300,7 +296,27 @@
           </ScrollViewer>
           <!-- 跟桌面共用输入、引用、多步确认和发送行。问答过长时只滚动编辑区。 -->
           <ScrollViewer Grid.Row="3" Name="ComposerViewport" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-          <Border Name="AgentComposer" Padding="8" CornerRadius="20" BorderThickness="1"
+          <!-- 输入框的上沿就是桌面。角色和电脑在后层，前层的输入框遮住身体下缘。 -->
+          <Grid Name="WineFoxDesk" RowDefinitions="Auto,Auto">
+            <Grid Name="WineFoxRail" ColumnDefinitions="Auto,*,Auto" Margin="6,0,13,-3" ColumnSpacing="5">
+              <!-- 当前会话的子任务从输入框后方探头，点击可查看任务中心。 -->
+              <Grid Name="WineFoxCrewSeat" VerticalAlignment="Bottom" ClipToBounds="True" AutomationProperties.Name="酒狐小队"/>
+              <!-- 状态来自同一回合，长任务名在两行内省略，不挤占输入宽度。 -->
+              <Border Grid.Column="1" Name="WineFoxBubble" IsVisible="False" HorizontalAlignment="Right" VerticalAlignment="Center"
+                      Margin="0,2,0,4" Padding="11,7" CornerRadius="14,14,4,14" Background="{DynamicResource AgentAccentSoftBrush}">
+                <Grid ColumnDefinitions="Auto,*">
+                  <controls:ToolRunIndicator IsVisible="{Binding Chat.IsRunning}" Width="14" Height="14" Margin="0,0,7,0"
+                                             Foreground="{DynamicResource AgentAccentBrush}" VerticalAlignment="Center"/>
+                  <TextBlock Name="WineFoxMessage" Grid.Column="1" Classes="agentMeta" TextWrapping="Wrap" MaxLines="2"
+                             TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Chat.StatusText}"/>
+                </Grid>
+              </Border>
+              <Grid Grid.Column="2" Name="WineFoxSeat" VerticalAlignment="Bottom" AutomationProperties.Name="酒狐">
+                <Button Name="WineFoxRecall" Classes="agentGhost" Content="召回酒狐" IsVisible="False"
+                        MinHeight="32" Margin="0,0,0,6" CornerRadius="14" AutomationProperties.Name="让酒狐回到输入栏"/>
+              </Grid>
+            </Grid>
+          <Border Grid.Row="1" Name="AgentComposer" Padding="8" CornerRadius="20" BorderThickness="1"
                   Background="{DynamicResource AgentComposerBrush}" BoxShadow="0 3 10 0 #16000000">
             <Border.Styles>
               <Style Selector="TextBox.agentComposerInput /template/ TextBlock#PART_Placeholder">
@@ -376,6 +392,7 @@
               </Grid>
             </Grid>
           </Border>
+          </Grid>
           </ScrollViewer>
           <Border Name="HistoryPanel" Grid.Row="1" IsVisible="{Binding Chat.ShowHistory}" Classes="agentDrawer" Margin="10,2,10,3">
             <Grid RowDefinitions="Auto,Auto,*" RowSpacing="5">

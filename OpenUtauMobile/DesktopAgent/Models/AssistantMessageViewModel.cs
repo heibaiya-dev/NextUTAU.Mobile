@@ -98,6 +98,7 @@ namespace OpenUtau.App.ViewModels.Assistant {
         public string PitchCaption {
             get {
                 if (PitchPreview is not { } p || !HasPitchPreview) return "";
+                if (Label == "generate_smart_tension") return $"张力 TENC · 起始音符 {p.NoteIndex + 1} · 最大偏移 {p.PeakCents}";
                 string scope = p.NoteIndex >= 0 ? $"第 {p.NoteIndex + 1} 个音符" : $"tick {p.Points[0].Tick}–{p.Points[^1].Tick}";
                 return scope + (p.Excerpt ? "开头" : "") + $" · 峰值 {p.PeakCents} 音分" + (p.Seed is int seed ? $" · 种子 {seed}" : "");
             }

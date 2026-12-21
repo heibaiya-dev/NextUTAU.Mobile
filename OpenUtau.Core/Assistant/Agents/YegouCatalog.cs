@@ -29,8 +29,10 @@ namespace OpenUtau.Core.Assistant.Agents {
                 ? name.GetString()! : Id;
             if (group.TryGetProperty("ratio", out var ratio) && ratio.ValueKind == JsonValueKind.Number)
                 Ratio = ratio.GetDecimal();
-            Models = [.. group.GetProperty("models").EnumerateArray().Select(m => m.GetString())
-                .OfType<string>().Where(m => !string.IsNullOrWhiteSpace(m) && !m.Any(char.IsControl)).Distinct()];
+            Models = YegouApi.IsChatModel(Id) && YegouApi.IsChatModel(DisplayName)
+                ? [.. group.GetProperty("models").EnumerateArray().Select(m => m.GetString())
+                    .OfType<string>().Where(YegouApi.IsChatModel).Distinct(StringComparer.Ordinal)]
+                : [];
         }
 
         public override string ToString() => Ratio.HasValue ? $"{DisplayName}  ×{Ratio:0.#######}" : DisplayName;
@@ -70,7 +72,8 @@ namespace OpenUtau.Core.Assistant.Agents {
             using var response = await Http.SendAsync(req, ct).ConfigureAwait(false);
             response.EnsureSuccessStatusCode();
             var json = await response.Content.ReadFromJsonAsync<JsonElement>(ct).ConfigureAwait(false);
-            return [.. json.GetProperty("data").EnumerateArray().Select(m => Required(m, "id")).Distinct().Order()];
+            return [.. json.GetProperty("data").EnumerateArray().Select(m => Required(m, "id"))
+                .Where(IsChatModel).Distinct().Order()];
         }
 
         static async Task<IReadOnlyList<YegouGroup>> CatalogAsync(ECDsa key, Device saved, CancellationToken ct) {
@@ -106,43 +109,27 @@ namespace OpenUtau.Core.Assistant.Agents {
         public static bool IsConnectedChannel(AgentModelChannel channel) =>
             IsManaged(channel) && channel.Endpoint == Endpoint && CanUseAccount(channel.YegouAccount);
 
-        /// <summary>优先恢复同账号已有的选择。首次使用时，只在可识别的对话模型属于同一分组时自动选组。</summary>
-        public static (YegouGroup? Group, string? Model) ChooseModel(IReadOnlyList<YegouGroup> groups,
-                string? previousGroup, string? previousModel) {
-            if (previousGroup != null) {
-                var restored = groups.FirstOrDefault(g => g.Id == previousGroup);
-                return (restored, restored != null && restored.Models.Contains(previousModel ?? "") ? previousModel : null);
-            }
+        /// <summary>优先当前选择和同账号已用型号，再推荐已知的对话模型，兼容新上线的型号。</summary>
+        public static string? ChooseModel(IReadOnlyDictionary<string, YegouGroup> routes, string? previous) {
+            if (previous != null && routes.ContainsKey(previous)) return previous;
             var selected = AgentModelCatalog.Selected;
-            if (selected?.YegouGroupId is string groupId && groups.Any(g => g.Account == selected.YegouAccount)) {
-                var saved = groups.FirstOrDefault(g => g.Id == groupId);
-                return (saved, saved != null && saved.Models.Contains(selected.Model) ? selected.Model : null);
-            }
-            YegouGroup[] candidates = [.. groups.Where(g => AgentModelProfile.Suggest(g.Models) != null).Take(2)];
-            var group = groups.Count == 1 ? groups[0] : candidates.Length == 1 ? candidates[0] : null;
-            return (group, group == null ? null : AgentModelProfile.Suggest(group.Models));
+            if (selected != null && routes.TryGetValue(selected.Model, out var group) &&
+                    selected.YegouAccount == group.Account) return selected.Model;
+            return routes.Keys.FirstOrDefault(id => AgentModelProfile.Find(id) != null) ?? routes.Keys.FirstOrDefault();
         }
 
-        /// <summary>仅自动启用已识别且未被用户主动停用的模型。其他情况保留手动确认。</summary>
-        public static bool CanAutoUse(YegouGroup? group, string? model) {
-            if (group == null || model == null || !group.Models.Contains(model) || AgentModelProfile.Find(model) == null)
-                return false;
-            var channel = AgentModelCatalog.Channels.FirstOrDefault(c =>
-                c.YegouGroupId == group.Id && c.YegouAccount == group.Account);
-            return channel == null || channel.Enabled &&
-                !AgentModelCatalog.ChannelModels(channel.Id).Any(m => m.Model == model && !m.Enabled);
-        }
-
-        /// <summary>首次配置同一渠道时把已识别的对话模型一起加入切换列表。保留已编辑、停用或移除的条目。</summary>
+        /// <summary>授权目录已跨组导入。个人密钥渠道首次保存时补充已识别的对话型号。</summary>
         public static void SaveChannelModels(AgentModelChannel channel, AgentModelConfiguration chosen,
                 IReadOnlyList<string> available) {
+            if (!IsChatModel(chosen.Model)) throw new ArgumentException("请选择可用的对话模型。");
             var existing = AgentModelCatalog.ChannelModels(channel.Id);
             List<AgentModelConfiguration> models = [.. existing.Select(m => m.Id == chosen.Id ? chosen : m)];
             if (!existing.Any(m => m.Id == chosen.Id)) models.Add(chosen);
-            if (existing.Count == 0) {
+            if (existing.Count == 0 && !IsManaged(channel)) {
                 var seen = new HashSet<string>(StringComparer.Ordinal) { chosen.Model };
                 foreach (string id in available) {
-                    if (seen.Add(id) && AgentModelProfile.Find(id) != null) models.Add(channel.CreateModelDraft(id));
+                    if (IsChatModel(id) && seen.Add(id) && AgentModelProfile.Find(id) != null)
+                        models.Add(channel.CreateModelDraft(id));
                 }
             }
             AgentModelCatalog.SaveChannel(channel, models);

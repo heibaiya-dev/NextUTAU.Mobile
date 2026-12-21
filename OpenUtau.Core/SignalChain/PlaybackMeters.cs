@@ -97,7 +97,7 @@ namespace OpenUtau.Core.SignalChain {
             Array.Clear(scratch, 0, count);
             int end = source.Mix(position, scratch, 0, count);
             meter.Push(scratch, 0, count, position);
-            for (int i = 0; i < count; i++) buffer[index + i] += scratch[i];
+            AudioBuffer.Add(scratch.AsSpan(0, count), buffer.AsSpan(index, count));
             return end;
         }
     }

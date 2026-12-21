@@ -66,6 +66,8 @@ namespace OpenUtau.Core.Assistant.Agents {
             if (names.Contains("set_expression_curve")) text.AppendLine("要直接修改 BREC、TENC、VOIC 等表情曲线时，用 set_expression_curve，不要用 set_note_expression 或声称必须手动调整。按用户指定的目标值和范围操作；小数以工具回报的实际整数为准。用户要求单独调整曲线时，不要套用耳语预设。");
             if (names.Contains(Tools.InspectPitchCurveTool.Name)) text.AppendLine("用 inspect_pitch_curve 查看或复核 PITD 音分偏移。它不含音符滑音、颤音或渲染音频，不要据此声称已经试听。");
             if (names.Contains("generate_smart_pitch")) text.AppendLine("用户要自动调音或智能音高线时用 generate_smart_pitch，有力用 style=strong。保留手绘线，只有明确允许重画才设 replace_existing。复用预览返回的 seed。");
+            if (names.Contains("generate_smart_tension")) text.AppendLine("用户要求智能张力曲线、随乐句调整松紧时用 generate_smart_tension，只改 TENC。保留已有曲线，明确要求覆盖时才传 replace_existing=true。");
+            if (names.Contains("retake_performance")) text.AppendLine("用户要求 AI 重录或换一条演唱时用 retake_performance。先检查目标音符，按要求选择 pitch、timbre、timing、pronunciation 或 all。all 维度与 all=true 整段范围相互独立。为歌曲选择演唱参数，预览后沿用参数和 seed。仅在明确要求替换时打开 replace_existing。只报告实际写入维度，区分咬字和读音修正。");
             if (names.Contains(Tools.DrawPitchCurveTool.Name)) text.AppendLine("直接画音高线用 draw_pitch_curve，例如 points=[{\"t\":0,\"cents\":-45},{\"t\":0.25,\"cents\":8},{\"t\":1,\"cents\":0}]。音符目标逐音重置，连续线用片段内 tick。保留原线叠加用 mode=add。仅编辑音符自身滑音控制点才用 set_pitch_curve。");
             if (names.Contains(Tools.ApplyPitchFormulaTool.Name)) text.AppendLine("用 apply_pitch_formula 做曲线变换，p 是原音分，t 是区间进度，s 是经过秒数。放大原线用 p*1.4，含 p 的公式用 replace。相同形状或逐音加强可用一批音符和 i、n 一次完成，不要循环叠加。dry_run=true 与 written=false 均未写入，不要报告已修改。");
             if (names.Contains("read_skill") && names.Contains("apply_whisper_tuning")) text.AppendLine("用户明确要求耳语或气声调音时，先读取内置技能 whisper-tuning；如果用户授权编辑，再用 apply_whisper_tuning。仅表示响度偏小不是套用此技能的理由。");

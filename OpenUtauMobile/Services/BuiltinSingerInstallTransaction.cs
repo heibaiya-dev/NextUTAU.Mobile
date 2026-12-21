@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using OpenUtau.Classic;
@@ -36,30 +35,28 @@ namespace OpenUtauMobile.Services
             this.progress = progress;
             workspace = Path.GetFullPath(Path.Combine(PathManager.Inst.CachePath, "BuiltinSingerInstall", id));
             payload = Path.Combine(workspace, "payload");
-            targetRoot = Path.GetFullPath(PathManager.Inst.SingersInstallPath);
+            targetRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(PathManager.Inst.SingersInstallPath));
         }
 
         /// <summary>解包期间不写歌手目录；发布与回滚均阻止并发扫描看到中间结果。</summary>
-        internal async Task RunAsync(BuiltinSingerInstaller installer, string source, string singerType,
-            Encoding archiveEncoding, Encoding textEncoding, CancellationToken token)
+        internal async Task RunAsync(BuiltinSingerInstaller installer, string source, VoicebankAnalysis? analysis,
+            bool allowIncomplete, CancellationToken token)
         {
             try
             {
                 Directory.CreateDirectory(payload);
                 if (installer.IsArchive)
                 {
-                    await Task.Run(() =>
+                    if (analysis == null) throw new InvalidOperationException("请先完成声库预检。");
+                    int lastPercent = -1;
+                    new VoicebankInstaller(payload, (percent, message) =>
                     {
-                        bool first = true;
-                        new VoicebankInstaller(payload, (percent, message) =>
-                        {
-                            token.ThrowIfCancellationRequested();
-                            if (!first) Resolve(payload, message.Replace('\\', '/'));
-                            first = false;
-                            progress.Report((percent * 0.7, message));
-                        }, archiveEncoding, textEncoding).Install(source, singerType);
                         token.ThrowIfCancellationRequested();
-                    }, token);
+                        int value = (int)(percent * 0.7);
+                        if (value == lastPercent) return;
+                        lastPercent = value;
+                        progress.Report((value, message));
+                    }, analysis.ArchiveEncoding, analysis.TextEncoding).Install(source, analysis, allowIncomplete, token);
                 }
                 else if (installer.Id == "builtin:vogen")
                 {
@@ -121,6 +118,9 @@ namespace OpenUtauMobile.Services
             List<string> files = [];
             List<string> directories = [];
             Collect(payload, files, directories, token);
+            if (files.Count == 0) throw new InvalidDataException("没有可安装的声库文件。");
+            int lastPercent = -1;
+            EnsureDirectory(targetRoot);
             foreach (string directory in directories)
             {
                 token.ThrowIfCancellationRequested();
@@ -132,7 +132,6 @@ namespace OpenUtauMobile.Services
                 string source = files[index];
                 string relative = Path.GetRelativePath(payload, source);
                 string destination = Resolve(targetRoot, relative);
-                EnsureDirectory(Path.GetDirectoryName(destination)!);
                 if (Directory.Exists(destination) || !overwrite && File.Exists(destination))
                     throw new IOException($"{L.S("SingerSetup.TargetExists")} {destination}");
                 string? original = null;
@@ -140,9 +139,11 @@ namespace OpenUtauMobile.Services
                 DateTime lastWriteTime = default;
                 if (File.Exists(destination))
                 {
+                    attributes = File.GetAttributes(destination);
+                    if ((attributes & FileAttributes.ReparsePoint) != 0)
+                        throw new IOException($"目标文件是链接，无法安全覆盖。{relative}");
                     original = Path.Combine(workspace, "originals", index.ToString());
                     Directory.CreateDirectory(Path.GetDirectoryName(original)!);
-                    attributes = File.GetAttributes(destination);
                     lastWriteTime = File.GetLastWriteTimeUtc(destination);
                     await CopyAsync(destination, original, token);
                 }
@@ -154,9 +155,15 @@ namespace OpenUtauMobile.Services
                 token.ThrowIfCancellationRequested();
                 File.Move(temporary, destination, overwrite);
                 change.Applied = true;
+                temporaryFiles.RemoveAt(temporaryFiles.Count - 1);
                 File.SetLastWriteTimeUtc(destination, File.GetLastWriteTimeUtc(source));
                 File.SetAttributes(destination, File.GetAttributes(source));
-                progress.Report((70 + ((index + 1) * 30d / Math.Max(1, files.Count)), relative));
+                int percent = 70 + (int)((index + 1) * 30d / files.Count);
+                if (percent != lastPercent)
+                {
+                    progress.Report((percent, relative));
+                    lastPercent = percent;
+                }
             }
         }
 
@@ -181,6 +188,7 @@ namespace OpenUtauMobile.Services
                         temporaryFiles.Add(temporary);
                         await CopyAsync(change.Original, temporary, CancellationToken.None);
                         File.Move(temporary, change.Path, true);
+                        temporaryFiles.RemoveAt(temporaryFiles.Count - 1);
                         File.SetLastWriteTimeUtc(change.Path, change.LastWriteTime);
                         File.SetAttributes(change.Path, change.Attributes);
                     }
@@ -208,8 +216,14 @@ namespace OpenUtauMobile.Services
         /// <summary>按父子顺序登记新目录，回滚仅删除本会话创建的空目录。</summary>
         private void EnsureDirectory(string path)
         {
-            if (Directory.Exists(path)) return;
-            if (!string.Equals(path, targetRoot, PathComparison)) EnsureDirectory(Path.GetDirectoryName(path)!);
+            // Collect 以父目录在前的顺序枚举。只允许用户显式配置的根目录本身指向其他位置。
+            if (Directory.Exists(path))
+            {
+                if (!string.Equals(path, targetRoot, PathComparison) &&
+                    (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+                    throw new IOException($"目标目录是链接，无法安全安装。{path}");
+                return;
+            }
             Directory.CreateDirectory(path);
             createdDirectories.Add(path);
         }
@@ -220,7 +234,9 @@ namespace OpenUtauMobile.Services
             foreach (string path in Directory.EnumerateFileSystemEntries(root))
             {
                 token.ThrowIfCancellationRequested();
-                if (Directory.Exists(path))
+                FileAttributes attributes = File.GetAttributes(path);
+                if ((attributes & FileAttributes.ReparsePoint) != 0) throw new IOException($"临时目录中不允许链接。{path}");
+                if ((attributes & FileAttributes.Directory) != 0)
                 {
                     directories.Add(path);
                     Collect(path, files, directories, token);

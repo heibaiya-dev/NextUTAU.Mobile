@@ -177,7 +177,7 @@ namespace OpenUtau.Core.DiffSinger {
             inputs.Add(NamedOnnxValue.CreateFromTensor("is_slur",
                 new DenseTensor<bool>(is_slur.ToArray(), new int[] { is_slur.Count }, false)
                 .Reshape(new int[] { 1, is_slur.Count })));
-            var outputs = rhythmizer.session.Run(inputs);
+            using var outputs = rhythmizer.session.Run(inputs);
             ph_dur = outputs.First().AsTensor<float>().Select(x => (double)x).ToList();
             //Align the starting time of vowels to the position of each note, unit: s
             var positions = new List<double>();

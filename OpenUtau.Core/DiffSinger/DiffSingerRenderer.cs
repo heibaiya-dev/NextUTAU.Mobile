@@ -39,7 +39,7 @@ namespace OpenUtau.Core.DiffSinger {
         private static readonly Dictionary<string, Func<float, float, float>> varianceDeltaFunctions =
             DiffSingerUtils.VarianceDeltaFunctions;
 
-        static readonly object lockObj = new object();
+        internal static readonly object LifecycleLock = new object();
 
         public USingerType SingerType => USingerType.DiffSinger;
 
@@ -101,7 +101,7 @@ namespace OpenUtau.Core.DiffSinger {
 
         public Task<RenderResult> Render(RenderPhrase phrase, Progress progress, int trackNo, CancellationTokenSource cancellation, bool isPreRender, RenderPhraseEvents? renderEvents = null) {
             var task = Task.Run(() => {
-                lock (lockObj) {
+                lock (LifecycleLock) {
                     // The static lock serializes DiffSinger renders; the DirectML scope additionally
                     // keeps them from overlapping pitch/variance work or session disposal.
                     using var dmlScope = Onnx.EnterDmlScope();
@@ -130,14 +130,18 @@ namespace OpenUtau.Core.DiffSinger {
                     if (File.Exists(wavPath)) {
                         try {
                             using (var waveStream = Wave.OpenFile(wavPath)) {
-                                result.samples = Wave.GetSamples(waveStream.ToSampleProvider().ToMono(1, 0));
+                                result.samples = Wave.GetMonoSamples(waveStream);
                             }
                         } catch (Exception e) {
                             Log.Error(e, "Failed to read cached render, re-rendering.");
                         }
                     }
                     if (result.samples == null) {
-                        result.samples = InvokeDiffsinger(phrase, depth, steps, cancellation, renderEvents);
+                        try {
+                            result.samples = InvokeDiffsinger(phrase, depth, steps, cancellation, renderEvents);
+                        } catch (OperationCanceledException) when (cancellation.IsCancellationRequested) {
+                            return new RenderResult();
+                        }
                         if (result.samples != null) {
                             Wave.WriteMono16Wav(wavPath, result.samples);
                         }
@@ -468,18 +472,8 @@ namespace OpenUtau.Core.DiffSinger {
             var acousticCache = Preferences.Default.DiffSingerTensorCache
                 ? new DiffSingerCache(singer.acousticHash, acousticInputs)
                 : null;
-            var acousticOutputs = acousticCache?.Load();
-            if (acousticOutputs is null) {
-                lock(singer.SessionLock){
-                    if(cancellation.IsCancellationRequested) {
-                        return null;
-                    }
-                    acousticOutputs = acousticModel.Run(acousticInputs).Cast<NamedOnnxValue>().ToList();
-                }
-                acousticCache?.Save(acousticOutputs);
-                phrase.AddCacheFile(acousticCache?.Filename);
-            }
-            Tensor<float> mel = acousticOutputs.First().AsTensor<float>().Clone();
+            Tensor<float> mel = DiffSingerInference.Run(singer, null, acousticModel, acousticInputs, acousticCache,
+                phrase, totalFrames, cancellation.Token, static output => output.Clone());
             //mel transforms for different mel base
             if (vocoder.mel_base != singer.dsConfig.mel_base) {
                 float k;
@@ -508,24 +502,8 @@ namespace OpenUtau.Core.DiffSinger {
             var vocoderCache = Preferences.Default.DiffSingerTensorCache
                 ? new DiffSingerCache(vocoder.hash, vocoderInputs)
                 : null;
-            var vocoderOutputs = vocoderCache?.Load();
-            if (vocoderOutputs is null) {
-                lock(singer.SessionLock){
-                    if(cancellation.IsCancellationRequested) {
-                        return null;
-                    }
-                    vocoderOutputs = vocoder.session.Run(vocoderInputs).Cast<NamedOnnxValue>().ToList();
-                }
-                vocoderCache?.Save(vocoderOutputs);
-                phrase.AddCacheFile(vocoderCache?.Filename);
-            }
-            Tensor<float> samplesTensor = vocoderOutputs.First().AsTensor<float>();
-            //Check the size of samplesTensor
-            int[] expectedShape = new int[] { 1, -1 };
-            if(!DiffSingerUtils.ValidateShape(samplesTensor, expectedShape)){
-                throw new Exception($"The shape of vocoder output should be (1, length), but the actual shape is {DiffSingerUtils.ShapeString(samplesTensor)}");
-            }
-            var samples = samplesTensor.ToArray();
+            var samples = DiffSingerInference.Run(singer, vocoder, vocoder.session, vocoderInputs, vocoderCache,
+                phrase, totalFrames, cancellation.Token, DiffSingerInference.ReadSamples);
             if (vocoder.sample_rate != 44100) {
                 var signal = new NWaves.Signals.DiscreteSignal(vocoder.sample_rate, samples);
                 signal = NWaves.Operations.Operation.Resample(signal, 44100);

@@ -1,57 +1,65 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="clr-namespace:OpenUtauMobile.ViewModels"
-             xmlns:tools="clr-namespace:OpenUtauMobile.Tools"
              xmlns:foundation="clr-namespace:OpenUtauMobile.Themes.OpenUtauMobile.Tokens.Foundation"
              xmlns:icons="https://github.com/MahApps/IconPacks.Avalonia"
              x:Class="OpenUtauMobile.Views.BuiltinSingerSetupView"
              x:DataType="vm:BuiltinSingerSetupViewModel">
-    <UserControl.Resources>
-        <tools:EncodingNameConverter x:Key="EncodingName" />
-    </UserControl.Resources>
     <!-- 页面本身不滚动，编码区和底部操作始终可见。 -->
     <Grid RowDefinitions="Auto,Auto,*,Auto,Auto" Background="{DynamicResource Sem.Color.Surface}">
         <Border Grid.Row="0" Classes="TopBar">
             <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{x:Static foundation:LayoutTokens.SpaceS}">
                 <Button Classes="TopBarBtn" Command="{Binding ExitCommand}" Content="{icons:PhosphorIcons ArrowLeft}"
                         ToolTip.Tip="{DynamicResource Common.Back}" />
-                <TextBlock x:Name="InstallerTitle" Grid.Column="1" Classes="TopBarTitle" Text="{DynamicResource SingerManagement.Install}" />
-                <TextBlock Grid.Column="2" Text="{Binding StepText}" VerticalAlignment="Center" />
+                <TextBlock x:Name="InstallerTitle" Grid.Column="1" Classes="TopBarTitle" Text="{Binding InstallerName}" />
             </Grid>
         </Border>
-        <!-- 两个编码步骤分别展示各自选择器，不混在长表单中。 -->
-        <Border Grid.Row="1" Padding="{x:Static foundation:LayoutTokens.InsetM}" IsVisible="{Binding !IsFinished}">
-            <StackPanel Spacing="{x:Static foundation:LayoutTokens.SpaceS}" IsEnabled="{Binding !IsBusy}">
-                <TextBlock Text="{Binding FileName}" TextTrimming="CharacterEllipsis" />
-                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{x:Static foundation:LayoutTokens.SpaceM}" IsVisible="{Binding ShowArchiveEncoding}">
-                    <TextBlock Text="{DynamicResource SingerSetup.Step1.ArchiveEncoding}" VerticalAlignment="Center" />
-                    <ComboBox Grid.Column="1" ItemsSource="{Binding Encodings}" SelectedItem="{Binding ArchiveEncoding}">
-                        <ComboBox.ItemTemplate>
-                            <DataTemplate><TextBlock Text="{Binding Converter={StaticResource EncodingName}}" /></DataTemplate>
-                        </ComboBox.ItemTemplate>
-                    </ComboBox>
-                </Grid>
-                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{x:Static foundation:LayoutTokens.SpaceM}" IsVisible="{Binding ShowTextEncoding}">
-                    <TextBlock Text="{DynamicResource SingerSetup.Step2.Title}" VerticalAlignment="Center" />
-                    <ComboBox Grid.Column="1" ItemsSource="{Binding TextEncodings}" SelectedItem="{Binding TextEncoding}">
-                        <ComboBox.ItemTemplate>
-                            <DataTemplate><TextBlock Text="{Binding Converter={StaticResource EncodingName}}" /></DataTemplate>
-                        </ComboBox.ItemTemplate>
-                    </ComboBox>
-                </Grid>
-            </StackPanel>
-        </Border>
-        <!-- 有限高度的列表拥有唯一预览滚动区域，保留列表虚拟化。 -->
+        <!-- 固定文件名，预检与高级选项共用下方可滚动区域，小屏和横屏保留底部操作。 -->
+        <TextBlock Grid.Row="1" Margin="16,12,16,8" FontWeight="SemiBold" IsVisible="{Binding !IsFinished}"
+                   Text="{Binding FileName}" TextTrimming="CharacterEllipsis" />
         <Grid Grid.Row="2" Margin="16,0" RowDefinitions="*">
-            <ListBox ItemsSource="{Binding TextItems}" IsVisible="{Binding ShowPreview}"
-                     ScrollViewer.HorizontalScrollBarVisibility="Auto"
-                     ScrollViewer.VerticalScrollBarVisibility="Auto">
-                <ListBox.ItemTemplate>
-                    <DataTemplate x:DataType="x:String">
-                        <TextBlock Text="{Binding}" TextWrapping="NoWrap" />
-                    </DataTemplate>
-                </ListBox.ItemTemplate>
-            </ListBox>
+            <!-- 预检只有有限的字符样例，不将整包的文件名加载到界面。 -->
+            <ScrollViewer IsVisible="{Binding ShowPreview}" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel Spacing="12" Margin="0,6,0,14">
+                    <Border Background="{DynamicResource Sem.Color.SurfaceContainerLow}" CornerRadius="16" Padding="14"
+                            IsVisible="{Binding !HasPreviewError}">
+                        <StackPanel Spacing="7">
+                            <TextBlock Text="{Binding SettingsSummary}" TextWrapping="Wrap" FontWeight="SemiBold" />
+                            <TextBlock Text="{Binding CheckResult}" TextWrapping="Wrap" Foreground="{DynamicResource Sem.Color.OnSurfaceVariant}" />
+                            <TextBlock Text="{Binding Warning}" TextWrapping="Wrap" Foreground="{DynamicResource Sem.Color.Warning}"
+                                       IsVisible="{Binding Warning, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                            <CheckBox IsVisible="{Binding IsIncomplete}" IsChecked="{Binding AllowIncomplete, Mode=TwoWay}">
+                                <TextBlock Text="{DynamicResource SingerSetup.AllowIncomplete}" TextWrapping="Wrap"/>
+                            </CheckBox>
+                        </StackPanel>
+                    </Border>
+                    <!-- 手动修正编码时重新预检，安装使用同一份已验证结果。 -->
+                    <Expander Header="{DynamicResource SingerSetup.Settings}" HorizontalAlignment="Stretch"
+                              HorizontalContentAlignment="Stretch" IsExpanded="{Binding HasPreviewError, Mode=OneWay}">
+                        <Grid RowDefinitions="Auto,Auto,Auto,Auto" ColumnDefinitions="*,1.25*" RowSpacing="10" ColumnSpacing="12">
+                            <TextBlock Text="{DynamicResource SingerSetup.Step1.ArchiveEncoding}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                            <ComboBox Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{Binding EncodingNames}"
+                                      SelectedIndex="{Binding ArchiveEncodingIndex, Mode=TwoWay}" />
+                            <TextBlock Grid.Row="1" Text="{DynamicResource SingerSetup.CharacterEncoding}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                            <ComboBox Grid.Row="1" Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{Binding EncodingNames}"
+                                      SelectedIndex="{Binding CharacterEncodingIndex, Mode=TwoWay}" />
+                            <TextBlock Grid.Row="2" Text="{DynamicResource SingerSetup.OtoEncoding}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                            <ComboBox Grid.Row="2" Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{Binding EncodingNames}"
+                                      SelectedIndex="{Binding TextEncodingIndex, Mode=TwoWay}" />
+                            <TextBlock Grid.Row="3" Text="{DynamicResource SingerSetup.Step3.SingerType}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                            <ComboBox Grid.Row="3" Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{Binding SingerTypes}"
+                                      SelectedIndex="{Binding SingerTypeIndex, Mode=TwoWay}" />
+                        </Grid>
+                    </Expander>
+                    <ItemsControl ItemsSource="{Binding TextItems}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="x:String">
+                                <TextBlock Text="{Binding}" Margin="3,2" TextWrapping="Wrap" FontSize="13" />
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </ScrollViewer>
             <!-- 单文件包以带标签的信息行确认名称与版本，不使用编码样例列表。 -->
             <Grid x:Name="PackageMetadata" IsVisible="{Binding ShowPackageMetadata}" VerticalAlignment="Top"
                   ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto"
@@ -104,13 +112,11 @@
                            Foreground="{DynamicResource Sem.Color.Error}" TextWrapping="Wrap" MaxHeight="96" />
             </StackPanel>
         </Border>
-        <!-- 与桌面一致提供前后步骤及直接安装，不增加准备摘要步骤。 -->
+        <!-- 完整声库预检成功后可直接安装，不完整的包需要明确勾选。 -->
         <Border Grid.Row="4" Padding="{x:Static foundation:LayoutTokens.InsetM}">
             <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{x:Static foundation:LayoutTokens.SpaceS}">
-                <Button Classes="Secondary" Content="{DynamicResource Common.Previous}" Command="{Binding BackCommand}" IsVisible="{Binding CanBack}" />
                 <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="{x:Static foundation:LayoutTokens.SpaceS}">
-                    <Button Classes="Primary" Content="{DynamicResource Common.Next}" Command="{Binding NextCommand}" IsVisible="{Binding CanNext}" />
-                    <Button Classes="Primary" Content="{DynamicResource Common.Install}" Command="{Binding InstallCommand}" IsVisible="{Binding CanInstallAtStep}" />
+                    <Button Classes="Primary" Content="{DynamicResource Common.Install}" Command="{Binding InstallCommand}" IsVisible="{Binding ShowForm}" />
                     <Button Classes="Secondary" Content="{DynamicResource Common.Cancel}" Command="{Binding CancelCommand}" IsVisible="{Binding IsBusy}" />
                     <Button Classes="Secondary" Content="{DynamicResource Common.Close}" Command="{Binding ExitCommand}" />
                 </StackPanel>

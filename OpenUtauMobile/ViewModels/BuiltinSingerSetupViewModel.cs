@@ -14,19 +14,19 @@ using OpenUtauMobile.Helpers;
 using OpenUtauMobile.Services;
 using OpenUtauMobile.Services.Dialogs;
 using OpenUtauMobile.Services.SingerInstallation;
+using OpenUtauMobile.Services.SingerPlugins;
 using ReactiveUI;
 using ReactiveUI.Fody.Helpers;
-using SharpCompress.Archives;
-using SharpCompress.Common;
-using SharpCompress.Readers;
-using YamlDotNet.Core;
 
 namespace OpenUtauMobile.ViewModels
 {
-    /// <summary>内置编码预览、可取消安装及结果页；类型始终由入口确定。</summary>
+    /// <summary>快装默认自动识别归档内每个歌手，也允许手动指定类型和两种编码。</summary>
+    public sealed class QuickSingerSetupViewModel(MainViewModel navigator, BuiltinSingerInstaller installer, string path)
+        : BuiltinSingerSetupViewModel(navigator, installer, path);
+
+    /// <summary>内置声库快装、可取消安装及结果页。指定类型入口仍保留其预选类型。</summary>
     public abstract class BuiltinSingerSetupViewModel : NavigateViewModelBase, ISingerInstallationPage, IDisposable
     {
-        private const int previewLimit = 50;
         private readonly BuiltinSingerInstaller installer;
         private readonly CompositeDisposable subscriptions = new();
         private readonly CancellationTokenSource lifetime = new();
@@ -37,35 +37,33 @@ namespace OpenUtauMobile.ViewModels
         private Task installation = Task.CompletedTask;
         private Task? closing;
         private bool initialized;
-        private bool textEncodingEdited;
-        private bool applyingEncoding;
+        private VoicebankAnalysis? analysis;
         private bool disposed;
         private long previewVersion;
         private static readonly string[] viewProperties =
         [
-            nameof(CanInstallAtStep), nameof(CanNext), nameof(CanBack), nameof(ShowArchiveEncoding),
-            nameof(ShowTextEncoding), nameof(ShowPreview), nameof(ShowPackageMetadata), nameof(ShowPackageMetadataError), nameof(ShowForm), nameof(IsSuccessful), nameof(ResultTitle), nameof(StepText),
+            nameof(ShowPreview), nameof(ShowPackageMetadata), nameof(ShowPackageMetadataError),
+            nameof(ShowForm), nameof(IsSuccessful), nameof(ResultTitle),
         ];
 
-        private sealed record PreviewResult(IReadOnlyList<string> Items, Encoding? TextEncoding,
-            (string Name, string Version)? Package = null);
+        private sealed record PreviewResult(VoicebankAnalysis? Analysis, (string Name, string Version)? Package);
         public string ArchiveFilePath { get; }
         public string FileName => Path.GetFileName(ArchiveFilePath);
-        public string InstallerName => installer.DisplayName;
+        public string InstallerName => IsArchive ? L.S("SingerSetup.Quick") : installer.DisplayName;
         public bool IsArchive => installer.IsArchive;
-        public Encoding[] Encodings { get; } =
-        [
-            Encoding.GetEncoding("shift_jis"), Encoding.UTF8, Encoding.GetEncoding("gb2312"),
-            Encoding.GetEncoding("big5"), Encoding.GetEncoding("ks_c_5601-1987"),
-            Encoding.GetEncoding("Windows-1252"), Encoding.GetEncoding("macintosh"),
-        ];
-        [Reactive] public Encoding ArchiveEncoding { get; set; }
-        /// <summary>包含声库声明的编码，即使它不在内置选项里。</summary>
-        [Reactive] public IReadOnlyList<Encoding> TextEncodings { get; private set; }
-        [Reactive] public Encoding TextEncoding { get; set; }
-        /// <summary>预选类型不接受配置文件触发的切换。</summary>
-        public string SingerType => installer.SingerType ?? "";
-        [Reactive] public int Step { get; private set; }
+        private readonly Encoding[] encodings = VoicebankInstaller.SupportedEncodings;
+        private static readonly string[] Types = ["utau", "diffsinger", "enunu", "neutrino"];
+        public string[] EncodingNames { get; }
+        public string[] SingerTypes { get; }
+        [Reactive] public int ArchiveEncodingIndex { get; set; }
+        [Reactive] public int TextEncodingIndex { get; set; }
+        [Reactive] public int CharacterEncodingIndex { get; set; }
+        [Reactive] public int SingerTypeIndex { get; set; }
+        [Reactive] public string SettingsSummary { get; private set; } = "";
+        [Reactive] public string CheckResult { get; private set; } = "";
+        [Reactive] public string Warning { get; private set; } = "";
+        [Reactive] public bool IsIncomplete { get; private set; }
+        [Reactive] public bool AllowIncomplete { get; set; }
         [Reactive] public IReadOnlyList<string> TextItems { get; private set; } = [];
         /// <summary>单文件安装确认中的歌手名称，不与编码样例混用。</summary>
         [Reactive] public string PackageName { get; private set; } = "";
@@ -84,11 +82,6 @@ namespace OpenUtauMobile.ViewModels
         [Reactive] public string Message { get; private set; } = "";
         [Reactive] public string Error { get; private set; } = "";
         public bool ShowForm => !IsFinished && !IsBusy;
-        public bool CanInstallAtStep => ShowForm && (!IsArchive || Step == 1);
-        public bool CanNext => ShowForm && IsArchive && Step == 0;
-        public bool CanBack => !IsFinished && IsArchive && Step > 0;
-        public bool ShowArchiveEncoding => ShowForm && IsArchive && Step == 0;
-        public bool ShowTextEncoding => ShowForm && IsArchive && Step == 1;
         public bool ShowPreview => ShowForm && IsArchive;
         /// <summary>单文件包读取成功后展示带标签的元数据确认区域。</summary>
         public bool ShowPackageMetadata => ShowForm && !IsArchive && !IsPreviewLoading && !HasPreviewError;
@@ -96,10 +89,7 @@ namespace OpenUtauMobile.ViewModels
         public bool ShowPackageMetadataError => ShowForm && !IsArchive && !IsPreviewLoading && HasPreviewError;
         /// <summary>结果页成功状态，与取消、失败状态互斥。</summary>
         public bool IsSuccessful => IsFinished && !IsCancelled && !HasFailed;
-        public string StepText => IsFinished ? "" : IsArchive ? string.Format(L.S("SingerSetup.StepFormat"), Step + 1, 2) : "";
         public string ResultTitle => L.S(IsCancelled ? "SingerSetup.Cancelled" : HasFailed ? "SingerSetup.Failed" : "SingerSetup.Success");
-        public ReactiveCommand<Unit, Unit> NextCommand { get; }
-        public ReactiveCommand<Unit, Unit> BackCommand { get; }
         public ReactiveCommand<Unit, Unit> InstallCommand { get; }
         public ReactiveCommand<Unit, Unit> CancelCommand { get; }
         public ReactiveCommand<Unit, Unit> ExitCommand { get; }
@@ -109,19 +99,16 @@ namespace OpenUtauMobile.ViewModels
         {
             this.installer = installer;
             ArchiveFilePath = sourcePath;
-            ArchiveEncoding = Encodings[0];
-            TextEncodings = Encodings;
-            TextEncoding = Encodings[0];
+            EncodingNames = [L.S("SingerSetup.Auto"), .. encodings.Select(Label)];
+            SingerTypes = [L.S("SingerSetup.Auto"), "UTAU", "DiffSinger", "ENUNU", "NEUTRINO"];
+            SingerTypeIndex = Array.IndexOf(Types, installer.SingerType) + 1;
+            IsPreviewLoading = true;
             IObservable<bool> editable = this.WhenAnyValue(item => item.IsBusy, item => item.IsClosing,
                 item => item.IsFinished, item => item.IsPreviewLoading, item => item.HasPreviewError,
                 (busy, leaving, finished, loading, failed) => !busy && !leaving && !finished && !loading && (!IsArchive || !failed));
-            NextCommand = ReactiveCommand.Create(() => { Step++; }, editable.CombineLatest(
-                this.WhenAnyValue(item => item.Step).Select(_ => Step == 0 && IsArchive), (ready, next) => ready && next));
-            BackCommand = ReactiveCommand.Create(() => { if (TryLeave() && Step > 0) Step--; },
-                this.WhenAnyValue(item => item.Step, item => item.IsClosing, item => item.IsFinished,
-                    (step, leaving, finished) => step > 0 && !leaving && !finished));
             InstallCommand = ReactiveCommand.CreateFromTask(() => installation = InstallCoreAsync(), editable.CombineLatest(
-                this.WhenAnyValue(item => item.Step).Select(_ => !IsArchive || Step == 1), (ready, install) => ready && install));
+                this.WhenAnyValue(item => item.IsIncomplete, item => item.AllowIncomplete,
+                    (incomplete, allowed) => !incomplete || allowed), (ready, install) => ready && install));
             CancelCommand = ReactiveCommand.Create(() =>
             {
                 IsCancelling = true;
@@ -130,20 +117,17 @@ namespace OpenUtauMobile.ViewModels
                 installCancellation?.Cancel();
             }, this.WhenAnyValue(item => item.IsBusy, item => item.IsCancelling, (busy, canceling) => busy && !canceling));
             ExitCommand = ReactiveCommand.CreateFromTask(LeaveAsync);
-            this.WhenAnyValue(item => item.Step, item => item.IsFinished, item => item.IsBusy,
+            this.WhenAnyValue(item => item.IsFinished, item => item.IsBusy,
                 item => item.IsPreviewLoading, item => item.HasPreviewError).Subscribe(_ =>
             {
                 foreach (string name in viewProperties) this.RaisePropertyChanged(name);
             }).DisposeWith(subscriptions);
-            this.WhenAnyValue(item => item.Step, item => item.ArchiveEncoding, item => item.TextEncoding)
+            this.WhenAnyValue(item => item.SingerTypeIndex, item => item.ArchiveEncodingIndex,
+                    item => item.TextEncodingIndex, item => item.CharacterEncodingIndex)
                 .Skip(1).Subscribe(_ =>
                 {
-                    if (initialized && IsArchive && !applyingEncoding && !IsBusy && !IsClosing && !IsFinished) StartPreview();
+                    if (initialized && IsArchive && !IsBusy && !IsClosing && !IsFinished) StartPreview();
                 }).DisposeWith(subscriptions);
-            this.WhenAnyValue(item => item.TextEncoding).Skip(1).Subscribe(_ =>
-            {
-                if (!applyingEncoding) textEncodingEdited = true;
-            }).DisposeWith(subscriptions);
         }
 
         /// <summary>直接进入页面，在后台读取编码声明并生成有限预览。</summary>
@@ -168,37 +152,30 @@ namespace OpenUtauMobile.ViewModels
             previewCancellation = cancellation;
             CancellationToken token = cancellation.Token;
             long version = ++previewVersion;
-            int step = Step;
-            Encoding archiveEncoding = ArchiveEncoding;
-            Encoding textEncoding = TextEncoding;
-            bool readEncoding = IsArchive && step == 0 && !textEncodingEdited;
+            Encoding? archiveEncoding = ArchiveEncodingIndex > 0 ? encodings[ArchiveEncodingIndex - 1] : null;
+            Encoding? textEncoding = TextEncodingIndex > 0 ? encodings[TextEncodingIndex - 1] : null;
+            Encoding? characterEncoding = CharacterEncodingIndex > 0 ? encodings[CharacterEncodingIndex - 1] : null;
+            string? type = SingerTypeIndex > 0 ? Types[SingerTypeIndex - 1] : null;
             IsPreviewLoading = true;
+            analysis = null;
+            AllowIncomplete = IsIncomplete = false;
+            SettingsSummary = CheckResult = Warning = "";
+            TextItems = [];
             HasPreviewError = false;
             Error = "";
-            Message = L.S(!IsArchive ? "SingerSetup.ReadingMetadata" : step == 0 ? "SingerSetup.Step1.Preview" : "SingerSetup.Step2.Preview");
+            Message = L.S(!IsArchive ? "SingerSetup.ReadingMetadata" : "SingerSetup.Checking");
             try
             {
                 await previewGate.WaitAsync(token);
                 PreviewResult result;
-                try { result = await Task.Run(() => ReadPreview(step, archiveEncoding, textEncoding, readEncoding, token), token); }
+                try { result = await Task.Run(() => ReadPreview(archiveEncoding, textEncoding, characterEncoding, type, token), token); }
                 finally { previewGate.Release(); }
                 if (version != previewVersion || IsClosing) return;
-                TextItems = result.Items;
+                analysis = result.Analysis;
                 PackageName = result.Package?.Name ?? "";
                 PackageVersion = result.Package?.Version ?? "";
                 HasPreviewError = !IsArchive && result.Package == null;
-                if (readEncoding && !textEncodingEdited)
-                {
-                    Encoding encoding = result.TextEncoding ?? Encodings[0];
-                    Encoding? preset = Encodings.FirstOrDefault(item => item.CodePage == encoding.CodePage);
-                    try
-                    {
-                        applyingEncoding = true;
-                        TextEncodings = preset == null ? [.. Encodings, encoding] : Encodings;
-                        TextEncoding = preset ?? encoding;
-                    }
-                    finally { applyingEncoding = false; }
-                }
+                if (analysis != null) ShowAnalysis(analysis);
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { }
             catch (Exception exception)
@@ -221,73 +198,47 @@ namespace OpenUtauMobile.ViewModels
             }
         }
 
-        /// <summary>文件名和文本样例分别最多产生 50 项，编码声明单独从归档中查找。</summary>
-        private PreviewResult ReadPreview(int step, Encoding archiveEncoding, Encoding textEncoding, bool readEncoding, CancellationToken token)
+        /// <summary>预检中只处理小型文本和目录，完整解压留到确认后进行。</summary>
+        private PreviewResult ReadPreview(Encoding? archiveEncoding, Encoding? textEncoding, Encoding? characterEncoding,
+            string? type, CancellationToken token)
         {
-            if (!IsArchive)
-            {
-                return new([], null, VogenPackage.ReadMetadata(ArchiveFilePath, token));
-            }
-            using FileStream input = File.OpenRead(ArchiveFilePath);
-            using IArchive archive = ArchiveFactory.OpenArchive(input, new ReaderOptions
-            {
-                LeaveStreamOpen = false,
-                ArchiveEncoding = new ArchiveEncoding { Forced = archiveEncoding },
-            });
-            Encoding? suggestedEncoding = readEncoding ? ReadConfiguredEncoding(archive, token) : null;
-            List<string> items = [];
-            int textSamples = 0;
-            foreach (IArchiveEntry entry in archive.Entries)
-            {
-                token.ThrowIfCancellationRequested();
-                if (items.Count >= previewLimit || textSamples >= previewLimit) break;
-                string key = entry.Key?.Replace('\\', '/') ?? "";
-                if (step == 0)
-                {
-                    items.Add(key);
-                }
-                else if (!entry.IsDirectory && (key.EndsWith("character.txt", StringComparison.OrdinalIgnoreCase) || key.EndsWith("oto.ini", StringComparison.OrdinalIgnoreCase)))
-                {
-                    using Stream stream = entry.OpenEntryStream();
-                    using StreamReader reader = new(stream, textEncoding);
-                    items.Add($"------ {key} ------");
-                    textSamples++;
-                    while (textSamples < previewLimit && !reader.EndOfStream)
-                    {
-                        token.ThrowIfCancellationRequested();
-                        string? line = reader.ReadLine();
-                        textSamples++;
-                        if (!string.IsNullOrWhiteSpace(line)) items.Add(line);
-                    }
-                }
-            }
-            return new(items, suggestedEncoding);
+            if (!IsArchive) return new(null, VogenPackage.ReadMetadata(ArchiveFilePath, token));
+            return new(VoicebankInstaller.Analyze(ArchiveFilePath, archiveEncoding, textEncoding, type, token, characterEncoding), null);
         }
 
-        /// <summary>使用归档中首个可识别的声库编码声明。</summary>
-        private static Encoding? ReadConfiguredEncoding(IArchive archive, CancellationToken token)
+        private static string Label(Encoding encoding) => encoding.CodePage switch
         {
-            foreach (IArchiveEntry entry in archive.Entries)
-            {
-                token.ThrowIfCancellationRequested();
-                if (entry.IsDirectory || Path.GetFileName(entry.Key?.Replace('\\', '/')) != "character.yaml") continue;
-                using Stream config = entry.OpenEntryStream();
-                try
-                {
-                    if (VoicebankConfig.Load(config)?.TextFileEncoding is { Length: > 0 } encoding)
-                        return Encoding.GetEncoding(encoding);
-                }
-                catch (Exception exception) when (exception is YamlException or ArgumentException or NotSupportedException)
-                {
-                    // 无法识别这份声明时，继续查找归档中的其他声库配置。
-                }
-            }
-            return null;
+            932 => "Shift-JIS",
+            936 => "GBK / GB2312",
+            949 => "CP949",
+            950 => "Big5",
+            _ => encoding.WebName.ToUpperInvariant(),
+        };
+
+        /// <summary>列出文件名、歌手信息和 OTO 的实际编码及可用样本数量。</summary>
+        private void ShowAnalysis(VoicebankAnalysis result)
+        {
+            string content = $"OTO {Label(result.TextEncoding)}";
+            if (result.TextEncoding.CodePage != result.CharacterEncoding.CodePage)
+                content += $" · character.txt {Label(result.CharacterEncoding)}";
+            SettingsSummary = result.BankCount == 1
+                ? $"{result.SingerType.ToUpperInvariant()} · {Label(result.ArchiveEncoding)} → {content}"
+                : string.Format(L.S("SingerSetup.MultipleBanks"), result.BankCount, Label(result.ArchiveEncoding));
+            CheckResult = result.NeedsOto || result.OtoFiles > 0
+                ? string.Format(L.S("SingerSetup.OtoSummary"), result.OtoFiles, result.ValidOtos, result.FoundAudio, result.ReferencedAudio)
+                : L.S("SingerSetup.NoOtoRequired");
+            IsIncomplete = !result.CanInstall;
+            Warning = IsIncomplete ? L.S("SingerSetup.NoAudio")
+                : result.InvalidOtos > 0 || result.ReferencedAudio != result.FoundAudio
+                    ? string.Format(L.S("SingerSetup.Partial"), result.InvalidOtos, result.ReferencedAudio - result.FoundAudio) : "";
+            TextItems = [.. result.Issues, .. result.Preview, .. result.AudioPaths];
         }
 
         /// <summary>安装取消后等待回滚完成，任何失败均进入结果页；取消失败同时弹窗。</summary>
         private async Task InstallCoreAsync()
         {
+            if (IsBusy || IsClosing || IsFinished || IsPreviewLoading ||
+                IsArchive && (HasPreviewError || analysis == null || !analysis.CanInstall && !AllowIncomplete)) return;
             IsBusy = true;
             Error = "";
             Message = L.S("SingerSetup.Installing");
@@ -301,7 +252,14 @@ namespace OpenUtauMobile.ViewModels
             });
             try
             {
-                await BuiltinSingerInstallers.InstallAsync(installer, ArchiveFilePath, SingerType, ArchiveEncoding, TextEncoding, progress, installCancellation.Token);
+                await BuiltinSingerInstallers.InstallAsync(installer, ArchiveFilePath, analysis, AllowIncomplete, progress, installCancellation.Token);
+                // 到这里发布已经提交。目录重扫失败不能误报为安装已回滚。
+                try { await SingerDiscoveryService.Instance.RefreshAsync(); }
+                catch (Exception refreshError)
+                {
+                    Serilog.Log.Warning(refreshError, "Singer rescan failed after installation");
+                    Error = L.S("SingerSetup.RefreshNeeded");
+                }
                 Message = L.S("SingerSetup.InstallComplete");
             }
             catch (OperationCanceledException) when (installCancellation.IsCancellationRequested)
@@ -360,8 +318,6 @@ namespace OpenUtauMobile.ViewModels
             disposed = true;
             lifetime.Cancel();
             subscriptions.Dispose();
-            NextCommand.Dispose();
-            BackCommand.Dispose();
             InstallCommand.Dispose();
             CancelCommand.Dispose();
             ExitCommand.Dispose();

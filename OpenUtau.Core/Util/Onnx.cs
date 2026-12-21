@@ -27,7 +27,53 @@ namespace OpenUtau.Core {
 
         private static bool cudaAvailable = OS.IsLinux() && CudaGpuDetector.IsCudaAvailable() && CudaGpuDetector.IsCuDnnAvailable();
 
-        private static readonly Dictionary<int, OrtEpDevice> devices = initializeDevices();
+        // 创建 CPU 会话并不依赖显卡枚举。避免在 Onnx 的类型初始化器里调用本机代码，
+        // 否则一次显卡探测失败会使后续每次推理都抛出 TypeInitializationException。
+        private static readonly Lazy<Dictionary<int, OrtEpDevice>> deviceList = new(LoadDirectMlDevices);
+        private static Dictionary<int, OrtEpDevice> devices => deviceList.Value;
+
+        /// <summary>仅在 Windows 上按需枚举 DirectML 设备，探测失败时仍允许 CPU 路径。</summary>
+        private static Dictionary<int, OrtEpDevice> LoadDirectMlDevices()
+        {
+            if (!OS.IsWindows()) return [];
+            try
+            {
+                return initializeDevices();
+            }
+            catch (Exception error) when (error is OnnxRuntimeException or DllNotFoundException
+                or EntryPointNotFoundException or BadImageFormatException || IsNativeLoadFailure(error))
+            {
+                Log.Warning(error, "Could not enumerate ONNX DirectML devices.");
+                return [];
+            }
+        }
+
+        /// <summary>只识别 ONNX 原生依赖的加载错误。模型、输入、其它 DLL 和取消异常继续上报。</summary>
+        public static bool IsNativeLoadFailure(Exception error) => IsNativeLoadFailure(error, false);
+
+        private static bool IsNativeLoadFailure(Exception error, bool nativeInitializer)
+        {
+            if (error is AggregateException batch)
+            {
+                if (batch.InnerExceptions.Count == 0) return false;
+                foreach (Exception inner in batch.InnerExceptions)
+                {
+                    if (!IsNativeLoadFailure(inner, nativeInitializer)) return false;
+                }
+                return true;
+            }
+            if (error is TypeInitializationException init && init.InnerException != null)
+            {
+                nativeInitializer |= init.TypeName?.StartsWith("Microsoft.ML.OnnxRuntime.", StringComparison.Ordinal) == true;
+                return IsNativeLoadFailure(init.InnerException, nativeInitializer);
+            }
+            if (error is System.Reflection.TargetInvocationException invocation && invocation.InnerException != null)
+            {
+                return IsNativeLoadFailure(invocation.InnerException, nativeInitializer);
+            }
+            return (error is DllNotFoundException or BadImageFormatException or EntryPointNotFoundException)
+                && (nativeInitializer || error.Message.Contains("onnxruntime", StringComparison.OrdinalIgnoreCase));
+        }
 
         private static Dictionary<int, OrtEpDevice> initializeDevices() {
             var env = OrtEnv.Instance();
@@ -329,7 +375,7 @@ namespace OpenUtau.Core {
                 lock (DmlLock) {
                     try {
                         return withProvider();
-                    } catch (Exception e) {
+                    } catch (Exception e) when (!IsNativeLoadFailure(e)) {
                         Log.Warning(e, "Failed to create a DirectML inference session, falling back to CPU.");
                         return cpu();
                     }
@@ -361,11 +407,25 @@ namespace OpenUtau.Core {
             return webGpuDevices[index];
         }
 
-        private static SessionOptions getOnnxSessionOptions(bool coremlEnableOnSubgraphs = false) {
+        private static SessionOptions getOnnxSessionOptions(bool coremlEnableOnSubgraphs) {
             SessionOptions options = new SessionOptions();
+            try {
+                ConfigureSession(options, coremlEnableOnSubgraphs);
+                return options;
+            } catch {
+                options.Dispose();
+                throw;
+            }
+        }
+
+        private static void ConfigureSession(SessionOptions options, bool coremlEnableOnSubgraphs) {
             string runner = getRunner();
             switch (runner) {
                 case "DirectML":
+                    if (devices.Count == 0) {
+                        Log.Warning("DirectML device unavailable, using CPU.");
+                        break;
+                    }
                     options.EnableMemoryPattern = false;
                     options.ExecutionMode = ExecutionMode.ORT_SEQUENTIAL;
                     var deviceId = devices.ContainsKey(Preferences.Default.OnnxGpu)
@@ -401,7 +461,6 @@ namespace OpenUtau.Core {
                     });
                     break;
             }
-            return options;
         }
 
         private static bool forceCpu(OnnxRunnerChoice runnerChoice) {

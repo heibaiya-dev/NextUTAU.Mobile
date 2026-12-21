@@ -219,9 +219,10 @@ namespace OpenUtau.Core.DiffSinger {
             }
 
             var startMs = phrase.positionMs - headFrames * frameMs;
+            ReadOnlySpan<int> tickBuf = phrase.FrameTicks(startMs, frameMs, length);
+            int leadingOffset = phrase.position - phrase.leading;
             for (int i = 0; i < length; i++) {
-                double posMs = startMs + i * frameMs;
-                int ticks = phrase.timeAxis.MsPosToTickPos(posMs) - (phrase.position - phrase.leading);
+                int ticks = tickBuf[i] - leadingOffset;
                 double index = (double)ticks / interval;
                 if (index <= 0) {
                     result[i] = convert(curve[0]);

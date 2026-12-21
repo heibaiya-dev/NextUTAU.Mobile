@@ -6,6 +6,7 @@ using System.Reactive;
 using System.Threading;
 using System.Threading.Tasks;
 using OpenUtau.Core;
+using OpenUtau.Core.Assistant.Agents;
 using OpenUtau.Core.DiffSinger;
 using OpenUtau.Core.Editing;
 using OpenUtau.Core.Pipeline;
@@ -33,13 +34,17 @@ public sealed class TuningParameter(string label, int min, int max, int initial)
 }
 
 /// <summary>同一面板内可选的调音方式。</summary>
-public enum TuningMode { Pitch, Whisper, Vibrato, Portamento, FineTune, Ramp }
+public enum TuningMode { Pitch, Whisper, Vibrato, Portamento, FineTune, Ramp, Tension, Retake }
 
 /// <summary>每个工具独立保留自己的滑杆、覆盖选项、可用状态和表情描述符。</summary>
 public sealed record TuningOption(TuningMode Mode, string Title, Icon Icon, string Hint, TuningParameter[] Parameters,
     string Toggle = "", string Unavailable = "", UExpressionDescriptor? Descriptor = null)
 {
     public bool IsPitch => Mode == TuningMode.Pitch;
+    public bool IsRetake => Mode == TuningMode.Retake;
+    public bool HasPreview => Mode is TuningMode.Pitch or TuningMode.Tension;
+    public string PreviewLabel => IsPitch ? Text("音高偏移预览", "Pitch deviation preview") : Text("张力曲线预览", "Tension preview");
+    public string NextLabel => IsPitch ? Text("预览下一个音符", "Preview next note") : Text("预览下一句", "Preview next phrase");
     public bool Available => Unavailable.Length == 0;
     public bool HasToggle => Toggle.Length > 0;
 }
@@ -59,6 +64,7 @@ public sealed class TuningPanelModel : PopupViewModelBase
     private TuningOption _selected;
     private CancellationTokenSource? _active;
     private SmartPitch.Job? _previewJob;
+    private SmartTension? _tensionJob;
     private int _previewIndex;
     private bool _settingPreset;
 
@@ -73,8 +79,12 @@ public sealed class TuningPanelModel : PopupViewModelBase
     public string GentleLabel => Text("轻柔", "Gentle");
     public string NaturalLabel => Text("自然", "Natural");
     public string StrongLabel => Text("有力", "Strong");
-    public string PreviewLabel => Text("音高偏移预览", "Pitch deviation preview");
-    public string NextLabel => Text("预览下一个音符", "Preview next note");
+    public string[] RetakeLabels { get; } = [Text("音高", "Pitch"), Text("音色", "Timbre"),
+        Text("时值", "Timing"), Text("发音", "Pronunciation"), Text("重录全部", "Retake all")];
+    [Reactive] public int RetakeIndex { get; set; }
+    public string RetakeLabel => Text("AI 重录", "AI Retake");
+    public string RetakeNotice => Text("点击重录会将音符和时长发给所选模型，发音及全部重录还会发送歌词和音素。可能产生模型费用。可一次撤销。",
+        "Retaking sends notes and durations to this model. Pronunciation and Retake all also send lyrics and phonemes. Model fees may apply. Undo once per take.");
     [Reactive] public bool CanCycle { get; private set; }
     [Reactive] public SmartPitchPreview? Preview { get; private set; }
     [Reactive] public string PreviewNote { get; private set; } = string.Empty;
@@ -131,15 +141,36 @@ public sealed class TuningPanelModel : PopupViewModelBase
         UExpressionDescriptor? pitch = Supported(Expr.PITD);
         var defaults = SmartPitchSettings.Natural;
         Options.Add(new(TuningMode.Pitch, Text("智能音高线", "Smart pitch"), Icon.WaveSine,
-            Text("按前后音符调整起音和收尾。跳过重叠音符，已有颤音不再叠加。",
-                "Shape attacks and releases. Skips overlaps and preserves existing vibrato."),
+            Text("连续同音共享起伏，只有长音会加尾颤。两个尾颤滑杆都调到 −100 可关闭自动尾颤。换音速度只调整默认滑音。",
+                "Repeated notes share a contour. Only long notes get tail vibrato. Set both vibrato sliders to −100 to turn it off. Transition speed affects default slides only."),
             [new(Text("表现力 (%)", "Expression (%)"), 0, 100, defaults.Expression),
-             new(Text("主颤音", "Main vibrato"), -100, 100, defaults.Vibrato1),
-             new(Text("次颤音", "Secondary vibrato"), -100, 100, defaults.Vibrato2),
-             new(Text("衔接力度", "Transition"), -100, 100, defaults.Transition)],
+             new(Text("尾颤深度", "Tail vibrato"), -100, 100, defaults.Vibrato1),
+             new(Text("尾颤加强", "Tail boost"), -100, 100, defaults.Vibrato2),
+             new(Text("换音速度", "Transition speed"), -100, 100, defaults.Transition)],
             Text("覆盖已有 PITD 曲线", "Replace existing PITD"),
             pitch == null ? Text("当前渲染器不支持 PITD，请检查音轨设置。", "PITD unavailable. Check your track settings.") :
             notes.Sum(n => Math.Max(0L, n.duration)) > 500_000 ? Text("音符总时长过长，请分批生成。", "Select a shorter passage.") : "", pitch));
+
+        var tension = Supported(Expr.TENC);
+        var natural = SmartTensionSettings.Natural;
+        Options.Add(new(TuningMode.Tension, Text("智能张力曲线", "Smart tension curve"), Icon.Waveform,
+            Text("提高基础张力让声音更紧实，降低会更柔和。延音不重复起音，只写入 TENC。",
+                "Raise base tension for a firmer voice or lower it for a softer voice. Ties stay connected. Only TENC changes."),
+            [new(Text("整体强度 (%)", "Strength (%)"), 0, 100, natural.Strength),
+             new(Text("基础张力", "Base tension"), -50, 50, natural.Bias),
+             new(Text("起音力度 (%)", "Attack (%)"), 0, 100, natural.Attack),
+             new(Text("收尾放松 (%)", "Relaxation (%)"), 0, 100, natural.Release)],
+            Text("覆盖已有张力曲线", "Replace existing tension curves"),
+            tension == null ? Text("请先选择支持张力（TENC）的音源和渲染器。", "Choose a singer and renderer that support TENC.") :
+            notes.Sum(n => Math.Max(0L, n.duration)) > 500_000 ? Text("音符总时长过长，请分批生成。", "Select a shorter passage.") : "", tension));
+
+        var model = AgentModelCatalog.Selected;
+        Options.Add(new(TuningMode.Retake, RetakeLabel, Icon.WaveSine,
+            Text($"模型 {model?.Name}。时值调整音素入点，发音调整咬字和声库支持的读音。重录全部只处理目标范围内可用的维度。",
+                $"Model {model?.Name}. Timing shifts phoneme onsets. Pronunciation adjusts articulation and available aliases. Retake all uses supported dimensions in this scope."),
+            [new(Text("重录强度 (%)", "Retake strength (%)"), 1, 100, 70)],
+            Text("允许替换所选维度的已有调校", "Replace edits in the chosen dimensions"),
+            model?.IsValid == true ? "" : Text("请先在 Agent 中选择可用模型。", "Choose an available model in Agent first.")));
 
         string[] keys = [Expr.VOIC, Expr.BREC, Expr.TENC, Expr.NORM, Expr.VOL];
         _whisper = [.. keys.Select(Supported).OfType<UExpressionDescriptor>()];
@@ -178,19 +209,19 @@ public sealed class TuningPanelModel : PopupViewModelBase
                 [new(Text("起点", "Start"), min, max, baseline), new(Text("终点", "End"), min, max, baseline)], Descriptor: descriptor));
         }
         _selected = Options[0];
-        GentleCommand = ReactiveCommand.Create(() => SetPreset(SmartPitchSettings.Gentle));
-        NaturalCommand = ReactiveCommand.Create(() => SetPreset(SmartPitchSettings.Natural));
-        StrongCommand = ReactiveCommand.Create(() => SetPreset(SmartPitchSettings.Strong));
+        GentleCommand = ReactiveCommand.Create(() => SetPreset(SmartPitchSettings.Gentle, SmartTensionSettings.Gentle));
+        NaturalCommand = ReactiveCommand.Create(() => SetPreset(SmartPitchSettings.Natural, SmartTensionSettings.Natural));
+        StrongCommand = ReactiveCommand.Create(() => SetPreset(SmartPitchSettings.Strong, SmartTensionSettings.Strong));
         NextCommand = ReactiveCommand.Create(() =>
         {
             _previewIndex++;
             RefreshPreview();
         });
-        foreach (var parameter in _selected.Parameters)
+        foreach (var parameter in Options.Where(o => o.HasPreview).SelectMany(o => o.Parameters))
             parameter.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(TuningParameter.Value)) RefreshPreview(); };
         PropertyChanged += (_, e) =>
         {
-            if (e.PropertyName == nameof(Toggle)) _previewIndex = 0;
+            if (e.PropertyName is nameof(Toggle) or nameof(Selected)) _previewIndex = 0;
             if (e.PropertyName is nameof(Seed) or nameof(Correction) or nameof(Toggle) or nameof(Selected)) RefreshPreview();
         };
         RefreshPreview();
@@ -198,7 +229,7 @@ public sealed class TuningPanelModel : PopupViewModelBase
         RollCommand = ReactiveCommand.Create(() => { Seed = SmartPitch.NewSeed().ToString(CultureInfo.InvariantCulture); });
         ResetCommand = ReactiveCommand.Create(() =>
         {
-            if (Selected.IsPitch) SetPreset(SmartPitchSettings.Natural);
+            if (Selected.HasPreview) SetPreset(SmartPitchSettings.Natural, SmartTensionSettings.Natural);
             else foreach (TuningParameter parameter in Selected.Parameters) parameter.Reset();
             Toggle = false;
             Correction = true;
@@ -211,15 +242,15 @@ public sealed class TuningPanelModel : PopupViewModelBase
     private UExpressionDescriptor? Supported(string key) => SelectionTuning.Supported(_project, _track, key, _config);
 
     /// <summary>只调整声音参数，保留种子和覆盖选项。</summary>
-    private void SetPreset(SmartPitchSettings preset)
+    private void SetPreset(SmartPitchSettings preset, SmartTensionSettings tension)
     {
-        if (!Selected.IsPitch || Busy) return;
+        if (!Selected.HasPreview || Busy) return;
         _settingPreset = true;
         var p = Selected.Parameters;
-        p[0].Value = preset.Expression;
-        p[1].Value = preset.Vibrato1;
-        p[2].Value = preset.Vibrato2;
-        p[3].Value = preset.Transition;
+        p[0].Value = Selected.IsPitch ? preset.Expression : tension.Strength;
+        p[1].Value = Selected.IsPitch ? preset.Vibrato1 : tension.Bias;
+        p[2].Value = Selected.IsPitch ? preset.Vibrato2 : tension.Attack;
+        p[3].Value = Selected.IsPitch ? preset.Transition : tension.Release;
         _settingPreset = false;
         RefreshPreview();
     }
@@ -231,11 +262,53 @@ public sealed class TuningPanelModel : PopupViewModelBase
         return new SmartPitchSettings(p[0].Number, p[1].Number, p[2].Number, p[3].Number, seed, Correction, Toggle);
     }
 
-    /// <summary>预览只计算当前展示的音符。反复拖动滑杆时复用面板原始快照。</summary>
+    private SmartTensionSettings ReadTension()
+    {
+        var p = Selected.Parameters;
+        return new SmartTensionSettings(p[0].Number, p[1].Number, p[2].Number, p[3].Number, Toggle);
+    }
+
+    /// <summary>按乐句预览张力，数值显示实际 TENC 范围。</summary>
+    private void RefreshTension()
+    {
+        var settings = ReadTension();
+        var preset = settings with { ReplaceExisting = false };
+        Gentle = preset == SmartTensionSettings.Gentle;
+        Natural = preset == SmartTensionSettings.Natural;
+        Strong = preset == SmartTensionSettings.Strong;
+        _tensionJob ??= new SmartTension(_project, _part, _notes);
+        PlaybackHint = _tensionJob.DrivenByGraph ? Text("表情图正在控制张力，请检查 TENC 连接。", "Check the TENC routing in the expression graph.") : "";
+        int count = _tensionJob.PreviewCount(Toggle);
+        CanCycle = count > 1;
+        if (_previewIndex >= count) _previewIndex = 0;
+        var preview = _tensionJob.Preview(settings, _previewIndex);
+        Preview = preview?.Plot;
+        PreviewPeak = preview == null ? "" : $"TENC  {preview.Low} – {preview.High}";
+        PreviewNote = preview == null
+            ? _tensionJob.PreviewCount(true) > 0
+                ? Text("已有张力线。勾选覆盖可预览，点应用才会替换。", "Enable replacement to preview. Only Apply changes the curve.")
+                : Text("请检查音符是否重叠或超出片段。", "Check for overlaps or notes outside the part.")
+            : Text($"音符 {preview.First + 1}–{preview.Last + 1}", $"Notes {preview.First + 1}–{preview.Last + 1}")
+                + (preview.Plot.Excerpt ? " …" : "");
+    }
+
+    /// <summary>反复拖动滑杆时复用面板原始快照。</summary>
     private void RefreshPreview()
     {
-        if (_settingPreset || Busy || !Selected.IsPitch || !Selected.Available) return;
+        if (_settingPreset || Busy || !Selected.HasPreview || !Selected.Available) return;
         Error = string.Empty;
+        if (Selected.Mode == TuningMode.Tension)
+        {
+            try { RefreshTension(); }
+            catch (ArgumentException e)
+            {
+                Preview = null;
+                CanCycle = false;
+                PreviewPeak = PlaybackHint = "";
+                PreviewNote = Text(e.Message, "Check the selection and TENC settings.");
+            }
+            return;
+        }
         var settings = ReadPitch();
         var voice = settings == null ? null : settings with { Seed = null, PitchCorrection = true, ReplaceExisting = false };
         Gentle = voice == SmartPitchSettings.Gentle;
@@ -314,6 +387,30 @@ public sealed class TuningPanelModel : PopupViewModelBase
             string summary = Text($"已应用：{option.Title}", $"Applied: {option.Title}");
             switch (option.Mode)
             {
+                case TuningMode.Retake:
+                    if ((uint)RetakeIndex >= (uint)RetakeLabels.Length)
+                    {
+                        Error = Text("请选择重录维度。", "Choose a retake dimension.");
+                        return;
+                    }
+                    var take = await PerformanceRetake.RequestAsync(_project, _part, _notes,
+                        (RetakeDimension)RetakeIndex, p[0], Toggle, cancel.Token, StillCurrent);
+                    if (cancel.IsCancellationRequested) return;
+                    if (!take.Ok || take.Detail == null)
+                    {
+                        Error = Text(take.Summary, "Retake failed. Check the model and selected notes.");
+                        return;
+                    }
+                    using (var data = System.Text.Json.JsonDocument.Parse(take.Detail))
+                    {
+                        if (!data.RootElement.GetProperty("written").GetBoolean())
+                        {
+                            Error = Text(take.Summary, "No changes. Check voice support, phonemes and replacement settings.");
+                            return;
+                        }
+                    }
+                    RaiseClose(Text(take.Summary, "Retake applied. Undo once to restore the previous take."));
+                    return;
                 case TuningMode.Pitch:
                     if (ReadPitch() is not { } settings)
                     {
@@ -337,6 +434,27 @@ public sealed class TuningPanelModel : PopupViewModelBase
                     var result = pitch.Apply();
                     if (!result.Ok) Error = Text(result.Summary, "Could not apply pitch. Reopen this panel.");
                     else RaiseClose(Text(result.Summary, $"Pitch generated for {pitch.GeneratedNotes} notes, peak {pitch.PeakCents} cents, {pitch.SkippedNotes} skipped."));
+                    return;
+                case TuningMode.Tension:
+                    var tensionJob = _tensionJob ?? new SmartTension(_project, _part, _notes);
+                    var tensionSettings = ReadTension();
+                    Progress<int> tensionProgress = new(value => { if (_active == cancel) ProgressValue = value; });
+                    var tension = await Task.Run(() => tensionJob.Generate(tensionSettings, cancel.Token, tensionProgress), cancel.Token);
+                    cancel.Token.ThrowIfCancellationRequested();
+                    if (revision != DocManager.Inst.Revision || !StillCurrent())
+                    {
+                        Error = stale;
+                        return;
+                    }
+                    var applied = tension.Apply();
+                    if (!applied.Ok || tension.GeneratedNotes == 0)
+                    {
+                        Error = Text(applied.Summary, "No changes. Check your selection, strength and replacement settings.");
+                        return;
+                    }
+                    var tenc = _editor.AvailableExpressions.FirstOrDefault(x => x.Key == Expr.TENC);
+                    if (tenc != null) _editor.SelectPrimaryExpressionCommand.Execute(tenc);
+                    RaiseClose(Text(applied.Summary, $"Tension generated for {tension.GeneratedNotes} notes."));
                     return;
                 case TuningMode.Whisper:
                     edit.Whisper(_whisper, p[0], p.Length > 1 ? p[1] : 0);

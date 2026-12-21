@@ -42,7 +42,7 @@ public partial class AssistantSidebar
         if (panel != null && !YegouApi.IsConnected) await panel.OpenRegistrationAsync();
     }
 
-    /// <summary>复用引导的接入控件。仅在选定计费分组后才会保存可用模型。</summary>
+    /// <summary>复用引导的接入控件，授权后自动接入当前会话。</summary>
     private YegouSetup? ShowSetup()
     {
         if (disposed || quickSetup != null || ViewModel.Chat.IsRunning) return null;
@@ -59,7 +59,7 @@ public partial class AssistantSidebar
         AgentSetupLayer.IsVisible = true;
         AgentSetupScroll.ScrollToHome();
         AgentSetupLater.Focus();
-        panel.Prepare();
+        panel.Prepare(autoConnect: true);
         return panel;
     }
 

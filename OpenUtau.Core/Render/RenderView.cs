@@ -101,17 +101,7 @@ namespace OpenUtau.Core.Render {
                 }
                 return new RenderProjection(part, ++revision, Array.Empty<PhraseView>(), false);
             }
-            var phrases = ((UVoicePart)part).renderPhrases;
-            var views = new PhraseView[phrases.Count];
-            bool ready = phrases.Count > 0;
-            for (int i = 0; i < phrases.Count; ++i) {
-                var phrase = phrases[i];
-                bool rendered = Planner.TryGetPhrasePcm(part, phrase.hash, out _);
-                if (!rendered) {
-                    ready = false;
-                }
-                views[i] = new PhraseView(phrase.hash, phrase.Layout, rendered);
-            }
+            var views = Planner.CapturePhrases((UVoicePart)part, out bool ready);
             return new RenderProjection(part, ++revision, views, ready);
         }
 

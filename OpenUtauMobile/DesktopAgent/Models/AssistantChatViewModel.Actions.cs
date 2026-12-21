@@ -93,6 +93,8 @@ namespace OpenUtau.App.ViewModels.Assistant {
         static string PromptFor(AssistantToolItemViewModel item) => item.Name switch {
             "inspect_pitch_curve" => "用 inspect_pitch_curve 检查选区，告诉我音高线的起伏范围和哪些音符已有曲线。不要修改工程。",
             "generate_smart_pitch" => "用 generate_smart_pitch 给选区生成有力的音高线，保留已有手绘曲线。",
+            "generate_smart_tension" => "用 generate_smart_tension 给选区生成自然的张力曲线，保留已有手绘曲线。",
+            "retake_performance" => "用 retake_performance 预览选区的全部重录，告诉我哪些维度可用，先不要写入。",
             "draw_pitch_curve" => "用 draw_pitch_curve 重画选区内每个音符的音高线。起音下探 45 音分，前 1/4 处回弹到 +8 音分，中段回到 0，收尾下滑 20 音分。平滑连接。",
             "apply_pitch_formula" => "用 apply_pitch_formula 把选区里已有的音高线放大到 1.4 倍，公式为 p * 1.4。只改选区，并检查写入后的音分范围。",
             _ => item.HasParameters

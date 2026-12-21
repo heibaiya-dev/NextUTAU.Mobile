@@ -927,7 +927,7 @@ namespace OpenUtau.Core.Neutrino
             try
             {
                 using WaveStream waveStream = Wave.OpenFile(path);
-                samples = Wave.GetSamples(waveStream.ToSampleProvider().ToMono(1, 0));
+                samples = Wave.GetMonoSamples(waveStream);
                 return true;
             }
             catch (Exception exception)

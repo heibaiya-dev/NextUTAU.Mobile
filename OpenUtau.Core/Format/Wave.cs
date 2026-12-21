@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -73,44 +74,72 @@ namespace OpenUtau.Core.Format {
         /// <summary>Writes a 44.1 kHz mono float buffer as a 16-bit WAV — the renderer cache file format.</summary>
         public static void WriteMono16Wav(string path, float[] samples) {
             using var writer = new WaveFileWriter(path, new WaveFormat(44100, 16, 1));
-            var pcm = new byte[samples.Length * 2];
-            for (int i = 0; i < samples.Length; ++i) {
-                float v = samples[i];
-                if (v > 1f) {
-                    v = 1f;
+            // 固定大小分块写入，不再为整个乐句分配一份 PCM16 副本。
+            byte[] pcm = ArrayPool<byte>.Shared.Rent(32 * 1024);
+            try {
+                for (int start = 0; start < samples.Length;) {
+                    int count = Math.Min(pcm.Length / 2, samples.Length - start);
+                    for (int i = 0; i < count; i++) {
+                        var s = (short)(Math.Clamp(samples[start + i], -1f, 1f) * short.MaxValue);
+                        pcm[i * 2] = (byte)s;
+                        pcm[i * 2 + 1] = (byte)(s >> 8);
+                    }
+                    writer.Write(pcm, 0, count * 2);
+                    start += count;
                 }
-                if (v < -1f) {
-                    v = -1f;
-                }
-                var s = (short)(v * short.MaxValue);
-                pcm[i * 2] = (byte)(s & 0xFF);
-                pcm[i * 2 + 1] = (byte)((s >> 8) & 0xFF);
+            } finally {
+                ArrayPool<byte>.Shared.Return(pcm);
             }
-            writer.Write(pcm, 0, pcm.Length);
+        }
+
+        /// <summary>读取渲染用左声道。已知长度的 44.1 kHz WAV 直接解码到结果数组。</summary>
+        public static float[] GetMonoSamples(WaveStream stream) {
+            var provider = stream.ToSampleProvider().ToMono(1, 0);
+            var format = stream.WaveFormat;
+            if (stream is not WaveFileReader || format.SampleRate != 44100 ||
+                    format.Encoding is not (WaveFormatEncoding.Pcm or WaveFormatEncoding.IeeeFloat) ||
+                    format.Channels is not (1 or 2) || format.BlockAlign <= 0) {
+                return GetSamples(provider);
+            }
+            long remaining = (stream.Length - stream.Position) / format.BlockAlign;
+            if (remaining is < 0 or > 16_777_216) return GetSamples(provider);
+            float[] samples = new float[(int)remaining];
+            int used = 0;
+            while (used < samples.Length) {
+                // 限制解码器内部临时缓冲区，同时允许一次读取只返回部分数据。
+                int n = provider.Read(samples, used, Math.Min(samples.Length - used, 8192));
+                if (n == 0) break;
+                used += n;
+            }
+            if (used != samples.Length) Array.Resize(ref samples, used);
+            return samples;
         }
 
         public static float[] GetSamples(ISampleProvider sampleProvider) {
             if (sampleProvider.WaveFormat.SampleRate != 44100) {
                 sampleProvider = new WdlResamplingSampleProvider(sampleProvider, 44100);
             }
-            List<float> samples = new List<float>();
-            float[] buffer = new float[44100];
-            int n;
-            while ((n = sampleProvider.Read(buffer, 0, buffer.Length)) > 0) {
-                samples.AddRange(buffer.Take(n));
-            }
-            return samples.ToArray();
+            return ReadSamples(sampleProvider, 44100);
         }
 
-        public static DiscreteSignal GetSignal(ISampleProvider sampleProvider) {
-            List<float> samples = new List<float>();
-            float[] buffer = new float[sampleProvider.WaveFormat.SampleRate];
-            int n;
-            while ((n = sampleProvider.Read(buffer, 0, buffer.Length)) > 0) {
-                samples.AddRange(buffer.Take(n));
+        /// <summary>未知长度或需重采样的音频保留原读取块长，整块复制有效样本。</summary>
+        private static float[] ReadSamples(ISampleProvider provider, int blockSize) {
+            List<float> samples = [];
+            float[] buffer = ArrayPool<float>.Shared.Rent(blockSize);
+            try {
+                int n;
+                while ((n = provider.Read(buffer, 0, blockSize)) > 0) {
+                    samples.AddRange(buffer.AsSpan(0, n));
+                }
+                return [.. samples];
+            } finally {
+                ArrayPool<float>.Shared.Return(buffer);
             }
-            return new DiscreteSignal(sampleProvider.WaveFormat.SampleRate, samples.ToArray());
         }
+
+        public static DiscreteSignal GetSignal(ISampleProvider sampleProvider) =>
+            new DiscreteSignal(sampleProvider.WaveFormat.SampleRate,
+                ReadSamples(sampleProvider, sampleProvider.WaveFormat.SampleRate));
 
         public static float[] BuildPeaks(WaveStream stream, IProgress<int> progress) {
             const double peaksRate = 4000;

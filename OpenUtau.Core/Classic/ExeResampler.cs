@@ -88,7 +88,7 @@ namespace OpenUtau.Classic {
             string tmpFile = DoResamplerReturnsFile(args, logger);
             if (string.IsNullOrEmpty(tmpFile) || File.Exists(tmpFile)) {
                 using (var waveStream = Wave.OpenFile(tmpFile)) {
-                    return Wave.GetSamples(waveStream.ToSampleProvider().ToMono(1, 0));
+                    return Wave.GetMonoSamples(waveStream);
                 }
             }
             return new float[0];

@@ -37,8 +37,6 @@
                         <TextBlock Text="{DynamicResource Guide.Disconnect}" TextAlignment="Center"/>
                     </Button>
                 </Grid>
-                <ComboBox x:Name="Groups" IsVisible="False" PlaceholderText="{DynamicResource Guide.Group}"
-                          AutomationProperties.Name="{DynamicResource Guide.Group}"/>
             </StackPanel>
             <StackPanel x:Name="Manual" Spacing="8" IsVisible="False">
                 <TextBlock x:Name="KeyHelp" Classes="hint"/>
@@ -51,7 +49,7 @@
                     </Button>
                 </Grid>
             </StackPanel>
-            <!-- 账号模式只能使用选定分组的目录，手动模式允许直接填写模型 ID。 -->
+            <!-- 账号模式显示合并后的对话模型，个人密钥模式允许直接填写模型 ID。 -->
             <ComboBox x:Name="Models" IsVisible="False" PlaceholderText="{DynamicResource Guide.Model}"
                       AutomationProperties.Name="{DynamicResource Guide.Model}"/>
             <TextBox x:Name="ModelId" PlaceholderText="{DynamicResource Guide.ModelId}" IsVisible="False"

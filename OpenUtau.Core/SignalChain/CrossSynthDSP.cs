@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.Threading;
 using NWaves.Transforms;
 
 namespace OpenUtau.Core.SignalChain {
@@ -8,57 +9,62 @@ namespace OpenUtau.Core.SignalChain {
         const int   SAMPLE_RATE = 44100;
         const float EPS         = 1e-8f;
         const bool  NWAVES_INVERSE_NORMALIZES = false;
+        private const int fftSize = 2048;
+        private const int hopSize = 512;
+        private const int half = fftSize / 2 + 1;
+        private const int overlap = fftSize / hopSize;
+        private static readonly float[] win = MakeHann(fftSize);
+        private static readonly float[] phaseStep = MakePhaseStep();
+        private static readonly float[][] weights = MakeWeights();
 
         public static float[] StftBlend(
-            float[]  a, float[]  b,
-            float[]  frameRatios,
-            double[] anchorA = null,
-            double[] anchorB = null) {
+            float[]? a, float[]? b,
+            float[]? frameRatios,
+            double[]? anchorA = null,
+            double[]? anchorB = null) =>
+            Blend(a, b, frameRatios, CancellationToken.None, anchorA, anchorB);
 
-            if (a == null && b != null) return (float[])b.Clone();
-            if (b == null && a != null) return (float[])a.Clone();
-            if (a == null && b == null) return new float[0];
+        /// <summary>保留主声部的相位历史，副声部只贡献幅值。按分析帧检查取消。</summary>
+        internal static float[] Blend(float[]? a, float[]? b, float[]? frameRatios,
+            CancellationToken cancellation, double[]? anchorA = null, double[]? anchorB = null) {
+            cancellation.ThrowIfCancellationRequested();
+
+            if (a == null) return b == null ? [] : (float[])b.Clone();
+            if (b == null) return (float[])a.Clone();
             int length = Math.Max(a.Length, b.Length);
-            if (a.Length < length) Array.Resize(ref a, length);
-            if (b.Length < length) Array.Resize(ref b, length);
-            if (frameRatios == null || frameRatios.All(r => r < 0.01f)) return (float[])a.Clone();
-            if (frameRatios.All(r => r > 0.99f)) return (float[])b.Clone();
+            if (length == 0) return [];
+            if (frameRatios == null || frameRatios.All(r => r < 0.01f)) return CopyPadded(a, length);
+            if (frameRatios.All(r => r > 0.99f)) return CopyPadded(b, length);
 
-            const int fftSize = 2048;
-            const int hopSize = 512;
-            const int half    = fftSize / 2 + 1;
             float invN = NWAVES_INVERSE_NORMALIZES ? 1f : 1f / fftSize;
             var fft  = new Fft(fftSize);
-            var win  = MakeHann(fftSize);
-            float[] omega = new float[half];
-            for (int k = 0; k < half; k++)
-                omega[k] = 2f * MathF.PI * k / fftSize;
 
             float[] phsAccA  = new float[half];
-            float[] phsAccB  = new float[half];
             float[] prevPhsA = new float[half];
-            float[] prevPhsB = new float[half];
             bool firstFrame  = true;
             float prevEnergyA = 0f;
-            float prevEnergyB = 0f;
             const float TRANSIENT_THRESHOLD = 4.0f;
 
             float[] output = new float[length];
-            float[] wsum   = new float[length];
 
             float[] reA = new float[fftSize];
             float[] imA = new float[fftSize];
             float[] reB = new float[fftSize];
             float[] imB = new float[fftSize];
 
-            bool hasAnchors  = anchorA != null && anchorB != null && anchorA.Length >= 2;
-            int totalFrames  = (length - fftSize) / hopSize + 1;
+            // 不足一窗时仅在分析缓冲区末尾补零，不改变返回的采样数。
+            int totalFrames = Math.Max(1, (length - fftSize) / hopSize + 1);
 
             for (int f = 0; f < totalFrames; f++) {
+                cancellation.ThrowIfCancellationRequested();
                 int posA = f * hopSize;
+                int count = Math.Min(fftSize, length - posA);
+                float ratio = frameRatios[Math.Min(f, frameRatios.Length - 1)];
+                const float BYPASS_RATIO = 0.005f;
+                bool bypass = ratio < BYPASS_RATIO;
 
                 int posB = posA;
-                if (hasAnchors) {
+                if (!bypass && anchorA is { Length: >= 2 } && anchorB?.Length == anchorA.Length) {
                     double tA_ms = posA * 1000.0 / SAMPLE_RATE;
                     double tB_ms;
                     if      (tA_ms <= anchorA[0])                  tB_ms = anchorB[0];
@@ -67,56 +73,38 @@ namespace OpenUtau.Core.SignalChain {
                     posB = (int)Math.Max(0, Math.Min(length - fftSize, tB_ms * SAMPLE_RATE / 1000.0));
                 }
 
-                float ratio = frameRatios != null && f < frameRatios.Length
-                    ? frameRatios[f]
-                    : (frameRatios?.Length > 0 ? frameRatios[frameRatios.Length - 1] : 0f);
-
-                for (int i = 0; i < fftSize; i++) { reA[i] = a[posA + i] * win[i]; imA[i] = 0f; }
+                int availableA = Window(a, posA, reA, imA);
                 fft.Direct(reA, imA);
 
-                for (int i = 0; i < fftSize; i++) { reB[i] = b[posB + i] * win[i]; imB[i] = 0f; }
-                fft.Direct(reB, imB);
+                if (!bypass) {
+                    Window(b, posB, reB, imB);
+                    fft.Direct(reB, imB);
+                }
 
-                float energyA = 0f, energyB = 0f;
+                float energyA = 0f;
                 for (int k = 0; k < half; k++) {
                     energyA += reA[k]*reA[k] + imA[k]*imA[k];
-                    energyB += reB[k]*reB[k] + imB[k]*imB[k];
                 }
                 bool silenceToSignalA = !firstFrame && prevEnergyA <= EPS && energyA > EPS;
                 bool transientA = !firstFrame && prevEnergyA > EPS && energyA / prevEnergyA > TRANSIENT_THRESHOLD;
-                bool silenceToSignalB = !firstFrame && prevEnergyB <= EPS && energyB > EPS;
-                bool transientB = !firstFrame && prevEnergyB > EPS && energyB / prevEnergyB > TRANSIENT_THRESHOLD;
                 bool resetA = firstFrame || silenceToSignalA || transientA;
-                bool resetB = firstFrame || silenceToSignalB || transientB;
                 prevEnergyA = energyA;
-                prevEnergyB = energyB;
-                const float BYPASS_RATIO = 0.005f;
-                bool bypass = ratio < BYPASS_RATIO;
 
                 for (int k = 0; k < half; k++) {
-                    float magA = MathF.Sqrt(reA[k]*reA[k] + imA[k]*imA[k]);
-                    float magB = MathF.Sqrt(reB[k]*reB[k] + imB[k]*imB[k]);
-
                     float rawPhsA = MathF.Atan2(imA[k], reA[k]);
-                    float rawPhsB = MathF.Atan2(imB[k], reB[k]);
 
                     if (resetA) {
                         phsAccA[k] = rawPhsA;
                     } else {
-                        float dpA = WrapPi(rawPhsA - prevPhsA[k] - omega[k] * hopSize);
-                        phsAccA[k] += omega[k] * hopSize + dpA;
-                    }
-                    if (resetB) {
-                        phsAccB[k] = rawPhsB;
-                    } else {
-                        float dpB = WrapPi(rawPhsB - prevPhsB[k] - omega[k] * hopSize);
-                        phsAccB[k] += omega[k] * hopSize + dpB;
+                        float dpA = WrapPi(rawPhsA - prevPhsA[k] - phaseStep[k]);
+                        phsAccA[k] += phaseStep[k] + dpA;
                     }
 
                     prevPhsA[k] = rawPhsA;
-                    prevPhsB[k] = rawPhsB;
 
                     if (bypass) continue;
+                    float magA = MathF.Sqrt(reA[k]*reA[k] + imA[k]*imA[k]);
+                    float magB = MathF.Sqrt(reB[k]*reB[k] + imB[k]*imB[k]);
                     const float SILENCE_GATE_FLOOR = 0.001f;
                     float silenceGateA = MathF.Min(1f, magA / SILENCE_GATE_FLOOR);
                     float linBlend = magA * (1f - ratio) + magB * ratio;
@@ -138,26 +126,69 @@ namespace OpenUtau.Core.SignalChain {
 
                 firstFrame = false;
                 if (bypass) {
-                    for (int i = 0; i < fftSize; i++) {
+                    for (int i = 0; i < availableA; i++) {
                         float w = win[i];
                         output[posA + i] += a[posA + i] * w * w;
-                        wsum  [posA + i] += w * w;
                     }
                 } else {
                     fft.Inverse(reA, imA);
-                    for (int i = 0; i < fftSize; i++) {
+                    for (int i = 0; i < count; i++) {
                         float w = win[i];
                         output[posA + i] += reA[i] * invN * w * w;
-                        wsum  [posA + i] += w * w;
                     }
                 }
 
             }
-            for (int i = 0; i < length; i++) {
-                output[i] = wsum[i] > EPS ? output[i] / wsum[i] : 0f;
+            for (int block = 0; block < totalFrames + overlap - 1; block++) {
+                int start = block * hopSize;
+                if (start >= length) break;
+                int first = Math.Min(overlap - 1, block);
+                int last = Math.Max(0, block - totalFrames + 1);
+                var weight = weights[first * overlap + last];
+                int count = Math.Min(hopSize, length - start);
+                for (int i = 0; i < count; i++)
+                    output[start + i] = weight[i] > EPS ? output[start + i] / weight[i] : 0f;
             }
 
             return output;
+        }
+
+        private static float[] CopyPadded(float[] source, int length) {
+            float[] result = new float[length];
+            source.CopyTo(result, 0);
+            return result;
+        }
+
+        /// <summary>只填当前窗。较短音频用完后清空剩余位置，避免按较长音频复制整段。</summary>
+        private static int Window(float[] source, int start, float[] real, float[] imaginary) {
+            int available = Math.Clamp(source.Length - start, 0, fftSize);
+            for (int i = 0; i < available; i++) real[i] = source[start + i] * win[i];
+            real.AsSpan(available).Clear();
+            Array.Clear(imaginary);
+            return available;
+        }
+
+        private static float[] MakePhaseStep() {
+            float[] result = new float[half];
+            for (int k = 0; k < half; k++) result[k] = 2f * MathF.PI * k / fftSize * hopSize;
+            return result;
+        }
+
+        /// <summary>固定窗长和步长只会产生十种重叠组合。沿时间顺序累加，保留原浮点舍入。</summary>
+        private static float[][] MakeWeights() {
+            var result = new float[overlap * overlap][];
+            for (int first = 0; first < overlap; first++) {
+                for (int last = 0; last <= first; last++) {
+                    var row = result[first * overlap + last] = new float[hopSize];
+                    for (int j = first; j >= last; j--) {
+                        for (int i = 0; i < hopSize; i++) {
+                            float w = win[j * hopSize + i];
+                            row[i] += w * w;
+                        }
+                    }
+                }
+            }
+            return result;
         }
 
         static float WrapPi(float x) {

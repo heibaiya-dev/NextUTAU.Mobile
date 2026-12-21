@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Numerics;
-using K4os.Hash.xxHash;
 using OpenUtau.Classic;
 using OpenUtau.Core.Neutrino;
 using OpenUtau.Core.Ustx;
@@ -165,7 +164,7 @@ namespace OpenUtau.Core.Render {
                         writer.Write(point.X);
                         writer.Write(point.Y);
                     }
-                    return XXH64.DigestOf(stream.ToArray());
+                    return K4os.Hash.xxHash.XXH64.DigestOf(stream.GetBuffer().AsSpan(0, (int)stream.Length));
                 }
             }
         }
@@ -174,6 +173,23 @@ namespace OpenUtau.Core.Render {
     public class RenderPhrase {
         public readonly USinger singer;
         public readonly TimeAxis timeAxis;
+
+        // 同一乐句的 F0、音色、力度等使用相同帧网格。每个乐句至多保留一份，
+        // 其它线程始终可读自己取得的不可变数组，不共享游标或可写缓冲。
+        private sealed record FrameMap(double StartMs, double StepMs, int[] Ticks);
+        private volatile FrameMap? frameMap;
+
+        /// <summary>按真实起点、帧长和数量精确匹配，变速映射来自该乐句冻结的时间轴。</summary>
+        internal ReadOnlySpan<int> FrameTicks(double startMs, double stepMs, int count)
+        {
+            FrameMap? map = frameMap;
+            if (map != null && map.StartMs == startMs && map.StepMs == stepMs && map.Ticks.Length == count)
+                return map.Ticks;
+            int[] ticks = new int[count];
+            timeAxis.SampleMsToTickPos(startMs, stepMs, ticks);
+            if (count <= 65536) frameMap = new FrameMap(startMs, stepMs, ticks);
+            return ticks;
+        }
 
         public readonly int position;
         public readonly int duration;
@@ -220,7 +236,7 @@ namespace OpenUtau.Core.Render {
         /// <summary>可选分组扩展的只读上下文；宿主不解释具体渲染器的数据。</summary>
         public IRenderPhraseContext? RendererContext { get; }
 
-        private List<string> cacheFiles = new List<string>();
+        private readonly HashSet<string> cacheFiles = new(StringComparer.Ordinal);
 
         /// <summary>
         /// The heavy phrase build over an immutable snapshot; pure over the
@@ -460,7 +476,7 @@ namespace OpenUtau.Core.Render {
 
             // PITD
             pitchesBeforeDeviation = pitches.ToArray();
-            var pitchCurve = source.Curves.FirstOrDefault(c => c.Abbr == Format.Ustx.PITD);
+            var pitchCurve = source.PitchDeviation;
             if (pitchCurve != null && !pitchCurve.IsEmpty) {
                 var reader = new OpenUtau.Core.Util.PitchCurveReader(pitchCurve.Xs, pitchCurve.Ys,
                     default, pitchCurve.DefaultY, pitchStart);
@@ -495,30 +511,29 @@ namespace OpenUtau.Core.Render {
 
             var curves = new List<Tuple<string, float[]>>();
 
-            foreach (var descriptor in source.CurveDescriptors) {
-                var curve = source.Curves.FirstOrDefault(c => c.Abbr == descriptor.abbr)
-                    ?? Pipeline.CurveSource.Empty(descriptor.abbr, (int)descriptor.defaultValue, (float)descriptor.min);
-                Func<float, Pipeline.CurveSource, float> convert = ((x, _) => x);
-                if (curve.Abbr == Format.Ustx.DYN) {
-                    convert = ((x, c) => x == c.Min ? 0 : (float)MusicMath.DecibelToLinear(x * 0.1));
-                }
+            for (int d = 0; d < source.CurveDescriptors.Length; d++)
+            {
+                UExpressionDescriptor descriptor = source.CurveDescriptors[d];
+                // PITD 已在上方叠加进 pitches，后续分支不再使用它的采样结果。
+                if (descriptor.abbr == Format.Ustx.PITD) continue;
+                Pipeline.CurveSource curve = source.RenderCurves[d];
+                bool isDynamics = curve.Abbr == Format.Ustx.DYN;
                 float[] curveSampled;
-                if (graphCurves != null && curve.Abbr != Format.Ustx.PITD
+                if (graphCurves != null
                         && graphCurves.TryGetValue(curve.Abbr, out var driven)) {
                     // Kept within the range the curve could be drawn in.
                     curveSampled = new float[driven.Length];
                     var shown = new float[driven.Length];
                     for (int i = 0; i < driven.Length; ++i) {
                         shown[i] = Math.Clamp(driven[i], descriptor.min, descriptor.max);
-                        curveSampled[i] = convert(shown[i], curve);
+                        curveSampled[i] = isDynamics ? DynamicsGain(shown[i], curve.Min) : shown[i];
                     }
                     drivenCurveValues ??= new Dictionary<string, float[]>();
                     drivenCurveValues[curve.Abbr] = shown;
                 } else {
-                    curveSampled = SampleCurve(curve, pitchStart, pitches.Length, convert);
+                    curveSampled = SampleCurve(curve, pitchStart, pitches.Length, isDynamics);
                 }
                 switch (curve.Abbr) {
-                    case Format.Ustx.PITD: break;
                     case Format.Ustx.DYN : dynamics = curveSampled; break;
                     case Format.Ustx.SHFC: toneShift = curveSampled; break;
                     case Format.Ustx.GENC: gender = curveSampled; break;
@@ -575,17 +590,43 @@ namespace OpenUtau.Core.Render {
             }
         }
 
-        private static float[] SampleCurve(Pipeline.CurveSource curve, int start, int length, Func<float, Pipeline.CurveSource, float> convert) {
+        private static float DynamicsGain(float value, float min) =>
+            value == min ? 0 : (float)MusicMath.DecibelToLinear(value * 0.1);
+
+        /// <summary>曲线区间外整段填充默认值，连续相同的 DYN 样本只做一次指数换算。</summary>
+        private static float[] SampleCurve(Pipeline.CurveSource curve, int start, int length, bool dynamics) {
             const int interval = 5;
             var result = new float[length];
-            for (int i = 0; i < length; ++i) {
-                result[i] = convert(curve.Sample(start + i * interval), curve);
+            if (length == 0) return result;
+            if (curve.Xs.Length == 0 || start > curve.Xs[^1] || (long)start + (length - 1L) * interval < curve.Xs[0]) {
+                float baseline = dynamics ? DynamicsGain(curve.DefaultY, curve.Min) : curve.DefaultY;
+                if (baseline != 0) Array.Fill(result, baseline);
+                return result;
+            }
+            var reader = new OpenUtau.Core.Util.PitchCurveReader(curve.Xs, curve.Ys,
+                default, curve.DefaultY, start);
+            if (!dynamics)
+            {
+                for (int i = 0; i < length; i++) result[i] = reader.Sample(start + i * interval);
+                return result;
+            }
+            int previous = reader.Sample(start);
+            float gain = DynamicsGain(previous, curve.Min);
+            result[0] = gain;
+            for (int i = 1; i < length; ++i) {
+                int value = reader.Sample(start + i * interval);
+                if (value != previous)
+                {
+                    previous = value;
+                    gain = DynamicsGain(value, curve.Min);
+                }
+                result[i] = gain;
             }
             return result;
         }
 
         private ulong Hash(bool postEffect) {
-            using (var stream = new MemoryStream()) {
+            using (var stream = new RenderHashStream()) {
                 using (var writer = new BinaryWriter(stream)) {
                     writer.Write(singer?.Id ?? string.Empty);
                     writer.Write(renderer?.ToString() ?? "");
@@ -613,19 +654,15 @@ namespace OpenUtau.Core.Render {
                             if (array == null) {
                                 writer.Write("null");
                             } else {
-                                foreach (var v in array) {
-                                    writer.Write(v);
-                                }
+                                RenderHashStream.WriteCurve(writer, array);
                             }
                         }
                         foreach(var curve in curves) {
                             writer.Write(curve.Item1);
-                            foreach(var v in curve.Item2) {
-                                writer.Write(v);
-                            }
+                            RenderHashStream.WriteCurve(writer, curve.Item2);
                         }
                     }
-                    return XXH64.DigestOf(stream.ToArray());
+                    return stream.Digest();
                 }
             }
         }
@@ -663,13 +700,16 @@ namespace OpenUtau.Core.Render {
         public void AddCacheFile(string file) {
             if (string.IsNullOrWhiteSpace(file)) return;
             var filename = Path.GetFileNameWithoutExtension(file);
-            if (!cacheFiles.Contains(filename)) {
-                cacheFiles.Add(filename);
-            }
+            lock (cacheFiles) cacheFiles.Add(filename);
         }
 
         public void DeleteCacheFiles() {
-            foreach (var filename in cacheFiles) {
+            string[] filenames;
+            lock (cacheFiles) {
+                filenames = [.. cacheFiles];
+                cacheFiles.Clear();
+            }
+            foreach (var filename in filenames) {
                 var files = Directory.EnumerateFiles(PathManager.Inst.CachePath, $"{filename}*");
                 foreach (var file in files) {
                     try {
@@ -679,7 +719,6 @@ namespace OpenUtau.Core.Render {
                     }
                 }
             }
-            cacheFiles.Clear();
 
             if (singer is ClassicSinger cSinger && cSinger.Frqs != null) {
                 foreach (var oto in phones.Select(p => p.oto).Distinct()) {

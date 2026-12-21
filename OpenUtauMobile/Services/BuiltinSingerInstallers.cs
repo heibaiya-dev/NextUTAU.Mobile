@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Immutable;
-using System.Text;
+using OpenUtau.Classic;
+using OpenUtauMobile.Helpers;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -20,6 +21,7 @@ namespace OpenUtauMobile.Services
         /// <summary>内置入口独立于插件注册、排序和生命周期。</summary>
         public static ImmutableArray<BuiltinSingerInstaller> All =>
         [
+            new("builtin:quick", L.S("SingerSetup.Quick"), "", [".zip", ".rar", ".uar", ".7z"]),
             new("builtin:utau", "UTAU", "utau", [".zip", ".rar", ".uar"]),
             new("builtin:diffsinger", "DiffSinger", "diffsinger", [".zip", ".rar", ".uar"]),
             new("builtin:enunu", "ENUNU", "enunu", [".zip", ".rar", ".uar"]),
@@ -29,11 +31,11 @@ namespace OpenUtauMobile.Services
 
         /// <summary>沿用桌面解包规则，通过会话暂存与文件变更记录提供取消和回滚。</summary>
         public static async Task InstallAsync(BuiltinSingerInstaller installer, string source,
-            string singerType, Encoding archiveEncoding, Encoding textEncoding,
+            VoicebankAnalysis? analysis, bool allowIncomplete,
             IProgress<(double Percent, string Message)> progress, CancellationToken cancellationToken = default)
         {
             BuiltinSingerInstallTransaction transaction = new(progress);
-            await Task.Run(() => transaction.RunAsync(installer, source, singerType, archiveEncoding, textEncoding, cancellationToken), cancellationToken);
+            await Task.Run(() => transaction.RunAsync(installer, source, analysis, allowIncomplete, cancellationToken), cancellationToken);
         }
     }
 }

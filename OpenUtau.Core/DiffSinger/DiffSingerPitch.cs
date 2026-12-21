@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using K4os.Hash.xxHash;
 using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
 
@@ -66,14 +65,17 @@ namespace OpenUtau.Core.DiffSinger
                 throw new Exception("Configuration key \"linguistic\" is null.");
             }
             var linguisticModelPath = Path.Join(rootPath, dsConfig.linguistic);
-            var linguisticModelBytes = File.ReadAllBytes(linguisticModelPath);
-            linguisticHash = XXH64.DigestOf(linguisticModelBytes);
-            linguisticModel = Onnx.getInferenceSession(linguisticModelBytes);
             var pitchModelPath = Path.Join(rootPath, dsConfig.pitch);
-            pitchModel = Onnx.getInferenceSession(pitchModelPath);
             frameMs = 1000f * dsConfig.hop_size / dsConfig.sample_rate;
             //Load g2p
             g2p = LoadG2p(rootPath);
+            linguisticModel = DiffSingerInference.Load(linguisticModelPath, out linguisticHash);
+            try {
+                pitchModel = Onnx.getInferenceSession(pitchModelPath);
+            } catch {
+                linguisticModel.Dispose();
+                throw;
+            }
         }
 
         protected IG2p LoadG2p(string rootPath) {
@@ -160,8 +162,10 @@ namespace OpenUtau.Core.DiffSinger
                 ? new DiffSingerCache(linguisticHash, linguisticInputs)
                 : null;
             var linguisticOutputs = linguisticCache?.Load();
+            // 下游模型会直接读取编码器张量，直到本次预测结束再释放原生输出。
+            using var nativeLinguistic = linguisticOutputs == null ? linguisticModel.Run(linguisticInputs) : null;
             if (linguisticOutputs is null) {
-                linguisticOutputs = linguisticModel.Run(linguisticInputs).Cast<NamedOnnxValue>().ToList();
+                linguisticOutputs = [.. nativeLinguistic!];
                 if (!fastRealtime) {
                     linguisticCache?.Save(linguisticOutputs);
                     phrase.AddCacheFile(linguisticCache?.Filename);
@@ -319,7 +323,7 @@ namespace OpenUtau.Core.DiffSinger
             }
 
             Onnx.VerifyInputNames(pitchModel, pitchInputs);
-            var pitchOutputs = pitchModel.Run(pitchInputs);
+            using var pitchOutputs = pitchModel.Run(pitchInputs);
             var pitch_out = pitchOutputs.First().AsTensor<float>().ToArray();
             var pitchEnd = phrase.timeAxis.MsPosToTickPos(startMs + (totalFrames - 1) * frameMs) - phrase.position;
             if(pitchEnd<=phrase.duration){

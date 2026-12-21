@@ -28,7 +28,7 @@ namespace OpenUtau.Core.Render {
 
         public void Complete(int n, string info) {
             Interlocked.Add(ref completed, n);
-            Notify(completed * 100.0 / total, info);
+            Notify(total <= 0 ? 0 : completed * 100.0 / total, info);
         }
 
         public void Clear() {
@@ -77,9 +77,16 @@ namespace OpenUtau.Core.Render {
         public long timestamp;
         public int trackNo;
         public RenderPhrase[] phrases;
-        // Parallel to phrases: the phrase placement in the 44.1 kHz transport domain.
-        public double[] phraseOffsetMs;
-        public double[] phraseEstimatedLengthMs;
+        /// <summary>复用乐句快照的布局，保留原来按整个分片起止范围筛选的规则。</summary>
+        public bool Intersects(double startMs, double endMs) {
+            bool afterStart = false, beforeEnd = double.IsPositiveInfinity(endMs);
+            foreach (var phrase in phrases) {
+                afterStart |= phrase.Layout.EndMs > startMs;
+                beforeEnd |= phrase.Layout.StartMs < endMs;
+                if (afterStart && beforeEnd) return true;
+            }
+            return false;
+        }
         // Phrases finished in the current render pass. The request is freshly created
         // per pass, so plain per-pass state is safe.
         public int completedPhrases = 0;
@@ -93,8 +100,7 @@ namespace OpenUtau.Core.Render {
         readonly UVoicePart focusPart;
         readonly int focusTick;
 
-        static readonly System.Collections.Concurrent.ConcurrentDictionary<string, float[]> XsyBlendCache =
-            new System.Collections.Concurrent.ConcurrentDictionary<string, float[]>();
+        static readonly CrossSynthCache XsyBlendCache = new(32L * 1024 * 1024);
 
         public RenderEngine(
             UProject project,
@@ -135,9 +141,7 @@ namespace OpenUtau.Core.Render {
             // 保留可实时更新的轨道节点，效果器旁路时直接使用干声。
             var trackOutputs = new List<ISignalSource>();
             var requests = PrepareRequests(includeMuted: !wait)
-                .Where(request => request.phrases.Length > 0
-                    && request.phraseOffsetMs.Zip(request.phraseEstimatedLengthMs, (o, l) => o + l).Max() > startMs
-                    && (double.IsPositiveInfinity(endMs) || request.phraseOffsetMs.Min() < endMs))
+                .Where(request => request.Intersects(startMs, endMs))
                 .ToArray();
             // Session: specs for every voice phrase plus every loaded wave part.
             var specs = new List<MixPlanner.SlotSpec>();
@@ -145,10 +149,9 @@ namespace OpenUtau.Core.Render {
                 for (int i = 0; i < request.phrases.Length; ++i) {
                     specs.Add(new MixPlanner.SlotSpec(
                         request.part, request.trackNo, request.phrases[i].hash,
-                        request.phraseOffsetMs[i], request.phraseEstimatedLengthMs[i], 1));
+                        request.phrases[i].Layout.StartMs, request.phrases[i].Layout.EstimatedMs, 1));
                 }
             }
-            Dictionary<UWavePart, (double offsetMs, double estimatedLengthMs, int channels, float[] pcm)> waveTrims = null;
             foreach (var part in project.parts.OfType<UWavePart>()) {
                 if (trackNo != -1 && part.trackNo != trackNo) {
                     continue;
@@ -156,31 +159,16 @@ namespace OpenUtau.Core.Render {
                 if (part.Samples == null) {
                     continue;
                 }
-                var trim = part.GetTrimmedSamples(project);
-                if (waveTrims == null) {
-                    waveTrims = new Dictionary<UWavePart, (double offsetMs, double estimatedLengthMs, int channels, float[] pcm)>();
-                }
-                waveTrims[part] = trim;
-                specs.Add(new MixPlanner.SlotSpec(part, part.trackNo, 0, trim.offsetMs, trim.estimatedLengthMs, trim.channels));
+                specs.Add(planner.PrepareWave(part, project));
             }
             planner.BeginSession(specs);
+            bool hasSolo = project.SoloTrackExist;
             for (int i = 0; i < project.tracks.Count; ++i) {
                 if (trackNo != -1 && trackNo != i) {
                     continue;
                 }
                 var track = project.tracks[i];
-                // Publish this track's wave parts on the setup thread, before
-                // playback can read the slots.
-                if (waveTrims != null) {
-                    foreach (var wave in waveTrims.Keys) {
-                        if (wave.trackNo != i) {
-                            continue;
-                        }
-                        var trim = waveTrims[wave];
-                        planner.RegisterWavePcm(wave, trim.offsetMs, trim.estimatedLengthMs, trim.channels, trim.pcm);
-                    }
-                }
-                var channel = mixer.WrapTrack(planner.GetTrackSource(i), track);
+                var channel = mixer.WrapTrack(planner.GetTrackSource(i), track, hasSolo);
                 faders.Add(channel.Fader);
                 ISignalSource trackOut = channel;
                 // 电平采样必须位于轨道效果器之后、总线累加之前。
@@ -213,9 +201,8 @@ namespace OpenUtau.Core.Render {
             if (wait) {
                 task.Wait();
             }
-            // 整曲导出使用相同总线；播放则在加入节拍器后再挂载总线。
+            // 保留 applyMaster 参数兼容调用方。当前总线固定为单位增益、无效果，直接使用轨道和。
             var resultMix = new WaveMix(trackOutputs);
-            if (applyMaster) resultMix = new WaveMix(new[] { mixer.WrapMaster(resultMix) });
             return Tuple.Create(resultMix, faders);
         }
 
@@ -232,34 +219,35 @@ namespace OpenUtau.Core.Render {
                 for (int i = 0; i < request.phrases.Length; ++i) {
                     specs.Add(new MixPlanner.SlotSpec(
                         request.part, request.trackNo, request.phrases[i].hash,
-                        request.phraseOffsetMs[i], request.phraseEstimatedLengthMs[i], 1));
+                        request.phrases[i].Layout.StartMs, request.phrases[i].Layout.EstimatedMs, 1));
                 }
             }
             planner.BeginSession(specs);
-            Enumerable.Range(0, requests.Max(req => req.trackNo) + 1)
-                .Select(trackNo => requests.Where(req => req.trackNo == trackNo).ToArray())
-                .ToList()
-                .ForEach(trackRequests => {
-                    if (trackRequests.Length == 0) {
-                        trackMixes.Add(null);
-                    } else {
-                        RenderRequests(trackRequests, newCancellation, false, planner);
-                        trackMixes.Add(planner.GetTrackSource(trackRequests[0].trackNo));
-                    }
-                });
+            // 分轨导出只按轨号分组一次。保留空轨占位和各轨内原有的请求顺序。
+            var byTrack = requests.ToLookup(request => request.trackNo);
+            int lastTrack = requests.Max(request => request.trackNo);
+            for (int number = 0; number <= lastTrack; number++)
+            {
+                if (!byTrack.Contains(number))
+                {
+                    trackMixes.Add(null);
+                    continue;
+                }
+                RenderRequests([.. byTrack[number]], newCancellation, false, planner);
+                trackMixes.Add(planner.GetTrackSource(number));
+            }
             return trackMixes;
         }
 
         // for pre render
         public void PreRenderProject(ref CancellationTokenSource cancellation, MixPlanner planner) {
             var newCancellation = ReplaceRenderCancellation(ref cancellation);
-            Task.Run(() => {
+            _ = Task.Run(async () => {
                 try {
-                    Thread.Sleep(200);
-                    if (newCancellation.Token.IsCancellationRequested) {
-                        return;
-                    }
+                    await Task.Delay(200, newCancellation.Token).ConfigureAwait(false);
                     RenderRequests(PrepareRequests(), newCancellation, false, planner);
+                } catch (OperationCanceledException) when (newCancellation.IsCancellationRequested) {
+                    // 连续编辑只处理最后一次请求，不让等待中的任务阻塞线程池。
                 } catch (Exception e) {
                     if (!newCancellation.IsCancellationRequested) {
                         Log.Error(e, "Failed to pre-render.");
@@ -301,13 +289,6 @@ namespace OpenUtau.Core.Render {
                         .Where(phrase => phrase.end > startTick && (endTick == -1 || phrase.position < endTick))
                         .ToArray();
                 }
-                request.phraseOffsetMs = new double[request.phrases.Length];
-                request.phraseEstimatedLengthMs = new double[request.phrases.Length];
-                for (var i = 0; i < request.phrases.Length; i++) {
-                    var layout = request.phrases[i].renderer.Layout(request.phrases[i]);
-                    request.phraseOffsetMs[i] = layout.positionMs - layout.leadingMs;
-                    request.phraseEstimatedLengthMs[i] = layout.estimatedLengthMs;
-                }
             }
             return requests;
         }
@@ -320,17 +301,18 @@ namespace OpenUtau.Core.Render {
             if (requests.Length == 0 || cancellation.IsCancellationRequested) {
                 return;
             }
-            var tuples = new List<(RenderPhrase phrase, double offsetMs, double estimatedLengthMs, RenderPartRequest request)>();
+            var tupleArray = new (RenderPhrase phrase, double offsetMs, double estimatedLengthMs, RenderPartRequest request)[requests.Sum(r => r.phrases.Length)];
+            int next = 0;
             foreach (var req in requests) {
                 // Account for first load, which has no RenderPhrases.
                 if (req.phrases.Length > 0) {
                     DocManager.Inst.PostOnUIThread(() => DocManager.Inst.ExecuteCmd(new RebuildPhraseBlocksNotification(req.part)));
                 }
                 for (int i = 0; i < req.phrases.Length; ++i) {
-                    tuples.Add((req.phrases[i], req.phraseOffsetMs[i], req.phraseEstimatedLengthMs[i], req));
+                    var phrase = req.phrases[i];
+                    tupleArray[next++] = (phrase, phrase.Layout.StartMs, phrase.Layout.EstimatedMs, req);
                 }
             }
-            var tupleArray = tuples.ToArray();
             if (tupleArray.Length == 0) {
                 return;
             }
@@ -352,6 +334,21 @@ namespace OpenUtau.Core.Render {
                 }
                 var phrase = tuple.phrase;
                 var request = tuple.request;
+                // 回放会话已经从同一分片的 PCM 缓存装入就绪槽。只复用完全由乐句键决定的内置渲染结果。
+                // 其他渲染器还可能依赖推理步数、声库文件、外部服务或实时曲线，保留各自的校验路径。
+                bool useXsy = phrase.xsy != null && phrase.xsy.Any(x => x > 0);
+                if (playing && !useXsy && !phrase.renderer.SupportsRealCurve &&
+                        phrase.renderer is SineRenderer or WorldlineRenderer or Vogen.VogenRenderer &&
+                        planner.TryGetPhrasePcm(request.part, phrase.hash, out var cached) &&
+                        cached.channels == 1 && cached.pcm.Length > 0) {
+                    progress.Complete(phrase.phones.Length, string.Empty);
+                    DocManager.Inst.ExecuteCmd(new PhraseRenderStateNotification(request.part, phrase, true));
+                    if (++request.completedPhrases == request.phrases.Length) {
+                        planner.MarkPartComplete(request.part, request.phrases.Select(p => p.hash));
+                        DocManager.Inst.ExecuteCmd(new PartRenderedNotification(request.part));
+                    }
+                    continue;
+                }
                 RealCurveUpdate[]? publishedUpdates = null;
                 var renderEvents = phrase.renderer.SupportsRealCurve
                     ? new RenderPhraseEvents(realCurves => {
@@ -359,7 +356,6 @@ namespace OpenUtau.Core.Render {
                     })
                     : null;
 
-                bool useXsy = phrase.xsy != null && phrase.xsy.Any(x => x > 0);
                 if (!useXsy) {
                     var task = phrase.renderer.Render(phrase, progress, request.trackNo, cancellation, true, renderEvents);
                     task.Wait();
@@ -404,11 +400,13 @@ namespace OpenUtau.Core.Render {
                                     : Math.Clamp(phrase.xsy.Last() / 100f, 0f, 1f);
                             }
                         }
-                        blended = CrossSynthDSP.StftBlend(samplesA, samplesB, frameRatios);
-                        if (XsyBlendCache.Count > 1024) {
-                            XsyBlendCache.Clear();
+                        try {
+                            blended = CrossSynthDSP.Blend(samplesA, samplesB, frameRatios, cancellation.Token);
+                        } catch (OperationCanceledException) when (cancellation.IsCancellationRequested) {
+                            break;
                         }
-                        XsyBlendCache[xsyKey] = blended;
+                        if (cancellation.IsCancellationRequested) break;
+                        XsyBlendCache.Put(xsyKey, blended);
                     }
                     planner.RegisterPcm(request.part, phrase.hash, tuple.offsetMs, tuple.estimatedLengthMs, 1, blended);
                 }

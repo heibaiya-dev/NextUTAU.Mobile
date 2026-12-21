@@ -21,6 +21,8 @@ namespace OpenUtau.Classic {
         public string OtherInfo;
         public string DefaultPhonemizer;
         public Encoding TextFileEncoding;
+        /// <summary>旧安装器把默认编码写入所有文件，读取旧包时允许探测实际为 UTF-8 的 OTO。</summary>
+        internal bool ProbeLegacyOtos = true;
         public USingerType SingerType = USingerType.Classic;
         public List<OtoSet> OtoSets = new List<OtoSet>();
         public List<Subbank> Subbanks = new List<Subbank>();
@@ -58,6 +60,9 @@ namespace OpenUtau.Classic {
     public class OtoSet {
         public string File;
         public string Name;
+        /// <summary>保留单个 OTO 的解码方式和显式声明，以便编辑后原样写回。</summary>
+        internal Encoding? SourceEncoding;
+        internal bool HasCharsetHeader;
         public List<Oto> Otos = new List<Oto>();
 
         public override string ToString() {

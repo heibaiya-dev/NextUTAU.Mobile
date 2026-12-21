@@ -6,7 +6,7 @@ using Avalonia.Media;
 using OpenUtau.Core.Editing;
 
 namespace OpenUtauMobile.NextTuning {
-    /// <summary>绘制第一个可处理音符的实际 PITD 偏移，固定纵向比例以便对比不同力度。</summary>
+    /// <summary>绘制音高或张力相对默认值的偏移。相同参数类型使用相同纵向比例。</summary>
     public sealed class PitchPreviewPlot : Control {
         public static readonly StyledProperty<SmartPitchPreview?> PreviewProperty =
             AvaloniaProperty.Register<PitchPreviewPlot, SmartPitchPreview?>(nameof(Preview));
@@ -14,12 +14,15 @@ namespace OpenUtauMobile.NextTuning {
             AvaloniaProperty.Register<PitchPreviewPlot, IBrush?>(nameof(Ink));
         public static readonly StyledProperty<IBrush?> GridInkProperty =
             AvaloniaProperty.Register<PitchPreviewPlot, IBrush?>(nameof(GridInk));
+        public static readonly StyledProperty<bool> IsTensionProperty =
+            AvaloniaProperty.Register<PitchPreviewPlot, bool>(nameof(IsTension));
+        public bool IsTension { get => GetValue(IsTensionProperty); set => SetValue(IsTensionProperty, value); }
 
         public SmartPitchPreview? Preview { get => GetValue(PreviewProperty); set => SetValue(PreviewProperty, value); }
         public IBrush? Ink { get => GetValue(InkProperty); set => SetValue(InkProperty, value); }
         public IBrush? GridInk { get => GetValue(GridInkProperty); set => SetValue(GridInkProperty, value); }
 
-        static PitchPreviewPlot() => AffectsRender<PitchPreviewPlot>(PreviewProperty, InkProperty, GridInkProperty);
+        static PitchPreviewPlot() => AffectsRender<PitchPreviewPlot>(PreviewProperty, InkProperty, GridInkProperty, IsTensionProperty);
 
         /// <summary>只在曲线、尺寸或主题改变时重绘，图形不占用动画定时器。</summary>
         public override void Render(DrawingContext context) {
@@ -37,7 +40,7 @@ namespace OpenUtauMobile.NextTuning {
             context.DrawLine(grid, new Point(0, mid), new Point(width, mid));
 
             int start = preview.Points[0].Tick, span = Math.Max(1, preview.Points[^1].Tick - start);
-            double scale = (mid - 4) / Math.Max(80, preview.PeakCents);
+            double scale = (mid - 4) / Math.Max(IsTension ? 40 : 80, preview.PeakCents);
             List<Point> line = new(preview.Points.Count);
             Point peak = default;
             foreach (var (tick, cents) in preview.Points) {

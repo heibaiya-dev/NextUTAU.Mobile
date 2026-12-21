@@ -67,7 +67,7 @@ namespace OpenUtau.Core.Vogen {
                     if (File.Exists(wavPath)) {
                         try {
                             using (var waveStream = Wave.OpenFile(wavPath)) {
-                                result.samples = Wave.GetSamples(waveStream.ToSampleProvider().ToMono(1, 0));
+                                result.samples = Wave.GetMonoSamples(waveStream);
                             }
                         } catch (Exception e) {
                             Log.Error(e, "Failed to render.");

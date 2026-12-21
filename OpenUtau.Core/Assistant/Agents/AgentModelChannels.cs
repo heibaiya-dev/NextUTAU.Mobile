@@ -7,8 +7,19 @@ using System.Text.Json.Serialization;
 using OpenUtau.Core.Util;
 
 namespace OpenUtau.Core.Assistant.Agents {
+    /// <summary>渠道用于提交模型请求的 API 类型。</summary>
+    public enum AgentRequestType {
+        Auto,
+        ChatCompletions,
+        Responses,
+    }
+
     public sealed record AgentModelChannel(string Id, string Name, string Endpoint, bool Enabled = true,
         bool AllowAnonymous = false, string ProtectedKey = "", string KeyEnvironment = "") {
+        /// <summary>自动识别兼容未设置请求类型的旧渠道。</summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public AgentRequestType RequestType { get; init; }
+
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string? YegouGroupId { get; init; }
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -39,6 +50,7 @@ namespace OpenUtau.Core.Assistant.Agents {
         internal AgentModelConfiguration Resolve(AgentModelConfiguration model, string key) {
             return AgentModelProfile.FillLegacy(model) with {
                 Endpoint = Endpoint, Provider = Name, ApiKey = key, ChannelId = Id,
+                RequestType = RequestType,
                 YegouGroupId = YegouGroupId, YegouAccount = YegouAccount,
                 Enabled = model.Enabled && Enabled, AllowAnonymous = AllowAnonymous,
             };

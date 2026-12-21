@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.InteropServices;
+using OpenUtau.Core.Render;
 using OpenUtau.Core.SignalChain;
 using OpenUtau.Core.Ustx;
 using OpenUtau.Core.Util;
@@ -23,18 +25,19 @@ namespace OpenUtau.Core {
     ///
     /// Thread model: every mutating method takes a short lock (callers are the
     /// render-setup thread, the render loop, and the UI scheduler). The audio
-    /// callback never takes the lock — it reads the volatile slot arrays published
-    /// by the rebuilds. PCM crosses into the planner only as a frozen/owned array.
+    /// callback never takes the lock — it reads a single published slot index.
+    /// PCM crosses into the planner only as a frozen/owned array.
     /// </summary>
     public sealed class MixPlanner {
         // ==================== cache ====================
 
-        private sealed class CachedPcm {
-            public Frozen<float> pcm;
-            public double posMs;
-            public double durMs;
-            public int channels;
-        }
+        /// <summary>与 GetTrimmedSamples 的采样取整保持一致；变速和移动都可能改变实际帧数。</summary>
+        internal sealed record WaveKey(float[] Source, int Rate, int Channels,
+            int SkipFrames, int TrimFrames, int FadeInFrames, int FadeOutFrames);
+
+        /// <summary>冻结后的样本及其最新位置。只有伴奏缓存需要保存裁剪参数。</summary>
+        internal sealed record CachedPcm(Frozen<float> pcm, double posMs, double durMs, int channels,
+            WaveKey? Wave = null);
 
         private readonly Dictionary<UPart, Dictionary<ulong, CachedPcm>> cache =
             new Dictionary<UPart, Dictionary<ulong, CachedPcm>>();
@@ -52,6 +55,7 @@ namespace OpenUtau.Core {
             public readonly double OffsetMs;
             public readonly double EstimatedLengthMs;
             public readonly int Channels;
+            internal readonly CachedPcm? PreparedWave;
 
             public SlotSpec(UPart part, int trackNo, ulong phraseHash,
                     double offsetMs, double estimatedLengthMs, int channels) {
@@ -61,36 +65,35 @@ namespace OpenUtau.Core {
                 OffsetMs = offsetMs;
                 EstimatedLengthMs = estimatedLengthMs;
                 Channels = channels;
+                PreparedWave = null;
+            }
+
+            internal SlotSpec(UWavePart part, CachedPcm wave)
+                : this(part, part.trackNo, 0, wave.posMs, wave.durMs, wave.channels)
+            {
+                PreparedWave = wave;
             }
         }
 
         private sealed class PartSession {
-            public readonly UPart part;
-            public int trackNo;
-
-            public PartSession(UPart part, int trackNo) {
-                this.part = part;
-                this.trackNo = trackNo;
-            }
-            // Parallel to <see cref="samples"/>: the placement of each slot.
-            public readonly List<(ulong hash, double offsetMs, double estimatedLengthMs, int channels)> specs =
-                new List<(ulong, double, double, int)>();
+            public readonly TrackState track;
+            public PartSession(TrackState track) => this.track = track;
+            // 相同内容可以出现在多个位置。按插入顺序反向链接，常见的唯一键不单独分配列表。
+            public int TrackOffset;
+            public readonly Dictionary<ulong, int> LastSlot = [];
+            public readonly List<(int previous, double offsetMs, double estimatedLengthMs, int channels)> specs = [];
             public readonly List<SampleSlot> samples = new List<SampleSlot>();
         }
 
         private sealed class TrackState {
-            public readonly int TrackNo;
+            public readonly List<PartSession> Parts = [];
+            public int SlotCount;
             public readonly SlotMixSource Source = new SlotMixSource();
-
-            public TrackState(int trackNo) {
-                TrackNo = trackNo;
-            }
         }
 
         private readonly object lockObj = new object();
-        private List<PartSession> sessionParts; // null: no active session
+        private readonly Dictionary<UPart, PartSession> sessionParts = new(ReferenceEqualityComparer.Instance);
         private readonly Dictionary<int, TrackState> tracks = new Dictionary<int, TrackState>();
-        private readonly List<TrackState> trackOrder = new List<TrackState>();
         // Parts whose last render pass finished every phrase, with the phrase hashes
         // that completion covered. Content-keyed: edited phrases are no longer in the
         // set, so the part reads as unrendered again.
@@ -99,27 +102,66 @@ namespace OpenUtau.Core {
         // ==================== session setup ====================
 
         /// <summary>
+        /// 重播时复用已裁剪的只读伴奏。源数组替换、裁剪或淡化变化才重新复制，
+        /// 位置和时长始终取本次工程值。大数组复制在计划锁外进行，与槽位一起发布。
+        /// </summary>
+        internal SlotSpec PrepareWave(UWavePart part, UProject project)
+        {
+            TimeAxis axis = project.timeAxis;
+            WaveKey Capture()
+            {
+                int rate = part.sampleRate;
+                int Frames(double ms) => (int)(ms * rate / 1000);
+                return new WaveKey(part.Samples, rate, part.channels,
+                    Frames(part.GetSkipMs(project)), Frames(part.GetTrimMs(project)),
+                    Frames(axis.MsBetweenTickPos(part.position, part.position + part.fadein)),
+                    Frames(axis.MsBetweenTickPos(part.End - part.fadeout, part.End)));
+            }
+            WaveKey key = Capture();
+            Frozen<float>? samples = null;
+            lock (lockObj)
+            {
+                if (TryGetCache(part, 0, out CachedPcm previous) && previous.Wave == key)
+                {
+                    samples = previous.pcm;
+                }
+            }
+            if (samples == null)
+            {
+                var trimmed = part.GetTrimmedSamples(project);
+                // 长音频复制期间若源文件或裁剪设置发生变化，本次结果不参与下次复用。
+                bool stable = key == Capture() && ReferenceEquals(axis, project.timeAxis);
+                return new SlotSpec(part, new CachedPcm(trimmed.pcm.Freeze(), trimmed.offsetMs,
+                    trimmed.estimatedLengthMs, trimmed.channels, stable ? key : null));
+            }
+            double offset = axis.TickPosToMsPos(part.position);
+            return new SlotSpec(part, new CachedPcm(samples, offset,
+                axis.TickPosToMsPos(part.End) - offset, key.Channels, key));
+        }
+
+        /// <summary>
         /// Starts a playback session. Every spec becomes a slot: Ready with cached
         /// pcm when the cache holds the (part, hash) entry, Pending otherwise.
         /// </summary>
         public void BeginSession(IReadOnlyList<SlotSpec> specs) {
             lock (lockObj) {
-                trackOrder.Clear();
                 tracks.Clear();
-                sessionParts = new List<PartSession>();
-                var partByRef = new Dictionary<UPart, PartSession>();
+                sessionParts.Clear();
                 foreach (var spec in specs) {
                     if (!tracks.TryGetValue(spec.TrackNo, out var track)) {
-                        track = new TrackState(spec.TrackNo);
+                        track = new TrackState();
                         tracks[spec.TrackNo] = track;
-                        trackOrder.Add(track);
                     }
-                    if (!partByRef.TryGetValue(spec.Part, out var part)) {
-                        part = new PartSession(spec.Part, spec.TrackNo);
-                        partByRef[spec.Part] = part;
-                        sessionParts.Add(part);
+                    if (!sessionParts.TryGetValue(spec.Part, out var part)) {
+                        part = new PartSession(track);
+                        sessionParts[spec.Part] = part;
+                        track.Parts.Add(part);
                     }
-                    part.specs.Add((spec.PhraseHash, spec.OffsetMs, spec.EstimatedLengthMs, spec.Channels));
+                    part.track.SlotCount++;
+                    int previous = part.LastSlot.TryGetValue(spec.PhraseHash, out int last) ? last : -1;
+                    part.LastSlot[spec.PhraseHash] = part.specs.Count;
+                    part.specs.Add((previous, spec.OffsetMs, spec.EstimatedLengthMs, spec.Channels));
+                    if (spec.PreparedWave != null) Store(spec.Part, 0, spec.PreparedWave);
                     SampleSlot slot;
                     if (TryGetCache(spec.Part, spec.PhraseHash, out var cached)) {
                         slot = new SampleSlot(spec.OffsetMs, spec.EstimatedLengthMs, spec.Channels,
@@ -129,7 +171,7 @@ namespace OpenUtau.Core {
                     }
                     part.samples.Add(slot);
                 }
-                RebuildAll();
+                foreach (var track in tracks.Values) PublishTrackSlots(track);
             }
         }
 
@@ -140,9 +182,8 @@ namespace OpenUtau.Core {
         public SlotMixSource GetTrackSource(int trackNo) {
             lock (lockObj) {
                 if (!tracks.TryGetValue(trackNo, out var track)) {
-                    track = new TrackState(trackNo);
+                    track = new TrackState();
                     tracks[trackNo] = track;
-                    trackOrder.Add(track);
                     track.Source.SetSlots(Array.Empty<SampleSlot>());
                 }
                 return track.Source;
@@ -158,17 +199,22 @@ namespace OpenUtau.Core {
         /// </summary>
         public void RegisterPcm(UPart part, ulong phraseHash,
                 double posMs, double durMs, int channels, float[] pcm) {
+            Frozen<float> frozen = pcm.Freeze();
             lock (lockObj) {
-                Frozen<float> frozen = pcm.Freeze();
-                if (!cache.TryGetValue(part, out var partCache)) {
-                    partCache = new Dictionary<ulong, CachedPcm>();
-                    cache[part] = partCache;
-                }
-                partCache[phraseHash] = new CachedPcm { pcm = frozen, posMs = posMs, durMs = durMs, channels = channels };
-                if (sessionParts != null) {
-                    RebuildPartSlots(part, phraseHash, frozen);
-                }
+                Store(part, phraseHash, new CachedPcm(frozen, posMs, durMs, channels));
+                UpdateSlots(part, phraseHash, frozen, SlotState.Ready);
             }
+        }
+
+        /// <summary>由持有计划锁的调用方发布缓存。</summary>
+        private void Store(UPart part, ulong hash, CachedPcm placement)
+        {
+            if (!cache.TryGetValue(part, out var partCache))
+            {
+                partCache = [];
+                cache.Add(part, partCache);
+            }
+            partCache[hash] = placement;
         }
 
         /// <summary>Publishes a wave part's trimmed pcm (hash 0).</summary>
@@ -187,22 +233,7 @@ namespace OpenUtau.Core {
                 if (cache.TryGetValue(part, out var partCache)) {
                     partCache.Remove(phraseHash);
                 }
-                if (sessionParts != null) {
-                    for (int p = 0; p < sessionParts.Count; ++p) {
-                        var ps = sessionParts[p];
-                        if (!ReferenceEquals(ps.part, part)) {
-                            continue;
-                        }
-                        for (int i = 0; i < ps.samples.Count; ++i) {
-                            if (ps.specs[i].hash == phraseHash) {
-                                var spec = ps.specs[i];
-                                ps.samples[i] = new SampleSlot(spec.offsetMs, spec.estimatedLengthMs, spec.channels,
-                                    null, SlotState.Failed);
-                            }
-                        }
-                    }
-                    RebuildAll();
-                }
+                UpdateSlots(part, phraseHash, null, SlotState.Failed);
             }
         }
 
@@ -215,19 +246,7 @@ namespace OpenUtau.Core {
             lock (lockObj) {
                 cache.Remove(part);
                 completeParts.Remove(part);
-                if (sessionParts != null) {
-                    for (int p = 0; p < sessionParts.Count; ++p) {
-                        var ps = sessionParts[p];
-                        if (!ReferenceEquals(ps.part, part)) {
-                            continue;
-                        }
-                        for (int i = 0; i < ps.samples.Count; ++i) {
-                            var spec = ps.specs[i];
-                            ps.samples[i] = new SampleSlot(spec.offsetMs, spec.estimatedLengthMs, spec.channels);
-                        }
-                    }
-                    RebuildAll();
-                }
+                UpdateSlots(part, null, null, SlotState.Pending);
             }
         }
 
@@ -236,9 +255,8 @@ namespace OpenUtau.Core {
             lock (lockObj) {
                 cache.Clear();
                 completeParts.Clear();
-                sessionParts = null;
+                sessionParts.Clear();
                 tracks.Clear();
-                trackOrder.Clear();
             }
         }
 
@@ -262,19 +280,11 @@ namespace OpenUtau.Core {
         /// </summary>
         public bool IsPartReady(UPart part, IEnumerable<ulong> currentHashes = null) {
             lock (lockObj) {
-                if (sessionParts != null) {
-                    for (int p = 0; p < sessionParts.Count; ++p) {
-                        var ps = sessionParts[p];
-                        if (!ReferenceEquals(ps.part, part)) {
-                            continue;
-                        }
-                        foreach (var s in ps.samples) {
-                            if (s.State != SlotState.Ready) {
-                                return false;
-                            }
-                        }
-                        return true;
+                if (sessionParts.TryGetValue(part, out var ps)) {
+                    foreach (var slot in ps.samples) {
+                        if (slot.State != SlotState.Ready) return false;
                     }
+                    return true;
                 }
                 if (currentHashes == null) {
                     return false;
@@ -296,6 +306,26 @@ namespace OpenUtau.Core {
         }
 
         // ==================== readers (UI / DAW) ====================
+
+        /// <summary>一次读取整个片段的渲染状态，避免逐乐句加锁，也不在锁内调用渲染器。</summary>
+        internal PhraseView[] CapturePhrases(UVoicePart part, out bool ready)
+        {
+            var phrases = part.renderPhrases;
+            var views = new PhraseView[phrases.Count];
+            ready = views.Length != 0;
+            lock (lockObj)
+            {
+                cache.TryGetValue(part, out var partCache);
+                for (int i = 0; i < views.Length; i++)
+                {
+                    var phrase = phrases[i];
+                    bool rendered = partCache?.ContainsKey(phrase.hash) == true;
+                    ready &= rendered;
+                    views[i] = new PhraseView(phrase.hash, phrase.Layout, rendered);
+                }
+            }
+            return views;
+        }
 
         /// <summary>
         /// Content lookup: the rendered pcm for one (part, phrase) pair, or the
@@ -347,40 +377,33 @@ namespace OpenUtau.Core {
             return cache.TryGetValue(part, out var partCache) && partCache.TryGetValue(phraseHash, out pcm);
         }
 
-        private void RebuildPartSlots(UPart part, ulong phraseHash, Frozen<float> frozen) {
-            for (int p = 0; p < sessionParts.Count; ++p) {
-                var ps = sessionParts[p];
-                if (!ReferenceEquals(ps.part, part)) {
-                    continue;
-                }
-                for (int i = 0; i < ps.samples.Count; ++i) {
-                    if (ps.specs[i].hash == phraseHash) {
-                        var spec = ps.specs[i];
-                        ps.samples[i] = new SampleSlot(spec.offsetMs, spec.estimatedLengthMs, spec.channels,
-                            frozen, SlotState.Ready);
-                    }
-                }
+        /// <summary>仅发布命中的轨道。同一音频可以放在多个位置，必须更新所有同键槽位。</summary>
+        private void UpdateSlots(UPart part, ulong? hash, Frozen<float>? data, SlotState state) {
+            if (!sessionParts.TryGetValue(part, out var session)) return;
+            int last = session.specs.Count - 1;
+            if (hash.HasValue && !session.LastSlot.TryGetValue(hash.Value, out last)) return;
+            int first = last;
+            for (int i = last; i >= 0; i = hash.HasValue ? session.specs[i].previous : i - 1)
+            {
+                first = i;
+                var spec = session.specs[i];
+                session.samples[i] = new SampleSlot(spec.offsetMs, spec.estimatedLengthMs, spec.channels, data, state);
             }
-            RebuildAll();
+            // 同键槽位一次发布。索引会在返回前复制引用，不保留会话列表的可写视图。
+            session.track.Source.ReplaceSlots(session.TrackOffset + first,
+                CollectionsMarshal.AsSpan(session.samples).Slice(first, last - first + 1));
         }
 
-        /// <summary>
-        /// Publishes a fresh slot array per track. Order within a track follows the
-        /// spec order (part order, then phrase order); a part's wave slot (hash 0,
-        /// added last by the engine) therefore comes after its phrases.
-        /// </summary>
-        private void RebuildAll() {
-            foreach (var track in trackOrder) {
-                var list = new List<SampleSlot>();
-                for (int p = 0; p < sessionParts.Count; ++p) {
-                    var ps = sessionParts[p];
-                    if (ps.trackNo != track.TrackNo) {
-                        continue;
-                    }
-                    list.AddRange(ps.samples);
-                }
-                track.Source.SetSlots(list.ToArray());
+        /// <summary>仅在会话开始时按原分片和乐句顺序建立完整索引，记录各分片的起点。</summary>
+        private static void PublishTrackSlots(TrackState track) {
+            var slots = new SampleSlot[track.SlotCount];
+            int offset = 0;
+            foreach (var part in track.Parts) {
+                part.TrackOffset = offset;
+                part.samples.CopyTo(slots, offset);
+                offset += part.samples.Count;
             }
+            track.Source.SetSlots(slots);
         }
     }
 }

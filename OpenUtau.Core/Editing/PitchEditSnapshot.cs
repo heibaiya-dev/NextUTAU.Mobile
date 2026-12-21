@@ -18,9 +18,28 @@ namespace OpenUtau.Core.Editing {
     /// <summary>只在界面线程抓取和提交。绘制与公式计算只读不可变的音符数据、时间轴和原曲线副本。</summary>
     internal sealed class PitchEditSnapshot {
         internal readonly record struct Note(UNote Source, int Start, int End, double Tone, bool Vibrato,
-                bool Selected, bool Overlaps) {
+                bool Selected, bool Overlaps, bool Extender, bool StandardBend, float BendEndMs) {
+            // 只加速原生的对称 80 ms 滑音。自由滑音、自定时长、多点和其他形状保留原来的走向。
+            internal static bool IsStandardBend(UNote note) => note.pitch is {
+                snapFirst: true, data: [{ X: -40, shape: PitchPointShape.io }, { X: 40, Y: 0 }]
+            };
+
+            /// <summary>只记录最后一次偏离谱面后回稳的时刻，防止自动尾颤覆盖用户画出的持音或收尾。</summary>
+            internal static float BendEnd(UNote note)
+            {
+                if (IsStandardBend(note) || note.pitch?.data is not { Count: > 0 } points) return 0;
+                if (points[^1].Y != 0) return float.PositiveInfinity;
+                for (int i = points.Count - 2; i >= 0; i--)
+                {
+                    if (points[i].Y != 0) return Math.Max(0, points[i + 1].X);
+                }
+                return 0;
+            }
+
             internal bool IsCurrent(UNote live) => ReferenceEquals(live, Source) && live.position == Start
-                && live.End == End && live.AdjustedTone == Tone && (live.vibrato is { length: > 0 }) == Vibrato;
+                && live.End == End && live.AdjustedTone == Tone && (live.vibrato is { length: > 0 }) == Vibrato
+                && (live.lyric?.StartsWith('+') == true) == Extender && IsStandardBend(live) == StandardBend
+                && BendEnd(live) == BendEndMs;
         }
 
         internal const int MaxTicks = 500_000;
@@ -38,6 +57,9 @@ namespace OpenUtau.Core.Editing {
         internal readonly UCurve? Original;
         internal readonly TimeAxis Axis;
         internal readonly Note[] Notes;
+        readonly string key;
+        internal readonly bool DrivenByGraph;
+        internal readonly bool UsesBend;
         internal readonly PitchPlaybackHint PlaybackHint;
         internal string PlaybackNotice => PlaybackHint switch {
             PitchPlaybackHint.Disconnected => " 当前表情图的音高输出未接入 PITD，播放不会使用这条线。",
@@ -46,9 +68,10 @@ namespace OpenUtau.Core.Editing {
         };
 
         internal PitchEditSnapshot(UProject project, UVoicePart part, IReadOnlyCollection<UNote>? selection,
-                bool readOnly = false, (int Start, int End)? range = null) {
+                bool readOnly = false, (int Start, int End)? range = null, string key = Expr.PITD) {
             this.project = project;
             this.part = part;
+            this.key = key;
             PartIndex = project.parts.IndexOf(part);
             trackNo = part.trackNo;
             if (PartIndex < 0 || (uint)trackNo >= (uint)project.tracks.Count)
@@ -56,18 +79,19 @@ namespace OpenUtau.Core.Editing {
             track = project.tracks[trackNo];
             renderer = track.RendererSettings?.Renderer;
             singer = track.Singer;
-            if (!track.TryGetExpDescriptor(project, Expr.PITD, out var descriptor) || descriptor.type != UExpressionType.Curve
-                    || !readOnly && !SupportsPitch(descriptor))
-                throw new ArgumentException("当前音源或渲染器不支持 PITD 音高偏移曲线。");
+            if (!track.TryGetExpDescriptor(project, key, out var descriptor) || descriptor.type != UExpressionType.Curve
+                    || !readOnly && !SupportsCurve(descriptor))
+                throw new ArgumentException(key == Expr.TENC ? "当前音源或渲染器不支持 TENC 张力曲线。"
+                    : "当前音源或渲染器不支持 PITD 音高偏移曲线。");
             Descriptor = descriptor;
             if (!float.IsFinite(descriptor.min) || !float.IsFinite(descriptor.max)
                     || Math.Ceiling(descriptor.min) > Math.Floor(descriptor.max)
                     || descriptor.min < -100_000 || descriptor.max > 100_000)
-                throw new ArgumentException("PITD 参数范围无效。");
+                throw new ArgumentException($"{key.ToUpperInvariant()} 参数范围无效。");
             Min = (int)Math.Ceiling(descriptor.min);
             Max = (int)Math.Floor(descriptor.max);
-            Baseline = ExpressionDefaultResolver.GetEffectiveDefaultInt(project, track, Expr.PITD);
-            if (Baseline < Min || Baseline > Max) throw new ArgumentException("PITD 默认值超出参数范围。");
+            Baseline = ExpressionDefaultResolver.GetEffectiveDefaultInt(project, track, key);
+            if (Baseline < Min || Baseline > Max) throw new ArgumentException($"{key.ToUpperInvariant()} 默认值超出参数范围。");
             Position = part.position;
             Duration = part.Duration;
             if (selection != null && selection.Count is < 1 or > SmartPitch.MaxNotes)
@@ -83,7 +107,8 @@ namespace OpenUtau.Core.Editing {
                 bool chosen = selected?.Contains(note) == true;
                 bool overlaps = previousEnd > note.position || i + 1 < Notes.Length && ordered[i + 1].position < note.End;
                 Notes[i] = new Note(note, note.position, note.End, note.AdjustedTone,
-                    note.vibrato is { length: > 0 }, chosen, overlaps);
+                    note.vibrato is { length: > 0 }, chosen, overlaps, note.lyric?.StartsWith('+') == true,
+                    Note.IsStandardBend(note), Note.BendEnd(note));
                 previousEnd = Math.Max(previousEnd, note.End);
                 if (!chosen) continue;
                 count++;
@@ -91,15 +116,17 @@ namespace OpenUtau.Core.Editing {
             }
             if (selected != null && count != selected.Count) throw new ArgumentException("选区包含不在目标片段中的音符。");
             if (ticks > MaxTicks) throw new ArgumentException("音符总时长过长，请分批处理。");
-            Original = part.curves.Find(curve => curve.abbr == Expr.PITD)?.Clone();
+            Original = part.curves.Find(curve => curve.abbr == key)?.Clone();
             Axis = project.timeAxis.Clone();
             tempos = [.. project.tempos.Select(t => (t.position, t.bpm))];
             signatures = [.. project.timeSignatures.Select(t => (t.barPosition, t.beatPerBar, t.beatUnit))];
-            PlaybackHint = CheckPlayback(range);
+            var graph = ExpressionGraphProgram.ForTrack(project, track);
+            UsesBend = graph?.DrivesPitch != true || graph.PitchReadsBend;
+            DrivenByGraph = graph?.DrivesCurve(key) == true;
+            PlaybackHint = key == Expr.PITD ? CheckPlayback(graph, range) : PitchPlaybackHint.None;
         }
 
-        PitchPlaybackHint CheckPlayback((int Start, int End)? range) {
-            var graph = ExpressionGraphProgram.ForTrack(project, track);
+        PitchPlaybackHint CheckPlayback(ExpressionGraphProgram? graph, (int Start, int End)? range) {
             if (graph?.DrivesPitch != true) return PitchPlaybackHint.None;
             if (!graph.PitchReadsCurve(Expr.PITD)) return PitchPlaybackHint.Disconnected;
             if (!graph.PitchReadsCurve(Expr.PITO)) return PitchPlaybackHint.None;
@@ -115,9 +142,9 @@ namespace OpenUtau.Core.Editing {
             return covered ? PitchPlaybackHint.Override : PitchPlaybackHint.None;
         }
 
-        bool SupportsPitch(UExpressionDescriptor descriptor) =>
-            (singer is not { Found: true } || renderer?.SupportsExpression(descriptor) == true)
-            && DiffSingerUtils.IsExpressionAvailable(singer, Expr.PITD);
+        bool SupportsCurve(UExpressionDescriptor descriptor) =>
+            (key == Expr.PITD && singer is not { Found: true } || renderer?.SupportsExpression(descriptor) == true)
+            && DiffSingerUtils.IsExpressionAvailable(singer, key);
 
         internal int Sample(int tick) => Original?.Sample(tick, Baseline) ?? Baseline;
         internal PitchCurveReader ReadFrom(int start) => new(CollectionsMarshal.AsSpan(Original?.xs),
@@ -151,7 +178,7 @@ namespace OpenUtau.Core.Editing {
         }
 
         /// <summary>检查两端的插值和区间内的所有锚点，包括窄到不足一个采样步长的手绘峰值。</summary>
-        internal bool HasPitch(int start, int end) {
+        internal bool HasCurve(int start, int end) {
             if (Original == null) return false;
             if (Sample(start) != Baseline || Sample(end - 1) != Baseline) return true;
             int i = Original.xs.BinarySearch(start);
@@ -166,18 +193,21 @@ namespace OpenUtau.Core.Editing {
 
         /// <summary>对比后台任务启动时的目标、节奏和曲线。只读结果也不能来自已经切走的工程。</summary>
         internal bool IsCurrent(bool writable) {
-            var before = part.curves.Find(c => c.abbr == Expr.PITD);
+            var before = part.curves.Find(c => c.abbr == key);
             if (!ReferenceEquals(project, DocManager.Inst.Project) || project.parts.IndexOf(part) != PartIndex
                     || part.Duration != Duration || part.position != Position || part.trackNo != trackNo
                     || (uint)trackNo >= (uint)project.tracks.Count || !ReferenceEquals(project.tracks[trackNo], track)
                     || !ReferenceEquals(track.RendererSettings?.Renderer, renderer) || !ReferenceEquals(track.Singer, singer)
-                    || !track.TryGetExpDescriptor(project, Expr.PITD, out var current) || !ReferenceEquals(Descriptor, current)
-                    || current.type != UExpressionType.Curve || writable && !SupportsPitch(current)
+                    || !track.TryGetExpDescriptor(project, key, out var current) || !ReferenceEquals(Descriptor, current)
+                    || current.type != UExpressionType.Curve || writable && !SupportsCurve(current)
                     || Min != Math.Ceiling(current.min) || Max != Math.Floor(current.max)
-                    || Baseline != ExpressionDefaultResolver.GetEffectiveDefaultInt(project, track, Expr.PITD)
+                    || Baseline != ExpressionDefaultResolver.GetEffectiveDefaultInt(project, track, key)
                     || !tempos.SequenceEqual(project.tempos.Select(t => (t.position, t.bpm)))
                     || !signatures.SequenceEqual(project.timeSignatures.Select(t => (t.barPosition, t.beatPerBar, t.beatUnit)))
                     || Notes.Length != part.notes.Count || !SameCurve(before)) return false;
+            var graph = ExpressionGraphProgram.ForTrack(project, track);
+            if (key == Expr.PITD && UsesBend != (graph?.DrivesPitch != true || graph.PitchReadsBend)) return false;
+            if (DrivenByGraph != (graph?.DrivesCurve(key) == true)) return false;
             var live = ToolContext.OrderedNotes(part);
             for (int i = 0; i < Notes.Length; i++) if (!Notes[i].IsCurrent(live[i])) return false;
             return true;
@@ -189,7 +219,7 @@ namespace OpenUtau.Core.Editing {
         /// <summary>只在原目标、节奏、音符和曲线仍然一致时，作为一个可撤销命令提交。</summary>
         internal AssistantToolResult Commit(UCurve curve, IReadOnlyList<ExpressionCurveShape> shapes, string summary) {
             if (!IsCurrent(writable: true)) return Stale();
-            var before = part.curves.Find(c => c.abbr == Expr.PITD);
+            var before = part.curves.Find(c => c.abbr == key);
             AssistantPartActivityCapture.Current?.CurveShapes(shapes);
             return ToolContext.Run(() => new ToolBuild(summary + PlaybackNotice,
                 ExpressionCurveEdit.Replace(part, before, curve, shapes[0].Start)));

@@ -2,7 +2,8 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using K4os.Hash.xxHash;
+using System.Runtime.InteropServices;
+using OpenUtau.Core.Render;
 using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
 using Serilog;
@@ -19,7 +20,7 @@ namespace OpenUtau.Core.DiffSinger {
         public string Filename => filename;
 
         public DiffSingerCache(ulong identifier, ICollection<NamedOnnxValue> inputs) {
-            using var stream = new MemoryStream();
+            using var stream = new RenderHashStream();
             using (var writer = new BinaryWriter(stream)) {
                 writer.Write(identifier);
                 foreach (var onnxValue in inputs.OrderBy(v => v.Name, StringComparer.InvariantCulture)) {
@@ -27,7 +28,7 @@ namespace OpenUtau.Core.DiffSinger {
                 }
             }
 
-            hash = XXH64.DigestOf(stream.ToArray());
+            hash = stream.Digest();
             filename = $"ds-{hash:x16}.tensorcache";
         }
 
@@ -130,7 +131,8 @@ namespace OpenUtau.Core.DiffSinger {
                 }
                 case TensorElementType.String: {
                     var tensor = namedOnnxValue.AsTensor<string>();
-                    SerializeTensor(writer, tensor);
+                    WriteShape(writer, tensor);
+                    foreach (var element in tensor) writer.Write(element);
                     break;
                 }
                 case TensorElementType.Bool: {
@@ -171,7 +173,7 @@ namespace OpenUtau.Core.DiffSinger {
             }
         }
 
-        private static void SerializeTensor<T>(BinaryWriter writer, Tensor<T> tensor) {
+        private static void WriteShape<T>(BinaryWriter writer, Tensor<T> tensor) {
             if (tensor.IsReversedStride) {
                 throw new NotSupportedException("[TensorCache] Tensors in reversed strides are not supported.");
             }
@@ -182,21 +184,15 @@ namespace OpenUtau.Core.DiffSinger {
                 writer.Write(dim);
             }
             // size
-            var size = (int)tensor.Length;
-            writer.Write(size);
-            if (typeof(T) == typeof(string)) {
-                // string tensor
-                // data
-                foreach (var element in tensor.ToArray()) {
-                    writer.Write(element!.ToString());
-                }
-            } else {
-                // numeric tensor
-                // data
-                var data = new byte[size * tensor.GetTypeInfo().TypeSize];
-                Buffer.BlockCopy(tensor.ToArray(), 0, data, 0, data.Length);
-                writer.Write(data);
-            }
+            writer.Write(checked((int)tensor.Length));
+        }
+
+        /// <summary>连续张量直接写入缓存或缓存键，避免先复制为元素数组再复制为字节数组。</summary>
+        private static void SerializeTensor<T>(BinaryWriter writer, Tensor<T> tensor) where T : unmanaged {
+            WriteShape(writer, tensor);
+            ReadOnlySpan<T> data = tensor is DenseTensor<T> dense
+                ? dense.Buffer.Span[..(int)tensor.Length] : tensor.ToArray();
+            writer.Write(MemoryMarshal.AsBytes(data));
         }
 
         private static NamedOnnxValue DeserializeNamedOnnxValue(BinaryReader reader) {
@@ -300,13 +296,13 @@ namespace OpenUtau.Core.DiffSinger {
             return namedOnnxValue;
         }
 
-        private static Tensor<T> DeserializeTensor<T>(BinaryReader reader, int size, int typeSize, ReadOnlySpan<int> shape)
+        private static Tensor<T> DeserializeTensor<T>(BinaryReader reader, int size, int typeSize, ReadOnlySpan<int> shape) where T : unmanaged
         {
-            var bytes = reader.ReadBytes(size * typeSize);
+            if (size < 0 || (long)size * typeSize > reader.BaseStream.Length - reader.BaseStream.Position)
+                throw new InvalidDataException("Tensor cache is truncated.");
             var data = new T[size];
-            Buffer.BlockCopy(bytes, 0, data, 0, bytes.Length);
-            Tensor<T> tensor = new DenseTensor<T>(data, shape);
-            return tensor;
+            reader.BaseStream.ReadExactly(MemoryMarshal.AsBytes(data.AsSpan()));
+            return new DenseTensor<T>(data, shape);
         }
     }
 }

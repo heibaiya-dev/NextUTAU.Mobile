@@ -216,7 +216,7 @@ namespace OpenUtau.Core.Assistant.Agents {
         internal static async Task<IReadOnlyList<string>> PublicModelsAsync() {
             using var json = JsonDocument.Parse(await Http.GetByteArrayAsync(Issuer + "/api/pricing").ConfigureAwait(false));
             var items = json.RootElement.GetProperty("data");
-            return [.. items.EnumerateArray().Select(m => Required(m, "model_name")).Distinct()];
+            return [.. items.EnumerateArray().Select(m => Required(m, "model_name")).Where(IsChatModel).Distinct()];
         }
 
         /// <summary>冷启动先检查站点是否可达，避免离线时发起一次性刷新。</summary>

@@ -21,6 +21,7 @@ namespace OpenUtau.Core.Assistant.Agents {
         public string DisplayName { get; init; } = string.Empty;
         public string Provider { get; init; } = "自定义供应商";
         public string ChannelId { get; init; } = string.Empty;
+        [JsonIgnore] internal AgentRequestType RequestType { get; init; }
         public bool AllowAnonymous { get; init; }
         [JsonIgnore] public string? YegouGroupId { get; init; }
         [JsonIgnore] public string? YegouAccount { get; init; }
@@ -56,8 +57,12 @@ namespace OpenUtau.Core.Assistant.Agents {
 
         public string Name => string.IsNullOrWhiteSpace(DisplayName) ? Model : DisplayName;
 
-        /// <summary>按实际模型 ID 选择协议，兼容渠道命名空间与版本后缀。显示名不参与路由。</summary>
-        [JsonIgnore] public bool UsesResponses => IsResponsesModel(Model);
+        /// <summary>优先使用渠道指定的类型，自动模式按实际模型 ID 判断。</summary>
+        [JsonIgnore] public bool UsesResponses => RequestType switch {
+            AgentRequestType.Responses => true,
+            AgentRequestType.ChatCompletions => false,
+            _ => IsResponsesModel(Model),
+        };
 
         public static bool IsResponsesModel(string model) {
             string id = model.Trim();
@@ -175,7 +180,14 @@ namespace OpenUtau.Core.Assistant.Agents {
                 var order = list.Select((ch, index) => (ch.Id, Index: index)).ToDictionary(e => e.Id, e => e.Index, StringComparer.Ordinal);
                 var channels = list.ToDictionary(ch => ch.Id, StringComparer.Ordinal);
                 var keys = new Dictionary<string, string>(StringComparer.Ordinal);
-                return StoredModels.OrderBy(model => order.GetValueOrDefault(model.ChannelId, int.MaxValue)).Select(model => {
+                // 旧版可能已保存生图或破甲模型。从助手候选列表隐藏，不删除原有配置。
+                return StoredModels.Where(model => {
+                    channels.TryGetValue(model.ChannelId ?? "", out var source);
+                    if (!YegouApi.IsService(source?.Endpoint ?? model.Endpoint)) return true;
+                    return YegouApi.IsChatModel(model.Model) &&
+                        (source?.YegouGroupId == null || YegouApi.IsChatModel(source.YegouGroupId));
+                })
+                    .OrderBy(model => order.GetValueOrDefault(model.ChannelId, int.MaxValue)).Select(model => {
                     if (string.IsNullOrEmpty(model.ChannelId)) return model;
                     if (!channels.TryGetValue(model.ChannelId, out var channel)) return model with { Enabled = false };
                     if (!keys.TryGetValue(channel.Id, out string? key)) keys[channel.Id] = key = channel.ResolveKey();

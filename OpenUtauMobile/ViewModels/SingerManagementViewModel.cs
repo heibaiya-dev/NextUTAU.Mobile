@@ -134,6 +134,7 @@ namespace OpenUtauMobile.ViewModels
             {
                 NavigateViewModelBase setup = id switch
                 {
+                    "builtin:quick" => new QuickSingerSetupViewModel(Navigator, builtin, path),
                     "builtin:utau" => new UtauSingerSetupViewModel(Navigator, path),
                     "builtin:diffsinger" => new DiffSingerSetupViewModel(Navigator, path),
                     "builtin:enunu" => new EnunuSingerSetupViewModel(Navigator, path),

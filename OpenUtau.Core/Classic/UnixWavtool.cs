@@ -60,7 +60,7 @@ namespace OpenUtau.Classic {
 
             if (string.IsNullOrEmpty(tempPath) || File.Exists(tempPath)) {
                 using (var wavStream = Core.Format.Wave.OpenFile(tempPath)) {
-                    return Core.Format.Wave.GetSamples(wavStream.ToSampleProvider().ToMono(1, 0));
+                    return Core.Format.Wave.GetMonoSamples(wavStream);
                 }
             }
             return new float[0];

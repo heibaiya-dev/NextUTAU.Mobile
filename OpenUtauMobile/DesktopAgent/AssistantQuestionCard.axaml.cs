@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Linq;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -7,26 +6,25 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
+using OpenUtau.App.Controls;
 using OpenUtau.Core.Assistant.Agents;
 
 namespace OpenUtau.App.Views {
     public partial class AssistantQuestionCard : UserControl {
-        sealed class Draft {
-            public string Text = "";
-            public readonly HashSet<int> Choices = new();
-            public bool HasAnswer => Choices.Count != 0 || !string.IsNullOrWhiteSpace(Text);
-        }
-        readonly AgentQuestionPrompt prompt;
-        readonly Draft[] drafts;
-        int currentIndex;
+        private readonly WineFoxQuestions form;
+        private int renderedPage = -1;
         bool rendering;
 
-        public AssistantQuestionCard(AgentQuestionPrompt prompt) {
-            this.prompt = prompt;
-            drafts = [.. prompt.Questions.Select(_ => new Draft())];
+        public AssistantQuestionCard(AgentQuestionPrompt prompt) : this(new WineFoxQuestions(prompt)) { }
+
+        /// <summary>与酒狐小窗共享同一份分题草稿。离开可视树时解除订阅。</summary>
+        internal AssistantQuestionCard(WineFoxQuestions form) {
+            this.form = form;
             InitializeComponent();
             QuestionInput.MaxLength = AgentQuestionPrompt.MaxAnswerLength;
             QuestionInput.AddHandler(KeyDownEvent, OnAnswerKey, RoutingStrategies.Tunnel);
+            AttachedToVisualTree += (_, _) => { form.Changed += UpdateChoices; UpdateChoices(); };
+            DetachedFromVisualTree += (_, _) => form.Changed -= UpdateChoices;
             RenderQuestion();
         }
 
@@ -40,14 +38,15 @@ namespace OpenUtau.App.Views {
 
         void RenderQuestion() {
             rendering = true;
-            var item = prompt.Questions[currentIndex]; var draft = drafts[currentIndex];
+            int page = renderedPage = form.Page;
+            var item = form.Item;
             QuestionTitle.Text = item.Multiple && item.Options.Count > 0 ? item.Header + " · 可多选" : item.Header;
-            QuestionPage.Text = $"{currentIndex + 1}/{drafts.Length}";
+            QuestionPage.Text = $"{page + 1}/{form.Count}";
             QuestionText.Text = item.Question;
-            QuestionInput.PlaceholderText = item.Options.Count == 0 ? "输入回答" : item.Multiple ? "补充说明（可选）" : "或输入自定义回答";
-            QuestionInput.Text = draft.Text;
-            QuestionBack.IsVisible = currentIndex > 0;
-            QuestionNext.Content = currentIndex + 1 == drafts.Length ? "提交答案" : "下一题";
+            QuestionInput.PlaceholderText = form.Placeholder;
+            QuestionInput.Text = form.Text;
+            QuestionBack.IsVisible = page > 0;
+            QuestionNext.Content = form.NextLabel;
             QuestionOptions.Children.Clear();
             for (int i = 0; i < item.Options.Count; i++) {
                 int answerIndex = i; var option = item.Options[i];
@@ -57,17 +56,11 @@ namespace OpenUtau.App.Views {
                     var detail = new TextBlock { Text = option.Description, TextWrapping = Avalonia.Media.TextWrapping.Wrap };
                     detail.Classes.Add("agentMeta"); body.Children.Add(detail);
                 }
-                var button = new ToggleButton { Content = body, IsChecked = draft.Choices.Contains(i) };
+                var button = new ToggleButton { Content = body, IsChecked = form.Selected(i) };
                 button.Classes.Add("questionOption");
                 AutomationProperties.SetName(button, option.Label);
                 AutomationProperties.SetHelpText(button, option.Description);
-                button.Click += (_, _) => {
-                    if (!item.Multiple) draft.Choices.Clear();
-                    if (button.IsChecked == true) draft.Choices.Add(answerIndex);
-                    else draft.Choices.Remove(answerIndex);
-                    if (!item.Multiple && draft.Choices.Count != 0) QuestionInput.Text = "";
-                    UpdateChoices();
-                };
+                button.Click += (_, _) => form.Toggle(page, answerIndex);
                 QuestionOptions.Children.Add(button);
             }
             QuestionScroll.Offset = default;
@@ -76,17 +69,21 @@ namespace OpenUtau.App.Views {
         }
 
         void UpdateChoices() {
-            var draft = drafts[currentIndex];
-            for (int i = 0; i < QuestionOptions.Children.Count; i++) ((ToggleButton)QuestionOptions.Children[i]).IsChecked = draft.Choices.Contains(i);
-            QuestionNext.IsEnabled = draft.HasAnswer;
+            if (form.Page != renderedPage) { RenderQuestion(); return; }
+            IsEnabled = !form.Completed;
+            if (QuestionInput.Text != form.Text) {
+                rendering = true;
+                QuestionInput.Text = form.Text;
+                QuestionInput.CaretIndex = form.Text.Length;
+                rendering = false;
+            }
+            for (int i = 0; i < QuestionOptions.Children.Count; i++) ((ToggleButton)QuestionOptions.Children[i]).IsChecked = form.Selected(i);
+            QuestionNext.IsEnabled = form.CanAdvance;
         }
 
         void OnAnswerChanged(object? sender, TextChangedEventArgs e) {
             if (rendering) return;
-            var draft = drafts[currentIndex];
-            draft.Text = QuestionInput.Text ?? "";
-            if (!prompt.Questions[currentIndex].Multiple && !string.IsNullOrWhiteSpace(draft.Text)) draft.Choices.Clear();
-            UpdateChoices();
+            form.Edit(renderedPage, QuestionInput.Text ?? "");
         }
 
         void OnAnswerKey(object? sender, KeyEventArgs e) {
@@ -96,11 +93,11 @@ namespace OpenUtau.App.Views {
         }
         void OnNext(object? sender, RoutedEventArgs e) => Advance();
         void Advance() {
-            if (!IsEnabled || !drafts[currentIndex].HasAnswer) return;
-            if (currentIndex + 1 < drafts.Length) { currentIndex++; RenderQuestion(); FocusAnswer(); return; }
-            if (prompt.TryAnswer([.. drafts.Select(draft => new AgentQuestionAnswer([.. draft.Choices], draft.Text))])) IsEnabled = false;
+            if (!IsEnabled || !form.CanAdvance) return;
+            form.Advance(renderedPage);
+            if (!form.Completed) FocusAnswer();
         }
-        void OnBack(object? sender, RoutedEventArgs e) { if (currentIndex > 0) { currentIndex--; RenderQuestion(); FocusAnswer(); } }
-        void OnSkip(object? sender, RoutedEventArgs e) { if (prompt.Skip()) IsEnabled = false; }
+        void OnBack(object? sender, RoutedEventArgs e) { form.Back(renderedPage); FocusAnswer(); }
+        void OnSkip(object? sender, RoutedEventArgs e) => form.Skip();
     }
 }

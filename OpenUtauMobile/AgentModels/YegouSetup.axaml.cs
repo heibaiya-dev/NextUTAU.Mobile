@@ -13,19 +13,20 @@ using OpenUtauMobile.ViewModels;
 
 namespace OpenUtauMobile.AgentModels;
 
-/// <summary>新手引导与模型设置共用的野狗 API 授权、分组和模型选择界面。</summary>
+/// <summary>引导与设置共用授权入口，自动关联账号下的可用计费组。</summary>
 public sealed partial class YegouSetup : UserControl
 {
     private CancellationTokenSource? pending;
     private bool manual;
-    private bool filling;
+    private IReadOnlyDictionary<string, YegouGroup> routes = new Dictionary<string, YegouGroup>();
     private CancellationTokenSource? lookup;
     private IReadOnlyList<string> personalModels = [];
     internal event Action? AutoUseRequested;
     private readonly ModelProfileFields profile = new();
     internal event Action? Changed;
     internal bool Busy => pending != null;
-    private YegouGroup? Group => Groups.SelectedItem as YegouGroup;
+    internal string StatusMessage => Status.Text ?? "";
+    private YegouGroup? Group => manual ? null : routes.GetValueOrDefault(Model);
     private string Model => manual ? ModelId.Text?.Trim() ?? "" : Models.SelectedItem as string ?? "";
     internal bool Ready => !Busy && Model.Length > 0 &&
         (manual ? !string.IsNullOrWhiteSpace(KeyBox.Text) : YegouApi.IsConnected && Group != null);
@@ -41,12 +42,6 @@ public sealed partial class YegouSetup : UserControl
             Summary.Text = L.S("Profile.Details") + "  ·  " + profile.Summary;
             Changed?.Invoke();
         };
-        Groups.SelectionChanged += (_, _) =>
-        {
-            if (filling) return;
-            SetModels(Group?.Models ?? []);
-            if (Group != null) Message(Model.Length == 0 ? Text("Unavailable") : "");
-        };
         Models.SelectionChanged += (_, _) =>
         {
             if (manual && Models.SelectedItem is string id)
@@ -58,7 +53,7 @@ public sealed partial class YegouSetup : UserControl
                 profile.Load(YegouApi.CreateDraft(group, Model));
             Details.IsVisible = Model.Length > 0;
             Price.IsVisible = !manual && Group != null && Model.Length > 0;
-            Price.Text = Price.IsVisible ? Group!.Price(Model) : "";
+            Price.Text = Price.IsVisible ? $"{Group} · {Group!.Price(Model)}" : "";
             Changed?.Invoke();
         };
         KeyBox.TextChanged += (_, _) =>
@@ -86,7 +81,7 @@ public sealed partial class YegouSetup : UserControl
         KeyBox.Text = ModelId.Text = "";
         Details.IsVisible = Details.IsExpanded = false;
         profile.Load(new("", "", "", true));
-        Groups.ItemsSource = null;
+        routes = new Dictionary<string, YegouGroup>();
         SetModels([]);
         Message("");
     }
@@ -98,16 +93,16 @@ public sealed partial class YegouSetup : UserControl
     }
     private void CancelAction(object? sender, RoutedEventArgs args) => Cancel();
 
-    internal void Prepare()
+    internal void Prepare(bool autoConnect = false)
     {
         StorageWarning.IsVisible = !AgentSecretProtection.Available;
         Fields.IsVisible = true;
-        SetMode(false);
+        SetMode(false, autoConnect);
     }
 
     private void SwitchMode(object? sender, RoutedEventArgs args) => SetMode(!manual);
 
-    private void SetMode(bool useKey)
+    private void SetMode(bool useKey, bool autoConnect = false)
     {
         Clear();
         manual = useKey;
@@ -117,7 +112,7 @@ public sealed partial class YegouSetup : UserControl
         SwitchButton.IsVisible = AgentSecretProtection.Available;
         SwitchButton.Content = Text(manual ? "UseLogin" : "UseKey");
         UpdateAccount();
-        if (Fields.IsVisible && !manual && YegouApi.IsConnected) _ = LoadAsync(refresh: false);
+        if (Fields.IsVisible && !manual && YegouApi.IsConnected) _ = LoadAsync(refresh: false, autoConnect: autoConnect);
     }
 
     private void UpdateAccount()
@@ -125,7 +120,6 @@ public sealed partial class YegouSetup : UserControl
         bool connected = YegouApi.IsConnected;
         AccountActions.IsVisible = !connected;
         Connected.IsVisible = connected;
-        Groups.IsVisible = connected && Groups.ItemCount > 0;
         LoginHelp.Text = connected ? Text("Connected") : string.Format(Text("LoginHint"), YegouApi.Affiliate);
         Changed?.Invoke();
     }
@@ -183,6 +177,17 @@ public sealed partial class YegouSetup : UserControl
     }
     private async void Register(object? sender, RoutedEventArgs args) => await OpenRegistrationAsync();
     internal Task AuthorizeAsync() => LoadAsync(login: !YegouApi.IsConnected);
+
+    /// <summary>引导首页只连接账号，不使用返回上一步前输入的个人密钥。</summary>
+    internal async Task<bool> AuthorizeFromGuideAsync()
+    {
+        if (Busy) return false;
+        Clear();
+        manual = false;
+        await AuthorizeAsync();
+        return Ready;
+    }
+
     private async void Login(object? sender, RoutedEventArgs args) => await AuthorizeAsync();
     private async void Refresh(object? sender, RoutedEventArgs args) => await LoadAsync();
 
@@ -201,8 +206,8 @@ public sealed partial class YegouSetup : UserControl
         finally { if (ReferenceEquals(lookup, delay)) lookup = null; }
     }
 
-    /// <summary>两种模式分别使用账号目录和个人密钥的模型列表，刷新时只恢复相同分组。</summary>
-    private async Task LoadAsync(bool login = false, bool refresh = true)
+    /// <summary>授权后合并账号目录，个人密钥模式只读取当前密钥可用的模型。</summary>
+    private async Task LoadAsync(bool login = false, bool refresh = true, bool autoConnect = false)
     {
         lookup?.Cancel();
         bool autoUse = false;
@@ -227,22 +232,14 @@ public sealed partial class YegouSetup : UserControl
                 await YegouApi.LoginAsync(OpenBrowserAsync, token);
                 Message(Text("Loading"));
             }
-            string? previous = Group?.Id;
             IReadOnlyList<YegouGroup> groups = await YegouApi.GetGroupsAsync(token, refresh);
             token.ThrowIfCancellationRequested();
-            var choice = YegouApi.ChooseModel(groups, previous, selected);
-            filling = true;
-            try
-            {
-                Groups.ItemsSource = groups;
-                Groups.SelectedItem = choice.Group;
-                SetModels(Group?.Models ?? [], choice.Model, suggest: false);
-            }
-            finally { filling = false; }
-            Message(groups.Count == 0 ? Text("Unavailable") :
-                Group == null ? Text(previous == null ? "ChooseGroup" : "Reselect") :
-                Model.Length == 0 ? Text("Unavailable") : "");
-            autoUse = (login || !refresh) && YegouApi.CanAutoUse(choice.Group, choice.Model);
+            bool needsSetup = !AgentModelCatalog.Models.Any(m => m.IsValid);
+            routes = AgentModelCatalog.ImportAuthorizedModels(groups);
+            string? choice = YegouApi.ChooseModel(routes, selected);
+            SetModels([.. routes.Keys], choice, suggest: false);
+            Message(choice == null ? Text("NoChatModels") : string.Format(Text("ModelsAdded"), routes.Count));
+            autoUse = choice != null && (login || autoConnect || needsSetup);
         });
         if (autoUse && Ready && IsEffectivelyVisible) AutoUseRequested?.Invoke();
     }
@@ -255,7 +252,7 @@ public sealed partial class YegouSetup : UserControl
         await RunAsync(async token =>
         {
             bool confirmed = await YegouApi.DisconnectAsync(token);
-            Groups.ItemsSource = null;
+            routes = new Dictionary<string, YegouGroup>();
             SetModels([]);
             Message(confirmed ? "" : Text("RevokeFailed"));
         });
@@ -290,7 +287,7 @@ public sealed partial class YegouSetup : UserControl
     /// <summary>测试不保存凭证，托管模型由网络层按分组领取临时密钥。</summary>
     internal AgentModelConfiguration Draft()
     {
-        if (!Ready || Model.Any(char.IsControl)) throw new ArgumentException(Text("Unavailable"));
+        if (!Ready || !YegouApi.IsChatModel(Model)) throw new ArgumentException(Text("Unavailable"));
         return profile.Apply(manual ? new AgentModelConfiguration(YegouApi.Endpoint, Model, ReadKey(), true)
             : YegouApi.CreateDraft(Group!, Model));
     }

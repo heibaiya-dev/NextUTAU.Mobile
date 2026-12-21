@@ -305,7 +305,19 @@ namespace OpenUtau.Core {
         public Audio.IAudioOutput AudioOutput { get; set; } = new Audio.DummyAudioOutput();
         public bool OutputActive => AudioOutput.PlaybackState == PlaybackState.Playing;
         public bool StartingToPlay { get; private set; }
-        public bool PlayingMaster { get; private set; }
+        /// <summary>只通知工程播放状态切换，单音试听不触发。订阅者负责切回界面线程。</summary>
+        public event Action? MasterPlaybackChanged;
+        private volatile bool playingMaster;
+        public bool PlayingMaster
+        {
+            get => playingMaster;
+            private set
+            {
+                if (playingMaster == value) return;
+                playingMaster = value;
+                MasterPlaybackChanged?.Invoke();
+            }
+        }
         public bool LoopPlayback { get; set; }
         public bool Metronome {
             get => metronomeEngine.Enabled;
@@ -496,7 +508,8 @@ namespace OpenUtau.Core {
                     var mixer = new PlaybackMixer(project);
                     var result = engine.RenderMixdown(DocManager.Inst.MainScheduler, ref renderCancellation, wait: false, applyMixFx: true, meters: meters, mixer: mixer, applyMaster: false, planner: MixPlanner);
                     playbackMix = new PlaybackMix(result.Item1, metronomeEngine);
-                    var playbackAdapter = new MasterAdapter(mixer.WrapMaster(playbackMix), meters: meters) { Mixer = mixer };
+                    // 总线没有独立增益和效果器，直接在节拍器合入、边缘淡化后计量。
+                    var playbackAdapter = new MasterAdapter(playbackMix, meters: meters) { Mixer = mixer };
                     playbackAdapter.HoldWhenUnready = !LoopPlayback;
                     playbackAdapter.SetPosition((int)(project.timeAxis.TickPosToMsPos(tick) * 44100 / 1000) * 2);
                     faders = result.Item2;

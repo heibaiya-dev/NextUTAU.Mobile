@@ -25,23 +25,6 @@
                         <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
                             <Border Padding="0,16,0,0">
                                 <StackPanel Spacing="{x:Static foundation:LayoutTokens.SpaceSM}">
-                                    <!-- 与工作区快捷键调用完全相同的命令，依据真实选区与工程类型启用。 -->
-                                    <Button Classes="filled" HorizontalAlignment="Stretch" MinHeight="48"
-                                            Content="智能音高线 · 调音工具" IsEnabled="{Binding CanBatchEdit}"
-                                            Command="{Binding ConfirmCommand}" CommandParameter="{x:Static vm:EditorMoreAction.SmartTuning}"/>
-                                    <Button Classes="tonal" HorizontalAlignment="Stretch" MinHeight="48" Content="音频扒谱 · 提取音高线"
-                                            Command="{Binding ConfirmCommand}" CommandParameter="{x:Static vm:EditorMoreAction.Transcribe}"/>
-                                    <Button Classes="tonal" HorizontalAlignment="Stretch" MinHeight="48"
-                                            Content="{DynamicResource Next.Separate}" IsEnabled="{Binding HasAudio}"
-                                            Command="{Binding ConfirmCommand}" CommandParameter="{x:Static vm:EditorMoreAction.Separate}"/>
-                                    <Button Classes="tonal" HorizontalAlignment="Stretch" MinHeight="48" Content="Agent"
-                                            Command="{Binding ConfirmCommand}" CommandParameter="{x:Static vm:EditorMoreAction.Agent}"/>
-                                    <Button Classes="tonal" HorizontalAlignment="Stretch" MinHeight="48" Content="将选中音符添加到对话" IsVisible="{Binding CanAttachNotes}"
-                                            Command="{Binding ConfirmCommand}" CommandParameter="{x:Static vm:EditorMoreAction.AttachNotes}"/>
-                                    <Button Classes="tonal" HorizontalAlignment="Stretch" MinHeight="48" Content="本地模型资源"
-                                            Command="{Binding ConfirmCommand}" CommandParameter="{x:Static vm:EditorMoreAction.ModelCenter}"/>
-                                    <Button Classes="tonal" HorizontalAlignment="Stretch" MinHeight="48" Content="{DynamicResource RendererSettings.Title}"
-                                            IsEnabled="{Binding CanBatchEdit}" Command="{Binding ConfirmCommand}" CommandParameter="{x:Static vm:EditorMoreAction.TrackRenderer}"/>
                                     <Button Classes="tonal" HorizontalAlignment="Stretch"
                                             MinHeight="{x:Static semantic:InteractionTokens.TouchTarget}"
                                             Content="{DynamicResource Editor.Undo}" IsEnabled="{Binding CanUndo}"
@@ -65,6 +48,23 @@
                                             Command="{Binding ConfirmCommand}">
                                         <Button.CommandParameter><vm:EditorMoreAction>BatchEdit</vm:EditorMoreAction></Button.CommandParameter>
                                     </Button>
+                                    <!-- 与工作区快捷键调用完全相同的命令，依据真实选区与工程类型启用。 -->
+                                    <Button Classes="filled" HorizontalAlignment="Stretch" MinHeight="48"
+                                            Content="智能音高线 · 调音工具" IsEnabled="{Binding CanBatchEdit}"
+                                            Command="{Binding ConfirmCommand}" CommandParameter="{x:Static vm:EditorMoreAction.SmartTuning}"/>
+                                    <Button Classes="tonal" HorizontalAlignment="Stretch" MinHeight="48" Content="音频扒谱 · 提取音高线"
+                                            Command="{Binding ConfirmCommand}" CommandParameter="{x:Static vm:EditorMoreAction.Transcribe}"/>
+                                    <Button Classes="tonal" HorizontalAlignment="Stretch" MinHeight="48"
+                                            Content="{DynamicResource Next.Separate}" IsEnabled="{Binding HasAudio}"
+                                            Command="{Binding ConfirmCommand}" CommandParameter="{x:Static vm:EditorMoreAction.Separate}"/>
+                                    <Button Classes="tonal" HorizontalAlignment="Stretch" MinHeight="48" Content="Agent"
+                                            Command="{Binding ConfirmCommand}" CommandParameter="{x:Static vm:EditorMoreAction.Agent}"/>
+                                    <Button Classes="tonal" HorizontalAlignment="Stretch" MinHeight="48" Content="将选中音符添加到对话" IsVisible="{Binding CanAttachNotes}"
+                                            Command="{Binding ConfirmCommand}" CommandParameter="{x:Static vm:EditorMoreAction.AttachNotes}"/>
+                                    <Button Classes="tonal" HorizontalAlignment="Stretch" MinHeight="48" Content="本地模型资源"
+                                            Command="{Binding ConfirmCommand}" CommandParameter="{x:Static vm:EditorMoreAction.ModelCenter}"/>
+                                    <Button Classes="tonal" HorizontalAlignment="Stretch" MinHeight="48" Content="{DynamicResource RendererSettings.Title}"
+                                            IsEnabled="{Binding CanBatchEdit}" Command="{Binding ConfirmCommand}" CommandParameter="{x:Static vm:EditorMoreAction.TrackRenderer}"/>
                                     <ToggleButton x:Name="MergeNearbyPhrasesRow" MinHeight="56"
                                                   HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
                                                   Padding="0" CornerRadius="0" Background="Transparent"

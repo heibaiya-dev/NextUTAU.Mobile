@@ -39,8 +39,10 @@ namespace OpenUtau.Core {
         const int DefaultBeatPerBar = 4;
         const int DefaultBeatUnit = 4;
 
-        readonly List<TimeSigSegment> timeSigSegments = new List<TimeSigSegment>();
-        readonly List<TempoSegment> tempoSegments = new List<TempoSegment>();
+        /// <summary>构造完成后只读。整组发布，音素器和渲染快照可以安全共享上一个版本。</summary>
+        private sealed record Segments(List<TimeSigSegment> Signatures, List<TempoSegment> Tempos);
+        private static readonly Segments Empty = new([], []);
+        private volatile Segments segments = Empty;
 
         public long Timestamp { get; private set; }
 
@@ -55,14 +57,14 @@ namespace OpenUtau.Core {
 
         public void BuildSegments(UProject project) {
             Timestamp = DateTime.Now.ToFileTimeUtc();
-            timeSigSegments.Clear();
+            List<TimeSigSegment> timeSigSegments = new(Math.Max(1, project.timeSignatures.Count));
             for (var i = 0; i < project.timeSignatures.Count; ++i) {
                 var timesig = project.timeSignatures[i];
                 var posTick = 0;
                 if (i > 0) {
                     var lastBarPos = project.timeSignatures[i - 1].barPosition;
-                    posTick = timeSigSegments.Last().tickPos
-                        + timeSigSegments.Last().ticksPerBar * (timesig.barPosition - lastBarPos);
+                    posTick = timeSigSegments[^1].tickPos
+                        + timeSigSegments[^1].ticksPerBar * (timesig.barPosition - lastBarPos);
                 } else {
                     if(timesig.barPosition != 0) {
                         throw new Exception("First time signature must be at bar 0.");
@@ -98,36 +100,47 @@ namespace OpenUtau.Core {
                 timeSigSegments[i].tickEnd = timeSigSegments[i + 1].tickPos;
             }
 
-            tempoSegments.Clear();
-            tempoSegments.AddRange(timeSigSegments.Select(sigseg => new TempoSegment {
-                tickPos = sigseg.tickPos,
-                beatPerBar = sigseg.beatPerBar,
-                beatUnit = sigseg.beatUnit,
-            }));
-            for (var i = 0; i < project.tempos.Count; ++i) {
-                var tempo = project.tempos[i];
-                if (i == 0) {
-                    if(tempo.position != 0) {
-                        throw new Exception("First tempo must be at tick 0.");
+            // 工程校验通常已排序。对直接传入的乱序变速点稳定排序，保持同 tick 后写覆盖。
+            List<UTempo> tempos = project.tempos;
+            if (tempos.Count > 0 && tempos[0].position != 0)
+            {
+                throw new Exception("First tempo must be at tick 0.");
+            }
+            for (int i = 1; i < tempos.Count; i++)
+            {
+                if (tempos[i].position >= tempos[i - 1].position) continue;
+                tempos = [.. tempos.OrderBy(t => t.position)];
+                break;
+            }
+            // 线性合并拍号和速度，避免每个速度点从头搜索、在列表中间插入。
+            List<TempoSegment> tempoSegments = new(timeSigSegments.Count + tempos.Count);
+            int cursor = 0;
+            for (int i = 0; i < timeSigSegments.Count; i++)
+            {
+                TimeSigSegment sig = timeSigSegments[i];
+                TempoSegment current = new()
+                {
+                    tickPos = sig.tickPos,
+                    beatPerBar = sig.beatPerBar,
+                    beatUnit = sig.beatUnit,
+                };
+                tempoSegments.Add(current);
+                while (cursor < tempos.Count)
+                {
+                    UTempo tempo = tempos[cursor];
+                    if (tempo.position != sig.tickPos && i + 1 < timeSigSegments.Count && tempo.position >= sig.tickEnd) break;
+                    if (tempo.position != current.tickPos)
+                    {
+                        current = new TempoSegment
+                        {
+                            tickPos = tempo.position,
+                            beatPerBar = sig.beatPerBar,
+                            beatUnit = sig.beatUnit,
+                        };
+                        tempoSegments.Add(current);
                     }
-                }
-                var index = tempoSegments.FindIndex(seg => seg.tickPos >= tempo.position);
-                if (index < 0) {
-                    tempoSegments.Add(new TempoSegment {
-                        tickPos = tempo.position,
-                        bpm = tempo.bpm,
-                        beatPerBar = tempoSegments.Last().beatPerBar,
-                        beatUnit = tempoSegments.Last().beatUnit,
-                    });
-                } else if (tempoSegments[index].tickPos == tempo.position) {
-                    tempoSegments[index].bpm = tempo.bpm;
-                } else {
-                    tempoSegments.Insert(index, new TempoSegment {
-                        tickPos = tempo.position,
-                        bpm = tempo.bpm,
-                        beatPerBar = tempoSegments[index - 1].beatPerBar,
-                        beatUnit = tempoSegments[index - 1].beatUnit,
-                    });
+                    current.bpm = tempo.bpm;
+                    cursor++;
                 }
             }
             if (!IsValidBpm(tempoSegments[0].bpm)) {
@@ -149,6 +162,7 @@ namespace OpenUtau.Core {
                     tempoSegments[i - 1].msEnd = tempoSegments[i].msPos;
                 }
             }
+            segments = new Segments(timeSigSegments, tempoSegments);
         }
 
         /// <summary>
@@ -157,6 +171,7 @@ namespace OpenUtau.Core {
         /// render thread, where an exception takes the whole app down.
         /// </summary>
         TempoSegment TempoSegmentAtTick(double tick) {
+            List<TempoSegment> tempoSegments = segments.Tempos;
             // 音高曲线逐点查表。变速点属于后一段，NaN 和超出末尾的坐标仍取最后一段。
             int lo = 0, hi = tempoSegments.Count - 1;
             while (lo < hi) {
@@ -172,6 +187,7 @@ namespace OpenUtau.Core {
         /// Ms counterpart of <see cref="TempoSegmentAtTick"/>. Also never throws.
         /// </summary>
         TempoSegment TempoSegmentAtMsPos(double ms) {
+            List<TempoSegment> tempoSegments = segments.Tempos;
             int lo = 0, hi = tempoSegments.Count - 1;
             while (lo < hi) {
                 int mid = lo + ((hi - lo) >> 1);
@@ -183,23 +199,29 @@ namespace OpenUtau.Core {
         }
 
         TimeSigSegment TimeSigSegmentAtTick(int tick) {
-            for (var i = 0; i < timeSigSegments.Count; ++i) { // TODO: optimize
-                var segment = timeSigSegments[i];
-                if (segment.tickPos == tick || segment.tickEnd > tick) {
-                    return segment;
-                }
+            List<TimeSigSegment> signatures = segments.Signatures;
+            int lo = 0, hi = signatures.Count - 1;
+            while (lo < hi)
+            {
+                int mid = lo + ((hi - lo) >> 1);
+                TimeSigSegment segment = signatures[mid];
+                if (segment.tickPos == tick || segment.tickEnd > tick) hi = mid;
+                else lo = mid + 1;
             }
-            return timeSigSegments[timeSigSegments.Count - 1];
+            return signatures[lo];
         }
 
         TimeSigSegment TimeSigSegmentAtBar(int bar) {
-            for (var i = 0; i < timeSigSegments.Count; ++i) { // TODO: optimize
-                var segment = timeSigSegments[i];
-                if (segment.barPos == bar || segment.barEnd > bar) {
-                    return segment;
-                }
+            List<TimeSigSegment> signatures = segments.Signatures;
+            int lo = 0, hi = signatures.Count - 1;
+            while (lo < hi)
+            {
+                int mid = lo + ((hi - lo) >> 1);
+                TimeSigSegment segment = signatures[mid];
+                if (segment.barPos == bar || segment.barEnd > bar) hi = mid;
+                else lo = mid + 1;
             }
-            return timeSigSegments[timeSigSegments.Count - 1];
+            return signatures[lo];
         }
 
         public double GetBpmAtTick(int tick) {
@@ -229,6 +251,41 @@ namespace OpenUtau.Core {
             return (int)Math.Round(Math.Clamp(tickPos, int.MinValue, int.MaxValue));
         }
 
+        /// <summary>将等间隔音频帧映射到工程 tick，保留逐帧换算的取整顺序。只在起点二分一次。</summary>
+        public void SampleMsToTickPos(double startMs, double stepMs, Span<int> destination)
+        {
+            if (destination.IsEmpty) return;
+            List<TempoSegment> tempos = segments.Tempos;
+            if (tempos.Count == 0)
+            {
+                destination.Clear();
+                return;
+            }
+            if (stepMs < 0 || !double.IsFinite(startMs) || !double.IsFinite(stepMs))
+            {
+                for (int i = 0; i < destination.Length; i++) destination[i] = MsPosToTickPos(startMs + i * stepMs);
+                return;
+            }
+            int lo = 0, hi = tempos.Count - 1;
+            while (lo < hi)
+            {
+                int mid = lo + ((hi - lo) >> 1);
+                TempoSegment candidate = tempos[mid];
+                if (startMs == candidate.msPos || startMs < candidate.msEnd) hi = mid;
+                else lo = mid + 1;
+            }
+            TempoSegment current = tempos[lo];
+            for (int i = 0; i < destination.Length; i++)
+            {
+                double ms = startMs + i * stepMs;
+                while (lo + 1 < tempos.Count && ms != current.msPos && ms >= current.msEnd)
+                    current = tempos[++lo];
+                double tick = current.tickPos + (ms - current.msPos) * current.ticksPerMs;
+                destination[i] = double.IsFinite(tick)
+                    ? (int)Math.Round(Math.Clamp(tick, int.MinValue, int.MaxValue)) : current.tickPos;
+            }
+        }
+
         public int TicksBetweenMsPos(double msPos, double msEnd) {
             return MsPosToTickPos(msEnd) - MsPosToTickPos(msPos);
         }
@@ -244,9 +301,8 @@ namespace OpenUtau.Core {
         /// <param name="refTickPos">Reference tick position</param>
         /// <returns>Duration in ticks</returns>
         public int MsToTickAt(double offsetMs, int refTickPos) {
-            return TicksBetweenMsPos(
-                TickPosToMsPos(refTickPos), 
-                TickPosToMsPos(refTickPos) + offsetMs);
+            double origin = TickPosToMsPos(refTickPos);
+            return TicksBetweenMsPos(origin, origin + offsetMs);
         }
 
         public void TickPosToBarBeat(int tick, out int bar, out int beat, out int remainingTicks) {
@@ -273,18 +329,28 @@ namespace OpenUtau.Core {
         }
 
         public UTempo[] TemposBetweenTicks(int start, int end) {
-            // A loop rather than LINQ: phrase snapshots call this twice for every phoneme.
-            var list = new List<UTempo>(1);
-            foreach (var tempo in tempoSegments) {
-                if (start < tempo.tickEnd && tempo.tickPos < end) {
-                    list.Add(new UTempo { position = tempo.tickPos, bpm = tempo.bpm });
-                }
+            // 每个音素都要查询带先行和不带先行的两个范围。只分配返回值。
+            List<TempoSegment> tempos = segments.Tempos;
+            int lo = 0, hi = tempos.Count;
+            while (lo < hi)
+            {
+                int mid = lo + ((hi - lo) >> 1);
+                if (tempos[mid].tickEnd <= start) lo = mid + 1;
+                else hi = mid;
             }
-            if (list.Count == 0) {
-                var segment = TempoSegmentAtTick(start);
-                list.Add(new UTempo { position = start, bpm = segment.bpm });
+            int stop = lo;
+            while (stop < tempos.Count && tempos[stop].tickPos < end) stop++;
+            if (lo == stop)
+            {
+                return [new UTempo(start, TempoSegmentAtTick(start).bpm)];
             }
-            return list.ToArray();
+            UTempo[] result = new UTempo[stop - lo];
+            for (int i = lo; i < stop; i++)
+            {
+                TempoSegment segment = tempos[i];
+                result[i - lo] = new UTempo(segment.tickPos, segment.bpm);
+            }
+            return result;
         }
 
         public UTimeSignature TimeSignatureAtTick(int tick) {
@@ -306,11 +372,7 @@ namespace OpenUtau.Core {
         }
 
         public TimeAxis Clone() {
-            var clone = new TimeAxis();
-            // Shallow copy segments since they are unmodified after built.
-            clone.timeSigSegments.AddRange(timeSigSegments);
-            clone.tempoSegments.AddRange(tempoSegments);
-            return clone;
+            return new TimeAxis { segments = this.segments };
         }
     }
 }

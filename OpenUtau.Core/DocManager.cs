@@ -791,6 +791,7 @@ namespace OpenUtau.Core {
         }
 
         private void Publish(UCommand cmd, bool isUndo = false) {
+            NoteRangeIndex.Invalidate(cmd);
             lock (lockObj) {
                 foreach (var sub in subscribers) {
                     sub.OnNext(cmd, isUndo);

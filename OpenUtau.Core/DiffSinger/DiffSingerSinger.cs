@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
-using K4os.Hash.xxHash;
 using OpenUtau.Classic;
 using OpenUtau.Classic.Hifisampler;
 using OpenUtau.Core.Ustx;
@@ -192,9 +191,7 @@ namespace OpenUtau.Core.DiffSinger {
             lock (SessionLock) {
                 if (acousticSession is null) {
                     var acousticPath = Path.Combine(Location, dsConfig.acoustic);
-                    var acousticBytes = File.ReadAllBytes(acousticPath);
-                    acousticHash = XXH64.DigestOf(acousticBytes);
-                    acousticSession = Onnx.getInferenceSession(acousticBytes, OnnxRunnerChoice.Default);
+                    acousticSession = DiffSingerInference.Load(acousticPath, out acousticHash);
                 }
                 return acousticSession;
             }
@@ -286,20 +283,20 @@ namespace OpenUtau.Core.DiffSinger {
 
         public override void FreeMemory(){
             Log.Information($"Freeing memory for singer {Id}");
-            // SessionLock only covers session creation, while a render may be mid-inference on a
-            // session it already holds; the DirectML scope keeps this disposal from tearing down a
-            // session that another thread is creating, running or disposing.
-            using var dmlScope = Onnx.EnterDmlScope();
-            lock (SessionLock) {
-                acousticSession?.Dispose();
-                acousticSession = null;
-                vocoder?.Dispose();
-                vocoder = null;
-                pitchPredictor?.Dispose();
-                pitchPredictor = null;
-                variancePredictor?.Dispose();
-                variancePredictor = null;
-                DiffSingerRealCurveScheduler.CancelAll();
+            // 与渲染入口保持相同加锁顺序。即使已经转到 CPU，也要等当前乐句释放输出张量。
+            lock (DiffSingerRenderer.LifecycleLock) {
+                using var dmlScope = Onnx.EnterDmlScope();
+                lock (SessionLock) {
+                    acousticSession?.Dispose();
+                    acousticSession = null;
+                    vocoder?.Dispose();
+                    vocoder = null;
+                    pitchPredictor?.Dispose();
+                    pitchPredictor = null;
+                    variancePredictor?.Dispose();
+                    variancePredictor = null;
+                    DiffSingerRealCurveScheduler.CancelAll();
+                }
             }
         }
     }

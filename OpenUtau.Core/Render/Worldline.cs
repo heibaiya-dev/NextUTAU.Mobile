@@ -464,7 +464,7 @@ namespace OpenUtau.Core.Render {
                 float[] samples = new float[0];
                 using (var waveStream = Wave.OpenFile(item.inputFile)) {
                     // GetSamples resamples to 44.1 kHz, the rate .frq files are timed in too.
-                    samples = Wave.GetSamples(waveStream.ToSampleProvider().ToMono(1, 0)).ToArray();
+                    samples = Wave.GetMonoSamples(waveStream);
                 }
                 if (samples.Length == 0) {
                     throw new Exception($"Empty samples in {item.inputFile}.");

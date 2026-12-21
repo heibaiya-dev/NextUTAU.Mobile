@@ -94,6 +94,7 @@ public class MainActivity : AvaloniaMainActivity
         ServiceHub.TryGetPlatformAccentFallback = TryGetPlatformAccentFallback;
         ServiceHub.PlatformPerformanceProvider = new AndroidPerformanceProvider();
         ServiceHub.PlatformDisplayService = new AndroidDisplayService(() => CurrentActivity);
+        OpenUtau.App.Controls.WineFoxDock.OpenOverlayAsync = WineFoxOverlay.OpenAsync;
         AndroidGraphicsBackendProvider graphicsProvider = new();
         GraphicsBackendService graphicsService = new(graphicsProvider);
         ServiceHub.GraphicsBackendService = graphicsService;
@@ -133,6 +134,7 @@ public class MainActivity : AvaloniaMainActivity
     protected override void OnResume()
     {
         base.OnResume();
+        WineFoxOverlay.Resumed();
         (ServiceHub.ExternalStorageService as AndroidExternalStorageService)?.OnResumed();
     }
 
@@ -148,6 +150,7 @@ public class MainActivity : AvaloniaMainActivity
     {
         if (ReferenceEquals(_currentActivity, this))
         {
+            if (!IsChangingConfigurations) WineFoxOverlay.Shutdown();
             if (!IsChangingConfigurations && Compatibility.WindowsBridge.Runtime is { } runtime) _ = runtime.StopAsync();
             if (!IsChangingConfigurations)
                 (ServiceHub.ExternalStorageService as AndroidExternalStorageService)?.CancelPending();

@@ -98,9 +98,8 @@ namespace OpenUtau.Core.SignalChain {
                     return 0;
                 }
             }
-            for (int i = offset; i < offset + count; ++i) {
-                buffer[i] = 0;
-            }
+            // NAudio WaveBuffer 的 float[] 视图可能由 byte[] 承载，必须按浮点采样数清零。
+            buffer.AsSpan(offset, count).Clear();
             if (HoldWhenUnready && !source.IsReady(position, count)) {
                 RecordPosition(position, count, true);
                 Waited += count;
@@ -113,7 +112,10 @@ namespace OpenUtau.Core.SignalChain {
                 position = pos;
                 int startFrame = startPosition / Channels;
                 int endFrame = endPosition / Channels;
-                for (int i = 0; i < n; ++i) {
+                // 中间块的增益恒为 1，直接送往电平表和播放位置记录。
+                bool needsFade = readPosition / Channels - startFrame < FadeFrames - 1 ||
+                    (endPosition >= 0 && endFrame - (readPosition + n - 1) / Channels < FadeFrames);
+                for (int i = 0; i < (needsFade ? n : 0); ++i) {
                     int frame = (readPosition + i) / Channels;
                     int elapsedFrames = frame - startFrame;
                     float gain = Math.Clamp(
@@ -121,7 +123,7 @@ namespace OpenUtau.Core.SignalChain {
                         0,
                         1);
                     if (endPosition >= 0) {
-                        int remainingFrames = endFrame - (readPosition + i) / Channels;
+                        int remainingFrames = endFrame - frame;
                         if (remainingFrames <= FadeFrames) {
                             gain = Math.Min(
                                 gain,

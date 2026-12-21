@@ -23,9 +23,9 @@ namespace OpenUtau.App.Views {
     /// </summary>
     public partial class AssistantSidebar : UserControl {
         AssistantSidebarViewModel? model;
+        OpenUtau.App.Controls.WineFoxDock? wineFox;
         internal bool HasContent => model != null;
         bool attached, disposed, openingSettings;
-        readonly SemaphoreSlim confirmationGate = new(1, 1);
 
         public AssistantSidebar() {
             // 手机切换全屏、平板停靠和临时离开编辑器时，只暂停界面订阅，保留同一个会话。
@@ -57,6 +57,9 @@ namespace OpenUtau.App.Views {
             model = viewModel;
             DataContext = viewModel;
             InitializeComponent();
+            wineFox = new OpenUtau.App.Controls.WineFoxDock(viewModel, WineFoxDesk, WineFoxSeat, WineFoxCrewSeat,
+                WineFoxBubble, WineFoxMessage, WineFoxRecall, OpenWineFoxChat);
+            wineFox.Session.RequestChanged += UpdateQuestionCard;
             AgentTrackEditsToggle.IsCheckedChanged += (_, _) => TrackingChanged?.Invoke(this, EventArgs.Empty);
             // TextBox with AcceptsReturn swallows Enter in its class handler; listen on the
             // tunnel route so plain Enter sends before the newline is inserted.
@@ -66,7 +69,7 @@ namespace OpenUtau.App.Views {
                     [new OptionConfirmOption("取消", "no", isDefault: true),
                      new OptionConfirmOption("下载", "yes", isPrimary: true)]) == "yes";
             FluentMotion.RevealOnToggle(this, AgentWelcome, 0, 9, milliseconds: 260);
-            FluentMotion.RevealOnToggle(AgentWelcome, AgentComposer, 0, 14, bothWays: true, milliseconds: 220);
+            FluentMotion.RevealOnToggle(AgentWelcome, WineFoxDesk, 0, 14, bothWays: true, milliseconds: 220);
             FluentMotion.RevealOnToggle(AgentWelcome, AgentShortcuts, 0, 8);
             FluentMotion.RevealOnToggle(HistoryPanel, HistoryPanel, 0, -8);
             FluentMotion.RevealOnToggle(CommandsPanel, CommandsPanel, 0, 10);
@@ -76,7 +79,7 @@ namespace OpenUtau.App.Views {
             ViewModel.Chat.DraftPrepared += OnDraftPrepared;
             SizeChanged += OnSidebarSizeChanged;
             ViewModel.PropertyChanged += OnViewModelPropertyChanged;
-            ViewModel.Chat.ConfirmAction = ConfirmToolAsync;
+            ViewModel.Chat.ConfirmAction = wineFox.Session.ConfirmAsync;
             ViewModel.Chat.ModelSetupRequested += PromptSetup;
             ViewModel.Chat.PropertyChanged += OnChatPropertyChanged;
             if (ViewModel.Chat.PendingQuestion != null) UpdateQuestionCard();
@@ -97,13 +100,13 @@ namespace OpenUtau.App.Views {
                 ViewModel.IsTaskCenterOpen = false;
                 if (attached) ViewModel.Agents.Attach(ViewModel.Chat.SessionId);
             }
-            if (change.PropertyName == nameof(ViewModel.Chat.PendingQuestion)) UpdateQuestionCard();
             if (change.PropertyName == nameof(ViewModel.Chat.IsRunning) && ViewModel.Chat.IsRunning) CloseTransientMenus();
             if (change.PropertyName == nameof(ViewModel.Chat.IsTranscriptVisible)) QueueChatFollow();
         }
 
         /// <summary>按余下高度给计划、队列、问答及输入框分配独立可滚动区域，适配横屏和输入法。</summary>
         void OnSidebarSizeChanged(object? sender, SizeChangedEventArgs e) {
+            wineFox?.Resize(e.NewSize.Width, e.NewSize.Height);
             double height = e.NewSize.Height;
             if (height <= 0 || e.NewSize.Width <= 0) return;
             bool compact = height < 420;
@@ -120,6 +123,7 @@ namespace OpenUtau.App.Views {
             ChatInputBox.MaxHeight = Math.Clamp((height - 210) * .25, 42, 120);
             TranscribeStatus.MaxHeight = Math.Clamp((height - 220) * .35, 32, 96);
             if (QuestionHost.Content is AssistantQuestionCard card) card.SizeForSidebar(height);
+            if (QuestionHost.Content is OpenUtau.App.Controls.WineFoxApprovalCard approval) approval.SizeForSidebar(height);
             Grid.SetRowSpan(HistoryPanel, compact ? 4 : 1);
             Grid.SetRowSpan(CommandsPanel, compact ? 4 : 1);
             if (ModelPopup.Child is ReasoningEffortPopover picker) picker.SizeForViewport(e.NewSize);
@@ -129,6 +133,8 @@ namespace OpenUtau.App.Views {
         public void DisposeSession() {
             if (disposed) return;
             disposed = true;
+            wineFox?.Dispose();
+            wineFox = null;
             if (model == null) return;
             HideSetup(restoreFocus: false);
             model.Chat.ModelSetupRequested -= PromptSetup;
@@ -163,6 +169,11 @@ namespace OpenUtau.App.Views {
         /// <summary>先退出最上层子菜单，未消费时交由编辑器收起工作区。绝不把返回视作授权。</summary>
         public bool TryHandleBack() {
             if (model == null || disposed) return false;
+            if (wineFox?.Session.Approval is { } approval)
+            {
+                wineFox.Session.Decide(approval, false);
+                return true;
+            }
             if (quickSetup != null) { HideSetup(); return true; }
             if (ModelPopup.IsOpen) {
                 if (ModelPopup.Child is ReasoningEffortPopover picker && picker.TryHandleBack()) return true;
@@ -177,34 +188,6 @@ namespace OpenUtau.App.Views {
             else if (model.Chat.HasPlan && model.Chat.ShowPlan) model.Chat.ShowPlan = false;
             else return false;
             return true;
-        }
-
-        /// <summary>同一时刻只询问一项工具请求；取消、返回、失去会话或弹窗异常均拒绝。</summary>
-        async Task<bool> ConfirmToolAsync(AssistantStep step, CancellationToken ct) {
-            try {
-                await confirmationGate.WaitAsync(ct).ConfigureAwait(false);
-                try {
-                    return await Dispatcher.UIThread.InvokeAsync(async () => {
-                        if (disposed || ct.IsCancellationRequested) return false;
-                        string label = string.IsNullOrWhiteSpace(step.Label) ? step.ToolName : $"{step.Label} · {step.ToolName}";
-                        OptionConfirmPopupViewModel request = new("确认 Agent 工具调用", $"{label}\n\n{step.Arguments.GetRawText()}",
-                            [new OptionConfirmOption("拒绝", "deny", isDefault: true),
-                             new OptionConfirmOption("仅允许本次", "allow", isPrimary: true)]);
-                        OptionConfirmPopup popup = new();
-                        Task<string?> answer = PopupService.Show<string>(popup, request);
-                        using CancellationTokenRegistration registration = ct.Register(() => Dispatcher.UIThread.Post(() => {
-                            if (!answer.IsCompleted && popup.IsEffectivelyVisible) request.RequestBack();
-                        }));
-                        return await answer == "allow" && !ct.IsCancellationRequested && !disposed;
-                    });
-                } finally {
-                    confirmationGate.Release();
-                }
-            } catch (OperationCanceledException) { return false; }
-            catch (Exception error) {
-                Log.Warning(error, "Agent 工具确认没有完成，已拒绝本次调用");
-                return false;
-            }
         }
 
         async void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e) {
@@ -270,28 +253,53 @@ namespace OpenUtau.App.Views {
         public void FocusInput() {
             if (disposed || !attached || !IsEffectivelyVisible || ViewModel.IsTranscribeTab) return;
             if (QuestionHost.Content is AssistantQuestionCard card) card.FocusAnswer();
+            else if (QuestionHost.Content is OpenUtau.App.Controls.WineFoxApprovalCard approval) approval.FocusDeny();
             else ChatInputBox.Focus();
         }
 
+        /// <summary>从桌宠返回完整会话，沿用既有的侧栏打开流程和问题卡。</summary>
+        void OpenWineFoxChat()
+        {
+            if (model == null) return;
+            model.SelectedTab = AssistantSidebarTab.Operate;
+            model.IsTaskCenterOpen = model.Chat.ShowHistory = model.Chat.ShowTools = false;
+            followChat = true;
+            QueueChatFollow();
+            QuestionRequested?.Invoke(this, EventArgs.Empty);
+            if (TopLevel.GetTopLevel(this) is Window window)
+            {
+                if (window.WindowState == WindowState.Minimized) window.WindowState = WindowState.Normal;
+                window.Activate();
+            }
+            Dispatcher.UIThread.Post(FocusInput, DispatcherPriority.Input);
+        }
+
         public event EventHandler? QuestionRequested;
+        /// <summary>停靠时在酒狐身下显示请求，拖出后小窗也可处理同一份请求。</summary>
         void UpdateQuestionCard() {
-            bool hadFocus = QuestionHost.Content is AssistantQuestionCard old && old.IsKeyboardFocusWithin;
-            if (ViewModel.Chat.PendingQuestion is { } question) {
-                CloseTransientMenus();
-                ViewModel.SelectedTab = AssistantSidebarTab.Operate;
-                ViewModel.IsTaskCenterOpen = ViewModel.Chat.ShowHistory = ViewModel.Chat.ShowTools = false;
-                var card = new AssistantQuestionCard(question);
-                card.SizeForSidebar(Bounds.Height);
-                QuestionHost.Content = card;
-                QuestionHost.IsVisible = true;
-                ComposerViewport.Offset = default;
-                QuestionRequested?.Invoke(this, EventArgs.Empty);
-                card.FocusAnswer();
-            } else {
+            if (wineFox == null) return;
+            var session = wineFox.Session;
+            bool hadFocus = QuestionHost.Content is Control old && old.IsKeyboardFocusWithin;
+            if (!session.NeedsAttention) {
                 QuestionHost.IsVisible = false;
                 QuestionHost.Content = null;
-                if (hadFocus) FocusInput();
+                if (hadFocus && !wineFox.Floating) FocusInput();
+                return;
             }
+            if (session.Approval is { } approval) {
+                if (QuestionHost.Content is OpenUtau.App.Controls.WineFoxApprovalCard previous &&
+                    previous.Request == approval) return;
+                var card = new OpenUtau.App.Controls.WineFoxApprovalCard(session, approval);
+                card.SizeForSidebar(Bounds.Height);
+                QuestionHost.Content = card;
+            } else if (session.Questions is { } questions) {
+                var card = new AssistantQuestionCard(questions);
+                card.SizeForSidebar(Bounds.Height);
+                QuestionHost.Content = card;
+            }
+            QuestionHost.IsVisible = true;
+            ComposerViewport.Offset = default;
+            if (!wineFox.Floating) OpenWineFoxChat();
         }
 
         bool followChat = true;

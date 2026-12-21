@@ -44,7 +44,7 @@ public sealed class ModelPanel : StudioPanel
                 YegouApi.IsConnectedChannel(channel) ? " · 已授权" : " · 需连接对应账号";
             Add(Text(channel.Name + state, 17, true), Text(channel.Endpoint, 12));
             foreach (var m in models) Add(Action($"{m.Name}   ·   {(m.Enabled ? "编辑" : "停用中")}", () => Edit(channel, m, m.Model)));
-            Add(Row(Action("＋ 模型", () => {
+            Add(Row(Action("编辑渠道", () => Edit(channel, null, "", channelOnly: true)), Action("＋ 模型", () => {
                 if (YegouApi.IsManaged(channel)) OpenYegou();
                 else Edit(channel, null, "");
             }), ButtonFor("移除渠道", async () => {
@@ -79,7 +79,7 @@ public sealed class ModelPanel : StudioPanel
         Add(ButtonFor("技能、记忆、网页权限与 MCP", ExtensionsPanel.ShowAsync));
     }
 
-    /// <summary>选择分组并添加模型，用户可以在离开后重新打开此处管理授权。</summary>
+    /// <summary>授权后自动添加对话模型，可随后在这里管理授权。</summary>
     private void OpenYegou()
     {
         Body.Children.Clear();
@@ -88,14 +88,13 @@ public sealed class ModelPanel : StudioPanel
         void Activate()
         {
             var added = setup.SaveModel();
-            if (AgentModelCatalog.Select(added.Id) == null) throw new ArgumentException("请检查分组和模型。");
+            if (AgentModelCatalog.Select(added.Id) == null) throw new ArgumentException("请刷新模型目录后重试。");
             Library();
             Info($"已自动配置野狗 API，默认使用 {added.Name}。");
         }
         var save = Action("设为默认模型", Activate, true);
         setup.AutoUseRequested += () =>
         {
-            if (AgentModelCatalog.Models.Any(m => m.IsValid)) return;
             try { Activate(); }
             catch (Exception) { Info("模型未能启用，请检查账号权限和本地设置。"); }
         };
@@ -105,16 +104,61 @@ public sealed class ModelPanel : StudioPanel
         setup.Prepare();
     }
 
-    private void Edit(AgentModelChannel source, AgentModelConfiguration? existing, string preset)
+    private void Edit(AgentModelChannel source, AgentModelConfiguration? existing, string preset, bool channelOnly = false)
     {
         Body.Children.Clear(); Top();
-        var entry = existing ?? source.CreateModelDraft(preset);
         var channelName = Field(source.Name, "渠道名称");
         var address = Field(source.Endpoint, "https://服务地址/v1");
         var anonymous = Check("服务无需密钥", source.AllowAnonymous);
         var key = Field("", source.HasKey ? "已加密保存，留空保留" : "API Key", true);
         var enabled = Check("启用整个渠道", source.Enabled);
+        var requestType = Choices(["自动识别", "Chat Completions", "Responses"],
+            Enum.IsDefined(source.RequestType) ? (int)source.RequestType : 0);
+        Avalonia.Automation.AutomationProperties.SetName(requestType, "请求类型");
+        address.TextChanged += (_, _) => { if (address.Text != source.Endpoint) key.Text = ""; };
+        anonymous.IsCheckedChanged += (_, _) => { if (anonymous.IsChecked == true) key.Text = ""; key.IsEnabled = anonymous.IsChecked != true; };
+        key.IsEnabled = !source.AllowAnonymous;
+        bool managed = YegouApi.IsManaged(source);
+        key.IsVisible = anonymous.IsVisible = !managed;
+        address.IsReadOnly = managed;
+        AgentModelChannel Channel()
+        {
+            var draft = source with
+            {
+                Name = channelName.Text?.Trim() ?? "",
+                Enabled = enabled.IsChecked == true,
+                RequestType = (AgentRequestType)requestType.SelectedIndex,
+            };
+            if (managed) return draft;
+            var endpoint = address.Text?.Trim().TrimEnd('/') ?? "";
+            if (!AgentModelCatalog.IsChannelEndpoint(endpoint)) throw new ArgumentException("需填写不含凭据、查询参数和片段的 HTTPS Base URL。");
+            draft = draft with { Endpoint = endpoint, AllowAnonymous = anonymous.IsChecked == true };
+            if (draft.AllowAnonymous) return draft with { ProtectedKey = "", KeyEnvironment = "" };
+            if (key.Text?.Trim() is { Length: > 0 } token)
+            {
+                if (token.Any(char.IsControl)) throw new ArgumentException("密钥中不能有换行或控制字符。");
+                return draft.WithNewKey(token);
+            }
+            if (!draft.HasKey || endpoint != source.Endpoint) throw new ArgumentException("首次设置或更换服务地址后需重新输入密钥。");
+            return draft;
+        }
+        Add(Action("‹ 返回渠道列表", Library), Text("服务渠道", 17, true), channelName, address);
+        if (channelOnly || source.Endpoint.Length == 0) Add(Text("请求类型", 13), requestType);
+        Add(key, anonymous, enabled, Text(managed ? "使用野狗 API 账号授权。添加模型或断开连接请返回渠道列表，选择野狗 API。"
+            : "此处修改将作用于渠道下的所有模型。Android 使用设备密钥库加密保存 API Key。", 13));
+        if (channelOnly)
+        {
+            Add(Action("保存渠道", () => {
+                var draft = Channel();
+                AgentModelCatalog.SaveChannel(draft, AgentModelCatalog.ChannelModels(draft.Id));
+                key.Text = ""; Library(); Info("已保存渠道。");
+            }, true));
+            return;
+        }
+
+        var entry = existing ?? source.CreateModelDraft(preset);
         var model = Field(entry.Model, "模型 ID");
+        model.IsReadOnly = managed;
         ModelProfileFields profile = new();
         profile.Bind(model, entry);
         var active = Check("启用此模型", entry.Enabled);
@@ -130,28 +174,6 @@ public sealed class ModelPanel : StudioPanel
             model.Text = id;
             profile.Flush();
         };
-        address.TextChanged += (_, _) => { if (address.Text != source.Endpoint) key.Text = ""; };
-        anonymous.IsCheckedChanged += (_, _) => { if (anonymous.IsChecked == true) key.Text = ""; key.IsEnabled = anonymous.IsChecked != true; };
-        key.IsEnabled = !source.AllowAnonymous;
-        bool managed = YegouApi.IsManaged(source);
-        key.IsVisible = anonymous.IsVisible = !managed;
-        address.IsReadOnly = model.IsReadOnly = managed;
-        AgentModelChannel Channel()
-        {
-            if (managed) return source with { Name = channelName.Text?.Trim() ?? "", Enabled = enabled.IsChecked == true };
-            var endpoint = address.Text?.Trim().TrimEnd('/') ?? "";
-            if (!AgentModelCatalog.IsChannelEndpoint(endpoint)) throw new ArgumentException("需填写不含凭据、查询参数和片段的 HTTPS Base URL。");
-            var draft = source with { Name = channelName.Text?.Trim() ?? "", Endpoint = endpoint, Enabled = enabled.IsChecked == true,
-                AllowAnonymous = anonymous.IsChecked == true };
-            if (draft.AllowAnonymous) return draft with { ProtectedKey = "", KeyEnvironment = "" };
-            if (key.Text?.Trim() is { Length: > 0 } token)
-            {
-                if (token.Any(char.IsControl)) throw new ArgumentException("密钥中不能有换行或控制字符。");
-                return draft.WithNewKey(token);
-            }
-            if (!draft.HasKey || endpoint != source.Endpoint) throw new ArgumentException("首次设置或更换服务地址后需重新输入密钥。");
-            return draft;
-        }
         AgentModelConfiguration Model()
         {
             var draft = profile.Apply(entry with
@@ -162,9 +184,6 @@ public sealed class ModelPanel : StudioPanel
             if (!draft.HasValidReasoningEffort || !draft.HasValidExtraBody || draft.Model.Length == 0) throw new ArgumentException("请核对模型 ID、思考档位与 JSON 参数。");
             return draft;
         }
-        Add(Action("‹ 返回渠道列表", Library), Text("服务渠道", 17, true), channelName, address, key, anonymous, enabled,
-            Text(managed ? "使用野狗 API 账号授权。添加模型或断开连接请返回渠道列表，选择野狗 API。"
-                : "此处修改将作用于渠道下的所有模型。Android 使用设备密钥库加密保存 API Key。", 13));
         if (!managed) Add(ButtonFor("从服务获取模型列表", async () => {
                 var channel = Channel();
                 using var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
@@ -173,6 +192,7 @@ public sealed class ModelPanel : StudioPanel
                 if (!channel.AllowAnonymous) req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", channel.ResolveKey());
                 using var response = await http.SendAsync(req); response.EnsureSuccessStatusCode();
                 var ids = AgentModelDiscovery.Parse(await response.Content.ReadAsStringAsync());
+                if (YegouApi.IsService(channel.Endpoint)) ids = [.. ids.Where(YegouApi.IsChatModel)];
                 discovered.ItemsSource = ids; discovered.IsVisible = ids.Count > 0;
                 Info(ids.Count == 0 ? "未返回模型，可手动填写。" : $"找到 {ids.Count} 个模型，请选择。");
             }), discovered);

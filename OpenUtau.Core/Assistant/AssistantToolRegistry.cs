@@ -39,6 +39,8 @@ namespace OpenUtau.Core.Assistant {
                 new SetPhraseExpressionTool(),
                 new SetPitchCurveTool(),
                 new SmartPitchTool(),
+                new SmartTensionTool(),
+                new RetakePerformanceTool(),
                 new InspectPitchCurveTool(),
                 new DrawPitchCurveTool(),
                 new ApplyPitchFormulaTool(),
@@ -97,6 +99,7 @@ namespace OpenUtau.Core.Assistant {
             bool targetsNotes = spec.Name is "delete_notes" or "move_notes" or "resize_notes" or "transpose_notes" or "set_lyrics" or "duplicate_notes"
                 or "set_vibrato" or "clear_vibrato" or "set_note_expression" or "set_phrase_expression" or "set_pitch_curve" or "generate_smart_pitch" or "reset_pitch"
                 or InspectPitchCurveTool.Name or DrawPitchCurveTool.Name or ApplyPitchFormulaTool.Name
+                or "generate_smart_tension" or "retake_performance"
                 or "set_expression_curve" or "set_phoneme_timing" or "clear_phoneme_timing" or "quantize_selection" or "legato_selection" or "apply_whisper_tuning" or "copy_notes";
             if (!targetsNotes && spec.Name is not ("add_notes" or "inspect_selection" or "rename_voice_part" or "move_voice_part" or "paste_notes")) return spec;
             var schema = JsonNode.Parse(spec.ParametersSchemaJson)!.AsObject();

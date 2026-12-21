@@ -448,8 +448,10 @@ namespace OpenUtau.Core.DiffSinger
                 ? new DiffSingerCache(linguisticHash, linguisticInputs)
                 : null;
             var linguisticOutputs = linguisticCache?.Load();
+            // 下游模型会直接读取编码器张量，直到本次预测结束再释放原生输出。
+            using var nativeLinguistic = linguisticOutputs == null ? linguisticModel.Run(linguisticInputs) : null;
             if (linguisticOutputs is null) {
-                linguisticOutputs = linguisticModel.Run(linguisticInputs).Cast<NamedOnnxValue>().ToList();
+                linguisticOutputs = [.. nativeLinguistic!];
                 linguisticCache?.Save(linguisticOutputs);
             }
             Tensor<float> encoder_out = linguisticOutputs
@@ -496,8 +498,9 @@ namespace OpenUtau.Core.DiffSinger
                 ? new DiffSingerCache(durationHash, durationInputs)
                 : null;
             var durationOutputs = durationCache?.Load();
+            using var nativeDuration = durationOutputs == null ? durationModel.Run(durationInputs) : null;
             if (durationOutputs is null) {
-                durationOutputs = durationModel.Run(durationInputs).Cast<NamedOnnxValue>().ToList();
+                durationOutputs = [.. nativeDuration!];
                 durationCache?.Save(durationOutputs);
             }
             List<double> durationFrames = durationOutputs.First().AsTensor<float>().Select(x=>(double)x).ToList();

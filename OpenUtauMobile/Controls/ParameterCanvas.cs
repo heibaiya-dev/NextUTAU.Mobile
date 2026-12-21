@@ -556,21 +556,34 @@ public class ParameterCanvas : Control, ICmdSubscriber
         double leftTick = TickOffset - Part.position;
         double rightTick = leftTick + Bounds.Width / TickWidth;
         IPen pen = ThemeResources.GetPen(isPrimary ? "Sem.Color.Primary" : "Sem.Color.Secondary", 2.0);
-        foreach (UMaskedRun run in curve.runs)
+        // 覆盖段按时间排列且互不相交，直接定位第一个可能可见的段。
+        int lo = 0, hi = curve.runs.Count;
+        while (lo < hi)
         {
-            if (run.ys.Length == 0 || run.End < leftTick || run.x > rightTick) continue;
+            int mid = lo + ((hi - lo) >> 1);
+            if (curve.runs[mid].End < leftTick) lo = mid + 1;
+            else hi = mid;
+        }
+        for (int r = lo; r < curve.runs.Count; r++)
+        {
+            UMaskedRun run = curve.runs[r];
+            if (run.x > rightTick) break;
+            if (run.ys.Length == 0 || run.End < leftTick) continue;
             int first = (int)Math.Clamp(Math.Floor((leftTick - run.x) / UMaskedCurve.interval), 0, run.ys.Length - 1);
             int last = (int)Math.Clamp(Math.Ceiling((rightTick - run.x) / UMaskedCurve.interval), 0, run.ys.Length - 1);
-            Points points = new();
-            for (int i = first; i <= last; i++)
+            StreamGeometry geometry = new();
+            using (StreamGeometryContext path = geometry.Open())
             {
-                double x = (Part.position + run.x + i * UMaskedCurve.interval - TickOffset) * TickWidth;
-                double y = TopMargin + usableHeight * (1 - (run.ys[i] - descriptor.min) / (descriptor.max - descriptor.min));
-                points.Add(new Point(x, y));
+                Point At(int i) => new((Part.position + run.x + i * UMaskedCurve.interval - TickOffset) * TickWidth,
+                    TopMargin + usableHeight * (1 - (run.ys[i] - descriptor.min) / (descriptor.max - descriptor.min)));
+                Point start = At(first);
+                path.BeginFigure(start, false);
+                for (int i = first + 1; i <= last; i++) path.LineTo(At(i));
+                // 单个采样点也可见；每段单独绘制，不跨空白连线。
+                if (first == last) path.LineTo(start + new Vector(1, 0));
+                path.EndFigure(false);
             }
-            // 与桌面端一致，单个采样点也可见；每段单独绘制，不跨空白连线。
-            if (points.Count == 1) points.Add(points[0] + new Vector(1, 0));
-            context.DrawGeometry(null, pen, new PolylineGeometry(points, false));
+            context.DrawGeometry(null, pen, geometry);
         }
     }
 

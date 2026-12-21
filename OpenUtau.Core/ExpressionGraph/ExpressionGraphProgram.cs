@@ -184,6 +184,9 @@ namespace OpenUtau.Core.ExpressionGraph {
         internal bool PitchReadsCurve(string abbr) => pitch.Order.Any(n =>
             n.Type.Name is GraphNodeTypes.CurveInput or GraphNodeTypes.MaskedCurveInput && n.GetString("abbr") == abbr);
 
+        /// <summary>音高输出使用音符滑音时，智能音高线才需要修正它的速度。</summary>
+        internal bool PitchReadsBend => pitch.Order.Any(n => n.Type.Name == GraphNodeTypes.PitchInput
+            && PhrasePitch.TryParse(n.GetString("source"), out var source) && source == PitchSource.PitchBend);
 
         /// <summary>The driven pitch in cents at the given part-relative ticks, or null when the graph doesn't drive it.</summary>
         public float[]? EvaluatePitch(GraphContext context, int[] ticks) =>

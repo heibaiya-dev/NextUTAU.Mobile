@@ -1,6 +1,5 @@
 ﻿using System;
 using System.IO;
-using K4os.Hash.xxHash;
 using Microsoft.ML.OnnxRuntime;
 
 namespace OpenUtau.Core.DiffSinger {
@@ -22,13 +21,14 @@ namespace OpenUtau.Core.DiffSinger {
         public bool pitch_controllable => config.pitch_controllable;
 
         public DsVocoder(string location) {
-            byte[] model;
+            string modelPath;
             try {
                 Location = location;
                 config = Core.Yaml.DefaultDeserializer.Deserialize<DsVocoderConfig>(
                     File.ReadAllText(Path.Combine(Location, "vocoder.yaml"),
                         System.Text.Encoding.UTF8));
-                model = File.ReadAllBytes(Path.Combine(Location, config.model));
+                modelPath = Path.Combine(Location, config.model);
+                if (!File.Exists(modelPath)) throw new FileNotFoundException("Vocoder model not found.", modelPath);
             }
             catch (Exception ex) {
                 throw new MessageCustomizableException(
@@ -47,8 +47,7 @@ namespace OpenUtau.Core.DiffSinger {
                     true,
                     new string[] { Path.GetFileName(location), "https://github.com/xunmengshe/OpenUtau/wiki/Vocoders" });
             }
-            hash = XXH64.DigestOf(model);
-            session = Onnx.getInferenceSession(model);
+            session = DiffSingerInference.Load(modelPath, out hash);
         }
 
         public float frameMs() {

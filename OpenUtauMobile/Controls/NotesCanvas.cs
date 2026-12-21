@@ -187,14 +187,11 @@ public class NotesCanvas : Control, ICmdSubscriber
             .AccentColor;
         RenderGhostNotes(context, leftTick, rightTick);
         RenderPitchPenHitArea(context);
+        NoteRangeIndex notes = NoteRangeIndex.For(Part);
+        ReadOnlySpan<UNote> visible = notes.Candidates(leftTick - Part.position, rightTick - Part.position);
         // ———— 绘制主体 ————
-        foreach (UNote note in Part.notes)
+        foreach (UNote note in visible)
         {
-            if (note.position + Part.position > rightTick)
-            {
-                break; // 后续音符都在右侧不可见，停止绘制
-            }
-
             if (note.End + Part.position < leftTick)
             {
                 continue; // 音符在左侧不可见，跳过
@@ -204,19 +201,9 @@ public class NotesCanvas : Control, ICmdSubscriber
         }
 
         // ———— 绘制边框和调整音符长度手柄 ————
-        foreach (UNote note in Part.notes)
+        foreach (UNote note in visible)
         {
-            if (note.position + Part.position > rightTick)
-            {
-                break; // 后续音符都在右侧不可见，停止绘制
-            }
-
-            if (note.End + Part.position < leftTick)
-            {
-                continue; // 音符在左侧不可见，跳过
-            }
-
-            bool isSelected = ViewModel.IsNoteSelected(note);
+            if (note.End + Part.position < leftTick || !ViewModel.IsNoteSelected(note)) continue;
             // 定位
             Point leftTop = ViewModel.TickPitchToPoint(note.position + Part.position, note.AdjustedTone) + new Avalonia.Vector(1, 0);
             Size size = ViewModel.TickToneToSize(note.duration, 1);
@@ -225,14 +212,10 @@ public class NotesCanvas : Control, ICmdSubscriber
             Rect rect = new Rect(leftTop, rightBottom).Deflate(new Thickness(0, ViewModel.NoteVerticalInset));
             RoundedRect roundedRect = new(rect, new CornerRadius(NoteBodyCornerRadius));
             // 边框：表示选中状态
-            if (isSelected)
-            {
-                context.DrawRectangle(null, ThemeResources.GetPen("Sem.Color.Primary", 1.5), roundedRect);
-            }
+            context.DrawRectangle(null, ThemeResources.GetPen("Sem.Color.Primary", 1.5), roundedRect);
 
-            if ((ViewModel.EditMode != PianoRollEditMode.MultiSelect &&
-                 ViewModel.EditMode != PianoRollEditMode.Note) ||
-                 !isSelected) // 仅在可直接移动或缩放音符的模式中显示 resize 手柄。
+            if (ViewModel.EditMode != PianoRollEditMode.MultiSelect &&
+                ViewModel.EditMode != PianoRollEditMode.Note)
             {
                 continue;
             }
@@ -242,34 +225,25 @@ public class NotesCanvas : Control, ICmdSubscriber
 
         // ———— 绘制最终音高线 ————
         RenderFinalPitch(leftTick, rightTick, context);
-        // ———— 绘制锚点 ————
-        foreach (UNote note in Part.notes)
+        // 锚点可伸出音符本体，按自身范围判断。其它模式无需对整段音符换算毫秒坐标。
+        if (ViewModel.EditMode == PianoRollEditMode.Anchor)
         {
-            if (note.pitch.data.Count < 2)
+            TimeAxis axis = DocManager.Inst.Project.timeAxis;
+            foreach (UNote note in Part.notes)
             {
-                continue; // 没有锚点，跳过
-            }
-            int firstAnchorPos = note.position + Part.position + DocManager.Inst.Project.timeAxis.MsPosToTickPos(note.pitch.data[0].X);
-            if (firstAnchorPos > rightTick)
-            {
-                continue; // 右侧不可见
-            }
-            int lastAnchorPos = note.position + Part.position + DocManager.Inst.Project.timeAxis.MsPosToTickPos(note.pitch.data[^1].X);
-            if (lastAnchorPos < leftTick)
-            {
-                continue; // 左侧不可见
-            }
-
-            // 绘制锚点
-            if (ViewModel.EditMode == PianoRollEditMode.Anchor)
-            {
+                if (note.pitch.data.Count < 2) continue;
+                int origin = note.position + Part.position;
+                if (origin + axis.MsPosToTickPos(note.pitch.data[0].X) > rightTick ||
+                    origin + axis.MsPosToTickPos(note.pitch.data[^1].X) < leftTick) continue;
                 RenderPitchBend(note, context);
             }
         }
 
         if (ViewModel.IsDesktopTuning)
         {
-            foreach (UNote note in Part.notes)
+            // 颤音开关位于音符右端左侧 22 像素，可先于音符进入视口。
+            double start = ViewModel.TickOffset - Part.position;
+            foreach (UNote note in notes.Candidates(start - 1, start + (Bounds.Width + 23) / ViewModel.TickWidth))
             {
                 Rect toggle = ViewModel.DesktopVibratoToggleRect(note);
                 if (!toggle.Intersects(new Rect(Bounds.Size))) continue;
@@ -339,7 +313,10 @@ public class NotesCanvas : Control, ICmdSubscriber
             {
                 // 同方向轮廓按并集填充，音符区域重叠时不挖空或加深。
                 path.SetFillRule(FillRule.NonZero);
-                foreach (UNote note in Part.notes)
+                double origin = ViewModel.TickOffset - Part.position;
+                int margin = ViewModel.PitchPenNoteHitTickExtension + 1;
+                foreach (UNote note in NoteRangeIndex.For(Part).Candidates(
+                    origin - margin, origin + viewport.Width / ViewModel.TickWidth + margin))
                 {
                     int from = Math.Max(0, note.position - ViewModel.PitchPenNoteHitTickExtension);
                     int to = note.End + ViewModel.PitchPenNoteHitTickExtension;
@@ -386,7 +363,8 @@ public class NotesCanvas : Control, ICmdSubscriber
                     continue;
 
                 IBrush brush = TrackPalette.GetTrackColor(project.tracks[otherPart.trackNo].TrackColor).AccentColor;
-                foreach (UNote note in voicePart.notes)
+                foreach (UNote note in NoteRangeIndex.For(voicePart).Candidates(
+                    leftTick - voicePart.position, rightTick - voicePart.position))
                 {
                     int position = voicePart.position + note.position;
                     if (position > rightTick) break;
@@ -437,23 +415,23 @@ public class NotesCanvas : Control, ICmdSubscriber
 
         string displayLyric = note.lyric;
         int textSize = ViewModel.UseDesktopMouseInput ? 11 : 12;
-        TextLayout textLayout =
-            TextLayoutCache.Get(displayLyric, ThemeResources.GetBrush("Sem.Color.OnSurface"), textSize);
-        if (textSize > size.Height)
+        if (textSize > size.Height || size.Width <= 5)
         {
             return; // 空间太小，无法显示歌词
         }
+        IBrush lyricBrush = ThemeResources.GetBrush("Sem.Color.OnSurface");
+        TextLayout textLayout = TextLayoutCache.Get(displayLyric, lyricBrush, textSize);
 
         if (!ViewModel.UseDesktopMouseInput && textLayout.Height + 5 < size.Height)
         {
             textSize = Math.Min(15, (int)(12 * (size.Height / textLayout.Height)));
-            textLayout = TextLayoutCache.Get(displayLyric, ThemeResources.GetBrush("Sem.Color.OnSurface"), textSize);
+            textLayout = TextLayoutCache.Get(displayLyric, lyricBrush, textSize);
         }
 
         if (textLayout.Width + 5 > size.Width)
         {
             displayLyric = displayLyric[0] + ".."; // 尝试使用省略号
-            textLayout = TextLayoutCache.Get(displayLyric, ThemeResources.GetBrush("Sem.Color.OnSurface"), textSize);
+            textLayout = TextLayoutCache.Get(displayLyric, lyricBrush, textSize);
             if (textLayout.Width + 5 > size.Width)
             {
                 return;
