@@ -7,7 +7,6 @@ using Avalonia.Interactivity;
 using Avalonia.Threading;
 using OpenUtau.App.Views;
 using OpenUtau.Core;
-using OpenUtau.Core.Assistant.Agents;
 using OpenUtau.Core.Util;
 using OpenUtauMobile.Controls;
 using OpenUtauMobile.Helpers;
@@ -22,7 +21,7 @@ namespace OpenUtauMobile.NextHome;
 /// <summary>桌面新手教程的移动端入口。界面重建沿用当前页，弹窗真正关闭时才取消任务。</summary>
 public sealed partial class WelcomeGuide : PopupDialogControl
 {
-    private enum Page { Welcome, Registration, Effort, Pitch, Setup, Resources }
+    private enum Page { Welcome, Effort, Pitch, Setup, Resources }
 
     /// <summary>系统返回键在教程内逐页返回，关闭按钮始终允许离开。</summary>
     private sealed class GuideState(WelcomeGuide guide) : PopupViewModelBase
@@ -39,9 +38,6 @@ public sealed partial class WelcomeGuide : PopupDialogControl
     private Page page;
     private Page beforeSetup;
     private bool closed;
-    private bool authorizing, authorizationFailed;
-    private bool HasAuthorizedModel => !authorizationFailed && YegouApi.IsConnected &&
-        AgentModelCatalog.Selected is { IsValid: true, HasYegouSession: true };
     protected override PopupDialogWidthPreset WidthPreset => PopupDialogWidthPreset.Wide;
 
     public WelcomeGuide()
@@ -49,7 +45,7 @@ public sealed partial class WelcomeGuide : PopupDialogControl
         state = new(this);
         InitializeComponent();
         Shell.CloseCommand = ReactiveCommand.Create(Finish);
-        Control[] sections = [Registration, ModelLesson, PitchLesson, Setup, ResourcesPage];
+        Control[] sections = [ModelLesson, PitchLesson, Setup, ResourcesPage];
         foreach (Control section in sections)
             FluentMotion.RevealOnToggle(section, section, 0, 8, milliseconds: 200);
         LessonSlider.ValueChanged += (_, _) => UpdateEffortLesson();
@@ -57,14 +53,6 @@ public sealed partial class WelcomeGuide : PopupDialogControl
         ServiceBox.SelectionChanged += (_, _) => { if (!updating) FillModels(); };
         ModelBox.SelectionChanged += (_, _) => { if (!updating) FillEfforts(); };
         EffortBox.SelectionChanged += (_, _) => ResetTest();
-        RegisterHint.Text = string.Format(Text("LoginHint"), YegouApi.Affiliate);
-        SessionHint.IsVisible = !AgentSecretProtection.Available;
-        Yegou.Changed += UpdateYegouActions;
-        Yegou.AutoUseRequested += async () =>
-        {
-            if (!closed && !saving && page == Page.Setup && NewService && Yegou.Ready)
-                await SaveServiceAsync();
-        };
         animation.Tick += (_, _) =>
         {
             double t = Math.Min(1, clock.Elapsed.TotalMilliseconds / 1080);
@@ -103,7 +91,6 @@ public sealed partial class WelcomeGuide : PopupDialogControl
                 guide.closed = true;
                 guide.animation.Stop();
                 guide.lifetime.Cancel();
-                guide.Yegou.Clear();
                 guide.lifetime.Dispose();
             }
             if (completed && !Preferences.Default.WelcomeGuideCompleted)
@@ -131,15 +118,12 @@ public sealed partial class WelcomeGuide : PopupDialogControl
     private void ShowPage(Page next)
     {
         if (closed) return;
-        bool linked = HasAuthorizedModel;
-        if (next == Page.Setup && linked) next = Page.Resources;
         if (next == Page.Setup) beforeSetup = page;
-        if (page == Page.Setup && next != Page.Setup) Yegou.Clear();
         page = next;
         animation.Stop();
         NextButton.IsEnabled = true;
         PageScroll.ScrollToHome();
-        int total = linked ? 5 : 6;
+        const int total = 5;
         int step = page == Page.Resources ? total : (int)page + 1;
         StepBar.Maximum = total;
         StepBar.Value = step;
@@ -152,7 +136,6 @@ public sealed partial class WelcomeGuide : PopupDialogControl
         Score.Height = page == Page.Welcome ? 155 : 106;
         if (page != Page.Welcome || clock.IsRunning) Score.Progress = 1;
         if (page == Page.Welcome) Score.SetExpression(64);
-        Registration.IsVisible = page == Page.Registration;
         ModelLesson.IsVisible = page == Page.Effort;
         PitchLesson.IsVisible = page == Page.Pitch;
         Setup.IsVisible = page == Page.Setup;
@@ -169,14 +152,13 @@ public sealed partial class WelcomeGuide : PopupDialogControl
         };
         NextLabel.Text = page switch
         {
-            Page.Pitch when !linked => Text("StartSetup"),
+            Page.Pitch => Text("StartSetup"),
             Page.Setup => Text("Save"),
             Page.Resources => Text("Download"),
             _ => L.S("Common.Next")
         };
         switch (page)
         {
-            case Page.Registration: UpdateAccountActions(); break;
             case Page.Effort: UpdateEffortLesson(); break;
             case Page.Pitch: UpdateExpression(); break;
             case Page.Setup: FillServices(); break;
@@ -203,9 +185,7 @@ public sealed partial class WelcomeGuide : PopupDialogControl
     private void GoBack()
     {
         if (closed || saving) return;
-        if (authorizing) { Yegou.Cancel(); return; }
         if (testing != null) { testing.Cancel(); return; }
-        if (Yegou.Busy) { Yegou.Cancel(); return; }
         if (download != null) { CancelDownload(); return; }
         if (page is Page.Welcome or Page.Resources) Finish();
         else ShowPage(page == Page.Setup ? beforeSetup : page - 1);
@@ -213,19 +193,15 @@ public sealed partial class WelcomeGuide : PopupDialogControl
 
     private void Skip(object? sender, RoutedEventArgs args)
     {
-        if (closed || authorizing || saving || testing != null || download != null) return;
+        if (closed || saving || testing != null || download != null) return;
         if (page == Page.Resources) Finish();
-        else if (page == Page.Setup)
-        {
-            Yegou.Clear();
-            ShowPage(Page.Resources);
-        }
+        else if (page == Page.Setup) ShowPage(Page.Resources);
         else ShowPage(Page.Setup);
     }
 
     private async void Next(object? sender, RoutedEventArgs args)
     {
-        if (closed || authorizing || saving || testing != null) return;
+        if (closed || saving || testing != null) return;
         try
         {
             if (page == Page.Resources) await DownloadAsync();
@@ -253,65 +229,5 @@ public sealed partial class WelcomeGuide : PopupDialogControl
         try { await PopupService.Show<object>(new SetupWizardPopup(), new SetupWizardViewModel()); }
         catch (Exception error) { Log.Warning(error, "无法打开存储设置"); ShowError(Text("GuideError")); }
         finally { Shell.Opacity = 1; }
-    }
-
-    private async void OpenPlatform(object? sender, RoutedEventArgs args)
-    {
-        if (closed || authorizing || page != Page.Registration) return;
-        await Yegou.OpenRegistrationAsync();
-        if (closed || authorizing || page != Page.Registration) return;
-        LoginStatus.Text = Yegou.StatusMessage;
-        LoginStatus.IsVisible = true;
-    }
-
-    /// <summary>注册页不发起后台授权。已有会话缺少模型时，允许主动刷新并启用。</summary>
-    private void UpdateAccountActions()
-    {
-        bool linked = HasAuthorizedModel;
-        AccountActions.IsVisible = !linked && !authorizing;
-        RegisterHint.IsVisible = ConnectHint.IsVisible = !linked;
-        AuthorizeLabel.Text = YegouApi.IsConnected ? L.S("Common.Refresh") : Text("Authorize");
-        PlatformLink.IsVisible = !YegouApi.IsConnected;
-        Grid.SetColumnSpan(AuthorizeButton, PlatformLink.IsVisible ? 1 : 2);
-        CancelLogin.IsVisible = authorizing && !saving;
-        Actions.IsEnabled = !authorizing;
-        LoginStatus.IsVisible = linked || authorizing;
-        LoginStatus.Text = linked ? Text("Connected") : Text(YegouApi.IsConnected ? "Loading" : "Waiting");
-    }
-
-    private void CancelAuthorization(object? sender, RoutedEventArgs args) => Yegou.Cancel();
-
-    /// <summary>连通账号后保留两页练习，确认模型保存成功才跳过后面的 AI 服务配置。</summary>
-    private async void Authorize(object? sender, RoutedEventArgs args)
-    {
-        if (closed || authorizing || page != Page.Registration || Yegou.Busy) return;
-        authorizing = authorizationFailed = true;
-        Problem.IsVisible = false;
-        UpdateAccountActions();
-        try
-        {
-            bool ready = await Yegou.AuthorizeFromGuideAsync();
-            if (closed || page != Page.Registration) return;
-            if (!ready)
-            {
-                ShowError(Yegou.StatusMessage);
-                return;
-            }
-            saving = true;
-            CancelLogin.IsVisible = false;
-            AgentModelConfiguration model = Yegou.SaveModel();
-            if (AgentModelCatalog.Select(model.Id) is not { IsValid: true, HasYegouSession: true })
-                throw new ArgumentException(Text("Unavailable"));
-            await PreferencesWriter.Inst.FlushAsync();
-            authorizationFailed = false;
-        }
-        catch (ArgumentException error) { if (!closed) ShowError(error.Message); }
-        catch (Exception) { if (!closed) ShowError(Text("ServiceError")); }
-        finally
-        {
-            authorizing = saving = false;
-            if (!closed && page == Page.Registration) UpdateAccountActions();
-        }
-        if (!closed && page == Page.Registration && HasAuthorizedModel) ShowPage(Page.Effort);
     }
 }

@@ -64,11 +64,14 @@ namespace OpenUtau.Core {
     }
 
     public class RemoveNoteCommand : NoteCommand {
+        private Editing.SingingEdit? singing;
         public RemoveNoteCommand(UVoicePart part, UNote note) : base(part, note) { }
         public RemoveNoteCommand(UVoicePart part, List<UNote> notes) : base(part, notes) { }
         public override string ToString() { return "Remove note"; }
         public override void Execute() {
             lock (Part) {
+                singing ??= Editing.SingingStore.Retime(Part, Notes, remove: true);
+                singing?.Execute();
                 foreach (var note in Notes) {
                     Part.notes.Remove(note);
                 }
@@ -76,6 +79,7 @@ namespace OpenUtau.Core {
         }
         public override void Unexecute() {
             lock (Part) {
+                singing?.Unexecute();
                 foreach (var note in Notes) {
                     Part.notes.Add(note);
                 }
@@ -84,6 +88,7 @@ namespace OpenUtau.Core {
     }
 
     public class MoveNoteCommand : NoteCommand {
+        private Editing.SingingEdit? singing;
         readonly int DeltaPos, DeltaNoteNum;
         readonly int NewPartDuration;
         readonly int OldPartDuration;
@@ -111,6 +116,8 @@ namespace OpenUtau.Core {
         public override string ToString() { return $"Move {Notes.Count()} notes"; }
         public override void Execute() {
             lock (Part) {
+                if (DeltaPos != 0) singing ??= Editing.SingingStore.Retime(Part, Notes, move: DeltaPos);
+                singing?.Execute();
                 foreach (UNote note in Notes) {
                     Part.notes.Remove(note);
                     note.position += DeltaPos;
@@ -124,6 +131,7 @@ namespace OpenUtau.Core {
         }
         public override void Unexecute() {
             lock (Part) {
+                singing?.Unexecute();
                 foreach (UNote note in Notes) {
                     Part.notes.Remove(note);
                     note.position -= DeltaPos;
@@ -136,6 +144,7 @@ namespace OpenUtau.Core {
     }
 
     public class ResizeNoteCommand : NoteCommand {
+        private Editing.SingingEdit? singing;
         readonly int NewPartDuration;
         readonly int OldPartDuration;
         readonly int DeltaDur;
@@ -161,6 +170,8 @@ namespace OpenUtau.Core {
         public override string ToString() { return $"Change {Notes.Count()} notes duration"; }
         public override void Execute() {
             lock (Part) {
+                if (DeltaDur != 0) singing ??= Editing.SingingStore.Retime(Part, Notes, resize: DeltaDur);
+                singing?.Execute();
                 foreach (var note in Notes) {
                     note.duration += DeltaDur;
                 }
@@ -171,6 +182,7 @@ namespace OpenUtau.Core {
         }
         public override void Unexecute() {
             lock (Part) {
+                singing?.Unexecute();
                 foreach (var note in Notes) {
                     note.duration -= DeltaDur;
                 }

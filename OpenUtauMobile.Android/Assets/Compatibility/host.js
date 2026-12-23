@@ -11,6 +11,7 @@
     worker.onmessageerror = () => fail('无法接收转译器返回的音频。');
     worker.onmessage = ({data}) => {
         if (data.type === 'ready') state = 'ready';
+        if (data.type === 'unsupported') state = 'unsupported';
         if (data.type === 'error') fail(data.message);
         if (data.type === 'result') {
             output = new Uint8Array(data.output);

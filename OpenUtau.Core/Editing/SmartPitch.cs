@@ -144,7 +144,7 @@ namespace OpenUtau.Core.Editing {
                 unpainted = original.unpainted;
             }
 
-            /// <summary>按乐句生成可编辑的 PITD 锚点。已有颤音不重复叠加。</summary>
+            /// <summary>只替换所选音符的版本偏移，已有音符颤音和手绘 PITD 独立保留。</summary>
             public Result Generate(CancellationToken cancellationToken = default, IProgress<int>? progress = null) {
                 cancellationToken.ThrowIfCancellationRequested();
                 List<ExpressionCurveShape> shapes = [];
@@ -169,13 +169,16 @@ namespace OpenUtau.Core.Editing {
                 cancellationToken.ThrowIfCancellationRequested();
                 var curve = shapes.Count == 0 ? null
                     : ExpressionCurveEdit.OverlayShapes(snapshot.Descriptor, snapshot.Original, shapes, snapshot.Baseline);
-                if (curve != null && snapshot.SameCurve(curve)) {
+                var take = curve == null ? null : PitchTakes.Overlay(snapshot.VersionBasis,
+                    shapes.Select(s => (s.Start, s.End)), tick => curve.Sample(tick, snapshot.Baseline) - snapshot.Baseline,
+                    cancellationToken);
+                if (take == null) {
                     shapes.Clear();
                     curve = null;
                 }
                 cancellationToken.ThrowIfCancellationRequested();
                 progress?.Report(100);
-                return new Result(snapshot, curve, shapes, selectedCount - shapes.Count, preserved, peak, seed);
+                return new Result(snapshot, curve, take, shapes, selectedCount - shapes.Count, preserved, peak, seed);
             }
 
             /// <summary>同一交界两边共用一条转音。PITD 只写目标滑音与渲染器已有滑音的差值。</summary>
@@ -333,6 +336,7 @@ namespace OpenUtau.Core.Editing {
             readonly PitchEditSnapshot snapshot;
             readonly IReadOnlyList<ExpressionCurveShape> shapes;
             internal UCurve? Curve { get; }
+            private readonly UMaskedCurve? take;
             public int GeneratedNotes => shapes.Count;
             public int SkippedNotes { get; }
             public int PreservedNotes { get; }
@@ -340,7 +344,9 @@ namespace OpenUtau.Core.Editing {
             public int Seed { get; }
             public int PointCount => Curve?.xs.Count ?? snapshot.Original?.xs.Count ?? 0;
             public int SampleDeviation(int tick) => Curve?.Sample(tick, snapshot.Baseline) ?? snapshot.Sample(tick);
-            internal bool IsCurrent() => snapshot.IsCurrent(writable: false);
+            internal bool IsCurrent() => snapshot.IsCurrent(writable: take != null);
+            internal UCommand CreateTakeCommand(string source) =>
+                PitchTakes.Create(snapshot.Part, take!, Seed, source, shapes[0].Start);
 
             internal SmartPitchPreview? ToolPreview(bool dryRun) {
                 if (Curve == null) return null;
@@ -349,10 +355,11 @@ namespace OpenUtau.Core.Editing {
                 return snapshot.ToolPreview(Curve, first.Start, first.End, index, dryRun, Seed);
             }
 
-            internal Result(PitchEditSnapshot snapshot, UCurve? curve, IReadOnlyList<ExpressionCurveShape> shapes,
+            internal Result(PitchEditSnapshot snapshot, UCurve? curve, UMaskedCurve? take, IReadOnlyList<ExpressionCurveShape> shapes,
                     int skippedNotes, int preservedNotes, int peakCents, int seed) {
                 this.snapshot = snapshot;
                 this.shapes = shapes;
+                this.take = take;
                 Curve = curve;
                 SkippedNotes = skippedNotes;
                 PreservedNotes = preservedNotes;
@@ -362,11 +369,13 @@ namespace OpenUtau.Core.Editing {
 
             /// <summary>整批生成一次提交。无变化、过期或已取消的结果不创建撤销记录。</summary>
             public AssistantToolResult Apply() {
-                if (Curve == null && !IsCurrent()) return PitchEditSnapshot.Stale();
+                if (!IsCurrent()) return PitchEditSnapshot.Stale();
                 if (Curve == null) return AssistantToolResult.Success(PreservedNotes > 0
-                    ? $"保留了 {PreservedNotes} 个音符已有的音高线，未写入。需要重画时请勾选覆盖。"
+                    ? $"已跳过 {PreservedNotes} 个含手绘音高的音符。勾选包含这些音符后可叠加新版本。"
                     : "没有可写入的变化，请检查表现力、音符是否重叠或曲线是否已相同。");
-                return snapshot.Commit(Curve, shapes, $"已生成 {GeneratedNotes} 个音符的音高线，峰值偏移 {PeakCents} 音分，跳过 {SkippedNotes} 个。");
+                AssistantPartActivityCapture.Current?.CurveShapes(shapes);
+                string summary = $"已生成新音高版本，处理 {GeneratedNotes} 个音符，峰值偏移 {PeakCents} 音分，跳过 {SkippedNotes} 个。手绘音高已保留。";
+                return ToolContext.Run(() => new ToolBuild(summary + snapshot.PlaybackNotice, CreateTakeCommand("local")));
             }
         }
 

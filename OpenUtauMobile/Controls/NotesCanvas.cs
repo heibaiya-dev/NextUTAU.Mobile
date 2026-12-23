@@ -7,6 +7,7 @@ using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Media.TextFormatting;
 using OpenUtau.Core;
+using OpenUtau.Core.Editing;
 using OpenUtau.Core.Render;
 using OpenUtau.Core.Ustx;
 using OpenUtau.Core.Util;
@@ -161,6 +162,7 @@ public class NotesCanvas : Control, ICmdSubscriber
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
+        _singingTargets.Clear();
         EndDesktopPointer(true);
         EndRightErase(cancel: true);
         base.OnDetachedFromVisualTree(e);
@@ -225,6 +227,21 @@ public class NotesCanvas : Control, ICmdSubscriber
 
         // ———— 绘制最终音高线 ————
         RenderFinalPitch(leftTick, rightTick, context);
+        if (ViewModel.EditMode == PianoRollEditMode.PitchPen && KeyHeight >= 10)
+        {
+            SingingTarget.Collect(Part, leftTick - Part.position, rightTick - Part.position, _singingTargets);
+            if (_singingTargets.Count > 0)
+            {
+                var border = ThemeResources.GetPen("Sem.Color.Primary", 1.5);
+                var center = ThemeResources.GetBrush("Sem.Color.SurfaceContainerLow");
+                foreach (var point in _singingTargets)
+                {
+                    var location = ViewModel.TickPitchToPoint(point.Tick + Part.position,
+                        point.Note.AdjustedTone + point.Cents / 100d - .5);
+                    context.DrawEllipse(center, border, location, 3.2, 3.2);
+                }
+            }
+        }
         // 锚点可伸出音符本体，按自身范围判断。其它模式无需对整段音符换算毫秒坐标。
         if (ViewModel.EditMode == PianoRollEditMode.Anchor)
         {
@@ -479,6 +496,9 @@ public class NotesCanvas : Control, ICmdSubscriber
             new Point(cx + 2.5, ly2));
     }
 
+    private readonly List<SingingTarget> _singingTargets = [];
+    private float[] _pitchPreviewBuffer = [];
+
     /// <summary>
     /// 绘制最终音高曲线
     /// </summary>
@@ -498,11 +518,12 @@ public class NotesCanvas : Control, ICmdSubscriber
         lock (Part)
         {
             UMaskedCurve? pito = isPitchPen ? Part.maskedCurves.Find(curve => curve.abbr == "pito") : null;
+            var preview = new ClassicPitchPreview(DocManager.Inst.Project, Part);
             using StreamGeometryContext outlineContext = outlineGeometry.Open();
             using StreamGeometryContext primaryContext = primaryGeometry.Open();
             foreach (RenderPhrase phrase in Part.renderPhrases)
             {
-                if (phrase.position > rightTick || phrase.end < leftTick)
+                if (phrase.position - phrase.leading > rightTick || phrase.end < leftTick)
                 {
                     continue;
                 }
@@ -517,6 +538,7 @@ public class NotesCanvas : Control, ICmdSubscriber
                     continue;
                 }
 
+                var samples = preview.Read(phrase, startIdx, endIdx, ref _pitchPreviewBuffer);
                 int firstTick = pitchStart + startIdx * RenderPitchSampleInterval;
                 int lastTick = pitchStart + (endIdx - 1) * RenderPitchSampleInterval;
                 int cursor = firstTick;
@@ -558,8 +580,8 @@ public class NotesCanvas : Control, ICmdSubscriber
                         int tick = pitchStart + i * RenderPitchSampleInterval;
                         if (tick >= to) break;
                         // 只在覆盖边界插值，网格内直接使用原样本，省去水平直线的中间顶点。
-                        float pitch = phrase.pitches[i];
-                        if (i + 1 < endIdx && pitch == phrase.pitches[i - 1] && pitch == phrase.pitches[i + 1]) continue;
+                        float pitch = samples[i];
+                        if (i + 1 < endIdx && pitch == samples[i - 1] && pitch == samples[i + 1]) continue;
                         target.LineTo(ViewModel.TickPitchToPoint(tick, pitch / 100d - .5));
                     }
                     target.LineTo(SamplePoint(to));
@@ -572,9 +594,9 @@ public class NotesCanvas : Control, ICmdSubscriber
                     // 在掩码边界插值，保持原采样折线，不扩大到相邻网格。
                     double index = (tick - pitchStart) / (double)RenderPitchSampleInterval;
                     int i = (int)index;
-                    double pitch = phrase.pitches[i];
-                    if (i + 1 < phrase.pitches.Length)
-                        pitch += (phrase.pitches[i + 1] - pitch) * (index - i);
+                    double pitch = samples[i];
+                    if (i + 1 < endIdx)
+                        pitch += (samples[i + 1] - pitch) * (index - i);
                     return ViewModel.TickPitchToPoint(tick, pitch / 100 - 0.5);
                 }
             }

@@ -71,20 +71,12 @@
               </Border>
             </StackPanel>
             </Viewbox>
-            <!-- 未配置模型时可直接注册或授权，不影响下方的本地工程操作。 -->
+            <!-- 野狗 API 的登录与注册入口已暂时移除，保留已配置模型与其他渠道。 -->
             <StackPanel Name="AgentProviderOffer" Spacing="4" ClipToBounds="True" IsVisible="{Binding Chat.NeedsModelSetup}">
               <TextBlock Text="{DynamicResource Guide.Add}" FontSize="13" FontWeight="SemiBold"
                          HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"/>
-              <TextBlock IsVisible="{Binding !Chat.HasYegouAccount}" Classes="agentMeta" FontSize="12" TextWrapping="Wrap"
-                         HorizontalAlignment="Center" TextAlignment="Center" Text="{DynamicResource Guide.OfferQuestion}"/>
-              <WrapPanel HorizontalAlignment="Center" IsVisible="{Binding !Chat.HasYegouAccount}">
-                <Button Name="AgentRegister" Click="RegisterYegou" Content="{DynamicResource Guide.SignUp}" Classes="agentGhost"
-                        MinHeight="42" Padding="12,5" Margin="0,0,8,0" CornerRadius="10"/>
-                <Button Name="AgentAuthorize" Click="AuthorizeYegou" Content="{DynamicResource Guide.Authorize}" Classes="accent"
-                        MinHeight="42" Padding="14,5" CornerRadius="10"/>
-              </WrapPanel>
-              <Button Name="AgentConnect" Click="ConfigureYegou" Classes="accent" HorizontalAlignment="Center"
-                      IsVisible="{Binding Chat.HasYegouAccount}" Content="{DynamicResource Guide.AutoSetup}" CornerRadius="10"/>
+              <TextBlock Classes="agentMeta" FontSize="12" TextWrapping="Wrap"
+                         HorizontalAlignment="Center" TextAlignment="Center" Text="请在模型服务中添加自定义渠道。"/>
             </StackPanel>
             <Border Classes="agentContextChip" IsVisible="{Binding !Chat.NeedsModelSetup}" HorizontalAlignment="Center" CornerRadius="16" Padding="12,6" Background="{DynamicResource AgentSubtleBrush}">
               <Grid ColumnDefinitions="Auto,*" ColumnSpacing="7">
@@ -711,25 +703,6 @@
           </Border>
         </Grid>
       </Grid>
-    </Grid>
-    <!-- 接入过程留在当前侧栏，关闭后返回原对话和未发送的草稿。 -->
-    <Grid Name="AgentSetupLayer" IsVisible="False" RowDefinitions="*,Auto" Margin="14,12" RowSpacing="12"
-          KeyDown="OnSetupKeyDown">
-      <ScrollViewer Name="AgentSetupScroll" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-        <StackPanel Spacing="12" Margin="1,2,5,2">
-          <TextBlock Text="{DynamicResource Guide.Add}" FontWeight="SemiBold" FontSize="17" TextWrapping="Wrap"/>
-          <TextBlock Name="AgentSetupHint" TextWrapping="Wrap" FontSize="14"/>
-          <ContentControl Name="AgentSetupHost" HorizontalContentAlignment="Stretch"/>
-          <TextBlock Name="AgentSetupError" IsVisible="False" TextWrapping="Wrap" FontSize="13"/>
-        </StackPanel>
-      </ScrollViewer>
-      <WrapPanel Grid.Row="1" HorizontalAlignment="Right">
-        <Button Click="OtherServices" Classes="agentGhost" Content="{DynamicResource Guide.Other}" MinHeight="42" Padding="8,5"/>
-        <Button Name="AgentSetupLater" Click="CloseSetup" Classes="agentGhost" Content="{DynamicResource Guide.DeferSetup}"
-                MinHeight="42" Padding="8,5" Margin="4,0"/>
-        <Button Name="AgentSetupUse" Click="UseYegou" Content="{DynamicResource Guide.UseModel}" Classes="accent"
-                IsVisible="False" MinHeight="42" Padding="10,5" CornerRadius="9"/>
-      </WrapPanel>
     </Grid>
     </Grid>
   </Border>

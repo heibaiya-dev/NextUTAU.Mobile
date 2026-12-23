@@ -194,7 +194,8 @@ namespace OpenUtau.Core.Assistant.Tools {
                 return AssistantToolResult.Failure("没有产生任何修改");
             }
             // 一次整条曲线替换只有一个命令。沿用它的局部校验，避免在组末重算所有轨道和音素。
-            manager.StartUndoGroup(deferValidate: plan.Commands is not [ExpressionCurveEdit.ReplaceExpressionCurveCommand]);
+            manager.StartUndoGroup(deferValidate: plan.Commands is not
+                [ExpressionCurveEdit.ReplaceExpressionCurveCommand or Editing.PitchTakes.ChangePitchTakeCommand or Editing.SingingEdit]);
             try {
                 foreach (var command in plan.Commands) {
                     manager.ExecuteCmd(command);

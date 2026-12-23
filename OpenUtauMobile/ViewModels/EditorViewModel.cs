@@ -2353,8 +2353,9 @@ public partial class EditorViewModel : NavigateViewModelBase, ICmdSubscriber, ID
     /// <summary>平移并合并采样段；重叠区域由后一个分片覆盖，保留无值间隙与原始采样相位。</summary>
     private static List<UMaskedCurve> MergeMaskedCurves(IReadOnlyList<UVoicePart> sources, int position)
     {
-        List<UMaskedCurve> result = [];
-        foreach (string abbreviation in sources.SelectMany(part => part.maskedCurves).Select(curve => curve.abbr).Distinct())
+        List<UMaskedCurve> result = OpenUtau.Core.Editing.PitchTakes.MergeVersions(sources, position);
+        foreach (string abbreviation in sources.SelectMany(part => part.maskedCurves)
+                     .Where(curve => !OpenUtau.Core.Editing.PitchTakes.IsVersion(curve)).Select(curve => curve.abbr).Distinct())
         {
             UMaskedCurve merged = new(abbreviation);
             foreach (UVoicePart source in sources)

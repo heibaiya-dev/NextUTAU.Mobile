@@ -491,6 +491,10 @@ namespace OpenUtau.Core.Editing {
             Action<int, int> setProgressCallback, CancellationToken cancellationToken,
             bool recordUndo = true, bool showUnsupportedError = true, double? pitchSteps = null,
             bool fastRealtime = false) {
+            if (cancellationToken.IsCancellationRequested || project != docManager.Project ||
+                !project.parts.Contains(part) || (uint)part.trackNo >= (uint)project.tracks.Count ||
+                !recordUndo && (PitchTakes.HasVersions(part) || SingingStore.HasControls(part))) return;
+            var revision = docManager.Revision;
             var renderer = project.tracks[part.trackNo].RendererSettings.Renderer;
             if (renderer == null || !renderer.SupportsRenderPitch) {
                 if (showUnsupportedError) {
@@ -523,7 +527,15 @@ namespace OpenUtau.Core.Editing {
             // A track whose graph prefers the pitch override keeps PITD as the user's own.
             bool prefersOverride = ExpressionGraph.ExpressionGraphProgram
                 .PrefersPitchOverride(project, project.tracks[part.trackNo]);
+            // 只有用户明确调用的模型预测才创建版本。偏好覆盖音高的表情图仍使用原来的 RPIT 通道。
+            bool asTake = recordUndo && !prefersOverride && pitdDescriptor != null &&
+                (renderer is DiffSingerRenderer);
+            var basis = asTake ? PitchTakes.Active(part)?.Clone() : null;
+            (int Start, int End)[] selection = asTake ? [.. notes.Select(n => (n.position, n.End))] : [];
+            Dictionary<int, float>? modelDelta = asTake ? [] : null;
+            int takeSeed = 0;
             for (int ph_i = phrases.Count() - 1; ph_i >= 0; ph_i--) {
+                if (cancellationToken.IsCancellationRequested || docManager.Revision != revision) return;
                 var phrase = phrases[ph_i];
                 Render.RenderPitchResult result;
                 if (pitchSteps.HasValue && renderer is DiffSingerRenderer diffSingerRenderer) {
@@ -537,7 +549,16 @@ namespace OpenUtau.Core.Editing {
                 }
                 int clearedBefore = cleared.Count;
                 int phraseStart = phrase.position - part.position;
+                int firstFrame = rendered.Count;
                 CollectRenderedPitch(result, phraseStart, phrase.duration, cleared, rendered);
+                if (modelDelta != null) {
+                    CollectTakeOffsets(phrase, phraseStart, rendered, firstFrame, modelDelta,
+                        pitdDescriptor!.min, pitdDescriptor.max);
+                    rendered.Clear();
+                    cleared.Clear();
+                    setProgressCallback(++finished, phrases.Length);
+                    continue;
+                }
                 // The result's padding (1 s for Voicevox) overlaps the neighbouring phrases; only clear the
                 // phrase's own span, so their rendered pitch is not erased.
                 ClampRanges(cleared, clearedBefore, phraseStart - phrase.leading, phraseStart + phrase.duration);
@@ -588,7 +609,22 @@ namespace OpenUtau.Core.Editing {
                 setProgressCallback(finished, phrases.Length);
             }
 
-            if (points.Count == 0 && cleared.Count == 0) {
+            if (cancellationToken.IsCancellationRequested || docManager.Revision != revision) return;
+            UMaskedCurve? take = null;
+            if (modelDelta != null) {
+                if (modelDelta.Count == 0) return;
+                // 非发声帧不造点，离散选区间的音符和休止不参与插值。
+                float? ModelSample(int tick) {
+                    if (modelDelta.TryGetValue(tick, out float delta)) return delta;
+                    // 移动片段起点后，旧版本可能保留原有的网格相位。仅在相邻发声帧之间插值。
+                    int phase = tick % UMaskedCurve.interval;
+                    if (phase == 0 || !modelDelta.TryGetValue(tick - phase, out float left)
+                        || !modelDelta.TryGetValue(tick - phase + UMaskedCurve.interval, out float right)) return null;
+                    return left + (right - left) * phase / UMaskedCurve.interval;
+                }
+                take = PitchTakes.Overlay(basis, selection, ModelSample, cancellationToken);
+                if (take == null) return;
+            } else if (points.Count == 0 && cleared.Count == 0) {
                 return;
             }
             var validateOptions = new ValidateOptions {
@@ -598,7 +634,11 @@ namespace OpenUtau.Core.Editing {
                 SkipPhoneme = true,
             };
             DocManager.Inst.PostOnUIThread(() => {
+                if (cancellationToken.IsCancellationRequested || docManager.Project != project ||
+                    docManager.Revision != revision || docManager.HasOpenUndoGroup || !project.parts.Contains(part) ||
+                    !recordUndo && (PitchTakes.HasVersions(part) || SingingStore.HasControls(part))) return;
                 var all = new List<UCommand>();
+                if (take != null) all.Add(PitchTakes.Create(part, take, takeSeed, "model", selection.Min(s => s.Start)));
                 if (points.Count > 0 && pitdDescriptor != null) {
                     // Same curve as one command per point, but one undo step and one publish.
                     // part.curves is only touched here, on the UI thread.
@@ -625,14 +665,30 @@ namespace OpenUtau.Core.Editing {
                     curve.SetValues(rendered);
                     all.Add(new ReplaceMaskedCurveCommand(part, Format.Ustx.RPIT, curve));
                 }
+                if (all.Count == 0) return;
                 if (recordUndo) {
-                    docManager.StartUndoGroup("command.batch.note", true);
+                    docManager.StartUndoGroup("command.batch.note", take == null);
                     all.ForEach(docManager.ExecuteCmd);
                     docManager.EndUndoGroup();
                 } else {
                     docManager.ApplyTransient(all, validateOptions, preRender: !fastRealtime);
                 }
             });
+        }
+
+        /// <summary>将模型的绝对音分转为相对无版本基线的偏移。乐句起点可落在两个网格点之间。</summary>
+        internal static void CollectTakeOffsets(Render.RenderPhrase phrase, int phraseStart,
+                List<(int x, float y)> rendered, int first, Dictionary<int, float> deltas, float min, float max) {
+            var baseline = phrase.pitchWithoutVersion;
+            for (int j = first; j < rendered.Count; ++j) {
+                var (tick, cents) = rendered[j];
+                double index = (tick - phraseStart + phrase.leading) / (double)UMaskedCurve.interval;
+                if (!float.IsFinite(cents) || index < 0 || index > baseline.Length - 1) continue;
+                int i = (int)index;
+                float pitch = baseline[i];
+                if (i + 1 < baseline.Length) pitch += (float)(index - i) * (baseline[i + 1] - pitch);
+                if (float.IsFinite(pitch)) deltas[tick] = Math.Clamp(cents - pitch, min, max);
+            }
         }
 
         /// <summary>
@@ -827,8 +883,8 @@ namespace OpenUtau.Core.Editing {
             var pitchPointsPerNote = new Dictionary<int, Tuple<int, int, List<PitchPoint>>>();
             foreach (var phrase in phrases) {
                 var pitchStart = -phrase.leading;
-                //var ticks = Enumerable.Range(0, phrase.duration).Select(i => i * 5).ToArray();
-                var pitches = phrase.pitches;
+                // 固化只转换手绘层。若把版本和演唱控制也写进音符，下一次播放就会叠加两遍。
+                var pitches = phrase.PitchForBaking(project, part);
                 var points = Enumerable.Zip(
                     Enumerable.Range(0, pitches.Length),
                     pitches,

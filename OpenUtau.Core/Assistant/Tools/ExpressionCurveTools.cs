@@ -35,6 +35,8 @@ namespace OpenUtau.Core.Assistant.Tools {
                 throw new AssistantToolException($"{name} 不是曲线参数，请用 set_note_expression。");
             if (track.RendererSettings?.Renderer is not { } renderer)
                 throw new AssistantToolException($"当前音轨还没有就绪的渲染器，无法确认 {name} 曲线是否可用。");
+            if (descriptor.abbr == Format.Ustx.TENC && PitchCapabilities.UsesExternalResampler(track))
+                throw new AssistantToolException(PitchCapabilities.ExternalHint);
             if (!renderer.SupportsExpression(descriptor) || !DiffSingerUtils.IsExpressionAvailable(track.Singer, descriptor.abbr))
                 throw new AssistantToolException($"当前渲染器或音源不支持 {name} 曲线，未修改工程。");
 

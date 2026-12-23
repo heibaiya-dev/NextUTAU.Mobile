@@ -1,0 +1,135 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="using:OpenUtauMobile.NextTuning"
+             x:Class="OpenUtauMobile.NextTuning.SingingEditor">
+    <UserControl.Styles>
+        <Style Selector="Border.editBlock">
+            <Setter Property="CornerRadius" Value="12" />
+            <Setter Property="Padding" Value="9,9" />
+            <Setter Property="Background" Value="{DynamicResource Sem.Color.SurfaceContainerLow}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Sem.Color.OutlineVariant}" />
+            <Setter Property="BorderThickness" Value="1" />
+        </Style>
+        <Style Selector="Button, ComboBox, ComboBoxItem, CheckBox">
+            <Setter Property="Height" Value="NaN" />
+            <Setter Property="MinHeight" Value="44" />
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="Margin" Value="0" />
+            <Setter Property="FontSize" Value="13" />
+        </Style>
+        <Style Selector="Button">
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="Padding" Value="4,5" />
+            <Setter Property="CornerRadius" Value="10" />
+        </Style>
+        <Style Selector="ComboBox">
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Padding" Value="7,4,2,4" />
+        </Style>
+        <Style Selector="TextBlock.meta">
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Foreground" Value="{DynamicResource Sem.Color.OnSurfaceVariant}" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style Selector="TextBlock.heading">
+            <Setter Property="FontSize" Value="14" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+        <Style Selector="TextBlock.value">
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{DynamicResource Sem.Color.Primary}" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        
+    </UserControl.Styles>
+
+    <!-- 由宿主提供纵向滚动，切换音符时仅改变当前草稿，所有改动统一由宿主提交。 -->
+    <StackPanel Name="EditorBody" Spacing="10" IsVisible="False">
+        <StackPanel Spacing="5">
+            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6">
+                <Button Name="PreviousNote" MinWidth="52" />
+                <ComboBox Name="NotePicker" Grid.Column="1" MaxDropDownHeight="270" />
+                <Button Name="NextNote" Grid.Column="2" MinWidth="52" />
+            </Grid>
+            <TextBlock Name="Scope" Classes="meta" />
+            <TextBlock Name="Notice" Classes="meta" IsVisible="False" />
+        </StackPanel>
+
+        <!-- 坐标与锚点读数均相对于当前音符，原始曲线、约束后曲线和手绘叠加分别显示。 -->
+        <Border Classes="editBlock">
+            <StackPanel Spacing="6">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="4">
+                    <StackPanel VerticalAlignment="Center" Spacing="1">
+                        <TextBlock Name="PitchHeading" Classes="heading" />
+                        <TextBlock Name="Estimate" Classes="meta" IsVisible="False" />
+                    </StackPanel>
+                    <ComboBox Grid.Column="1" Name="RangePicker" Width="121" MaxDropDownHeight="288" />
+                </Grid>
+                <WrapPanel>
+                    <StackPanel Orientation="Horizontal" Spacing="4" Margin="0,0,12,0">
+                        <Border Width="11" Height="2" Background="{DynamicResource Sem.Color.OnSurfaceVariant}" />
+                        <TextBlock Name="OriginalLabel" Classes="meta" />
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Spacing="4" Margin="0,0,12,0">
+                        <Border Width="11" Height="3" CornerRadius="1" Background="{DynamicResource Sem.Color.Primary}" />
+                        <TextBlock Name="GuidedLabel" Classes="value" />
+                    </StackPanel>
+                    <StackPanel Name="ManualLegend" Orientation="Horizontal" Spacing="4" IsVisible="False">
+                        <StackPanel Orientation="Horizontal" Spacing="3" VerticalAlignment="Center">
+                            <Border Width="5" Height="2" Background="{DynamicResource Sem.Color.Tertiary}" />
+                            <Border Width="5" Height="2" Background="{DynamicResource Sem.Color.Tertiary}" />
+                        </StackPanel>
+                        <TextBlock Name="ManualLabel" Classes="meta" Foreground="{DynamicResource Sem.Color.Tertiary}" />
+                    </StackPanel>
+                </WrapPanel>
+                <local:SingingPitchSurface Name="AnchorPlot" Height="175" Focusable="True"
+                                           Ink="{DynamicResource Sem.Color.Primary}" SecondaryInk="{DynamicResource Sem.Color.OnSurfaceVariant}"
+                                           ManualInk="{DynamicResource Sem.Color.Tertiary}" Paper="{DynamicResource Sem.Color.SurfaceContainerLow}" />
+                <TextBlock Name="PointStatus" Classes="meta" MinHeight="19" />
+                <Grid ColumnDefinitions="*,*" ColumnSpacing="6">
+                    <Button Name="DeleteAnchorButton" />
+                    <Button Grid.Column="1" Name="ClearAnchorsButton" />
+                </Grid>
+            </StackPanel>
+        </Border>
+
+        <!-- 横轴为音准约束，纵轴为演唱力度。轴名置于交互区外，保留滚动页面的触摸区域。 -->
+        <Border Classes="editBlock">
+            <StackPanel Spacing="6">
+                <Grid ColumnDefinitions="*" RowDefinitions="Auto,Auto" RowSpacing="3">
+                    <TextBlock Name="StyleHeading" Classes="heading" />
+                    <TextBlock Name="StyleStatus" Grid.Row="1" Classes="value" />
+                </Grid>
+                <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,*,Auto" ColumnSpacing="1">
+                    <TextBlock Name="HighEnergy" Grid.Column="1" Classes="meta" HorizontalAlignment="Center" />
+                    <TextBlock Name="LowPrecision" Grid.Row="1" Classes="meta" />
+                    <local:SingingPadSurface Name="StylePad" Grid.Row="1" Grid.Column="1"
+                                             Height="157" Focusable="True"
+                                             Ink="{DynamicResource Sem.Color.Primary}" SecondaryInk="{DynamicResource Sem.Color.OnSurfaceVariant}"
+                                             Paper="{DynamicResource Sem.Color.SurfaceContainerLow}" />
+                    <TextBlock Name="HighPrecision" Grid.Row="1" Grid.Column="2" Classes="meta" />
+                    <TextBlock Name="LowEnergy" Grid.Row="2" Grid.Column="1" Classes="meta" HorizontalAlignment="Center" />
+                </Grid>
+                <Grid ColumnDefinitions="*" RowDefinitions="Auto,Auto">
+                    <CheckBox Name="LinkToneBox">
+                        <TextBlock Name="ToneLabel" TextWrapping="Wrap" />
+                    </CheckBox>
+                    <TextBlock Name="ToneStatus" Grid.Row="1" Classes="meta" />
+                </Grid>
+                <Grid ColumnDefinitions="*,1.8*" ColumnSpacing="6">
+                    <Button Name="CenterStyleButton" />
+                    <Button Grid.Column="1" Name="CopyStyleButton" Classes="tonal" />
+                </Grid>
+            </StackPanel>
+        </Border>
+    </StackPanel>
+</UserControl>

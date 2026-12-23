@@ -23,8 +23,10 @@ public partial class TuningPanel : PopupDialogControl
         InitializeComponent();
     }
 
-    internal static string Text(string zh, string en) =>
-        LocalizationManager.ResolveLanguagePreference(Preferences.Default.Language) == "zh-Hans" ? zh : en;
+    internal static bool IsChinese =>
+        LocalizationManager.ResolveLanguagePreference(Preferences.Default.Language) == "zh-Hans";
+
+    internal static string Text(string zh, string en) => IsChinese ? zh : en;
 
     /// <summary>在编辑器的 UI 线程调用。无选区时要求用户明确确认全片段范围。</summary>
     public static async Task ShowAsync(PianoRollViewModel editor)
@@ -49,7 +51,8 @@ public partial class TuningPanel : PopupDialogControl
             ToastService.Enqueue(Text("选区已失效，请重新选择音符。", "Select the target notes again."));
             return;
         }
-        if (notes.Length > 1024)
+        if (notes.Length > OpenUtau.Core.Editing.SmartPitch.MaxNotes &&
+            !part.maskedCurves.Exists(OpenUtau.Core.Editing.PitchTakes.IsVersion))
         {
             ToastService.Enqueue(Text("请分批选择，每次最多 1024 个音符。", "Select up to 1,024 notes at a time."));
             return;

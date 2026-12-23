@@ -136,7 +136,6 @@ namespace OpenUtau.App.Views {
             wineFox?.Dispose();
             wineFox = null;
             if (model == null) return;
-            HideSetup(restoreFocus: false);
             model.Chat.ModelSetupRequested -= PromptSetup;
             CloseTransientMenus();
             tabMotionCancellation?.Cancel();
@@ -174,7 +173,6 @@ namespace OpenUtau.App.Views {
                 wineFox.Session.Decide(approval, false);
                 return true;
             }
-            if (quickSetup != null) { HideSetup(); return true; }
             if (ModelPopup.IsOpen) {
                 if (ModelPopup.Child is ReasoningEffortPopover picker && picker.TryHandleBack()) return true;
                 ModelPopup.IsOpen = false;

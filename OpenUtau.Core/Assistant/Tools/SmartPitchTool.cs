@@ -5,7 +5,7 @@ using OpenUtau.Core.Editing;
 namespace OpenUtau.Core.Assistant.Tools {
     internal sealed class SmartPitchTool : PitchToolBase {
         public override AssistantToolSpec Spec { get; } = new("generate_smart_pitch", AssistantToolCategory.Tuning,
-            "智能音高线", "按旋律和实际时长生成起音、换音与收尾的 PITD。连续同音共享起伏，短音不加颤音，长音已有颤音时不叠加。"
+            "智能音高线", "按旋律和时长生成独立音高版本，选区外沿用当前版本，手绘 PITD 始终保留。连续同音共享起伏，短音不加颤音，长音已有颤音时不叠加。"
             + "仅在用户明确允许时传 replace_existing。选区、note_indices 或 all=true，预览后复用返回的 seed。精确形状用 draw_pitch_curve，变换原线用 apply_pitch_formula。",
             """
             {"type":"object","properties":{
@@ -16,7 +16,7 @@ namespace OpenUtau.Core.Assistant.Tools {
               "transition":{"type":"integer","minimum":-100,"maximum":100,"description":"换音速度，数值越大，紧邻异音的默认滑音越快。保留手调滑音。"},
               "seed":{"type":"integer","minimum":0,"maximum":2147483647,"description":"省略则随机生成，结果会返回实际种子；相同音符、设置和种子生成相同曲线"},
               "pitch_correction":{"type":"boolean","default":true,"description":"减小长音中段的自由漂移"},
-              "replace_existing":{"type":"boolean","default":false},
+              "replace_existing":{"type":"boolean","default":false,"description":"包括已有手绘音高的音符，生成偏移与手绘音高叠加"},
               "dry_run":{"type":"boolean","default":false,"description":"只计算和报告，不写入"}
             },"additionalProperties":false}
             """);

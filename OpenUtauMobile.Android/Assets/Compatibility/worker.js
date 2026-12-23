@@ -11,7 +11,6 @@
         'PATH=/bin:/usr/bin:/usr/local/bin:/opt/wine/bin', 'LANG=en_US.UTF-8', 'LC_ALL=en_US.UTF-8',
         'WINELOADERNOEXEC=1', 'WINEDLLOVERRIDES=winemenubuilder.exe=d', 'WINEDEBUG=-all'
     ];
-    const upgrade = '当前 WebView 不支持此转译器，请将 Android System WebView 更新至 137 或更高版本。';
     const encoder = new TextEncoder();
     let runtime, running, program;
     let nextId = 1;
@@ -28,7 +27,7 @@
 
     function describe(error) {
         const text = error?.message || String(error);
-        return /CompileError|WebAssembly|wasm validation/i.test(text) ? upgrade : text.slice(0, 240);
+        return text.slice(0, 240);
     }
 
     self.onerror = (message, source, line, column, error) => fatal(describe(error || message));
@@ -62,7 +61,11 @@
     async function boot() {
         self.postMessage({ type: 'status', message: '正在检查 Windows 转译器…' });
         const wasm = await (await local('/boxedwine.wasm')).arrayBuffer();
-        if (!self.WebAssembly || !WebAssembly.validate(wasm)) throw new Error(upgrade);
+        // 只有内核缺少 WebAssembly 或不能验证固定版本的转译器才请求备用内核。
+        if (!self.WebAssembly || !WebAssembly.validate(wasm)) {
+            self.postMessage({ type: 'unsupported' });
+            return;
+        }
         const disk = await (await local('/wine.zip')).blob();
         prepareWorker();
         self.postMessage({ type: 'status', message: '正在启动 Wine，首次加载需要一些时间…' });

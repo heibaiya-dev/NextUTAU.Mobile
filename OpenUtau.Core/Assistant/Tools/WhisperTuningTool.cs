@@ -33,6 +33,7 @@ namespace OpenUtau.Core.Assistant.Tools {
                 var changes = new List<UCommand>();
                 bool TryDescriptor(string abbr, UExpressionType kind, out UExpressionDescriptor descriptor) {
                     if (track.TryGetExpDescriptor(project, abbr, out descriptor) && descriptor.type == kind
+                            && (abbr != Expr.TENC || !Editing.PitchCapabilities.UsesExternalResampler(track))
                             && renderer.SupportsExpression(descriptor) && DiffSingerUtils.IsExpressionAvailable(singer, abbr)) return true;
                     skipped.Add(abbr.ToUpperInvariant());
                     return false;

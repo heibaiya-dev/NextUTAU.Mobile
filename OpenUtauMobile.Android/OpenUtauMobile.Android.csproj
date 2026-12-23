@@ -31,6 +31,9 @@
     <!-- 静态资源 -->
     <ItemGroup>
         <AndroidResource Include="Resources\drawable\Icon.png"/>
+        <!-- 仅打包 Java 接口，备用 V8 原生库经用户确认后按架构下载。 -->
+        <AndroidLibrary Update="Java/javet-v8-android-6.0.5.jar" Bind="false"/>
+        <AndroidJavaSource Include="Java/EmbeddedWorker.java" Bind="true"/>
     </ItemGroup>
     <!-- NuGet 包引用 -->
     <ItemGroup>

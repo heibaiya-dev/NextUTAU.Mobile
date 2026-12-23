@@ -498,6 +498,8 @@ namespace OpenUtau.Core.Util {
             public bool SetupWizardCompleted = false;
             /// <summary>新版交互教程独立于旧版存储设置向导，只在首次可用时自动展示。</summary>
             public bool WelcomeGuideCompleted = false;
+            /// <summary>CanaryV5 更新公告是否已展示。</summary>
+            public bool CanaryV5NoticeShown = false;
             /// <summary>仅记录是否展示过可选存储授权提示，实际权限始终由系统判定。</summary>
             public bool StorageAccessPromptShown = false;
             /// <summary>

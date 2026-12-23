@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Numerics;
+using System.Runtime.InteropServices;
 using OpenUtau.Classic;
 using OpenUtau.Core.Neutrino;
 using OpenUtau.Core.Ustx;
@@ -207,6 +208,10 @@ namespace OpenUtau.Core.Render {
 
         public readonly float[] pitches;
         public readonly float[] pitchesBeforeDeviation;
+        // 用于画笔和原曲线对比。无版本时共享原有数组，不增加逐帧内存。
+        internal readonly float[] pitchWithoutVersion;
+        internal readonly bool graphPitch;
+        internal readonly bool hasSingingControls;
         public readonly float[] dynamics;
         public readonly float[] gender;
         public readonly float[] breathiness;
@@ -474,8 +479,32 @@ namespace OpenUtau.Core.Render {
                 }
             }
 
-            // PITD
-            pitchesBeforeDeviation = pitches.ToArray();
+            // 版本存偏移，手绘 PITD 仍在其后叠加。画笔使用已含版本的基准，避免二次叠加。
+            graphPitch = source.ExpressionGraph?.DrivesPitch == true;
+            pitchWithoutVersion = pitches.ToArray();
+            hasSingingControls = source.Singing?.Intersects(pitchStart, pitches.Length) == true;
+            var singingBasis = pitchWithoutVersion;
+            if (hasSingingControls && source.ExpressionGraph?.UsesRenderedPitchBasis == true) {
+                // 以表情图实际使用的模型音高计算残差。手绘 PITD 和绝对 PITO 仍按原图处理。
+                singingBasis = pitchesBeforeVibrato!;
+                if (source.MaskedCurves != null && source.MaskedCurves.TryGetValue(Format.Ustx.RPIT, out var runs)) {
+                    singingBasis = [.. singingBasis];
+                    for (int i = 0; i < singingBasis.Length; i++) {
+                        if (UMaskedCurve.TrySample(runs, pitchStart + i * pitchInterval, out float rendered)
+                                && float.IsFinite(rendered)) singingBasis[i] = rendered;
+                    }
+                }
+                singingBasis.CopyTo(pitches, 0);
+            }
+            if (source.PitchVersion is { Length: > 0 } version) {
+                for (int i = 0; i < pitches.Length; i++) {
+                    if (UMaskedCurve.TrySample(version, pitchStart + i * pitchInterval, out float delta)
+                        && float.IsFinite(delta)) pitches[i] += delta;
+                }
+            }
+            if (hasSingingControls) source.Singing!.ApplyPitch(pitches, singingBasis, pitchStart);
+            pitchesBeforeDeviation = hasSingingControls || source.PitchVersion is { Length: > 0 }
+                ? [.. pitches] : pitchWithoutVersion;
             var pitchCurve = source.PitchDeviation;
             if (pitchCurve != null && !pitchCurve.IsEmpty) {
                 var reader = new OpenUtau.Core.Util.PitchCurveReader(pitchCurve.Xs, pitchCurve.Ys,
@@ -495,13 +524,15 @@ namespace OpenUtau.Core.Render {
                 var pitchBend = new float[pitches.Length];
                 for (int i = 0; i < ticks.Length; ++i) {
                     ticks[i] = pitchStart + i * pitchInterval;
-                    modPlus[i] = pitchesBeforeDeviation[i] - parametricPitches![i];
+                    modPlus[i] = pitchWithoutVersion[i] - parametricPitches![i];
                     vibrato[i] = vibratoPitches![i] - pitchesBeforeVibrato![i];
                     pitchBend[i] = parametricPitches[i] - vibrato[i];
                 }
                 var phrasePitch = new ExpressionGraph.PhrasePitch(pitchStart, pitchInterval,
                     pitchBend, vibrato, modPlus, pitchesBeforeVibrato);
                 var context = new ExpressionGraph.GraphContext(source, phrasePitch, phraseStart);
+                if (hasSingingControls)
+                    context.UseSingingPitch(pitchStart, singingBasis, pitchesBeforeDeviation);
                 var drivenPitch = source.ExpressionGraph.EvaluatePitch(context, ticks);
                 if (drivenPitch != null) {
                     Array.Copy(drivenPitch, pitches, pitches.Length);
@@ -532,6 +563,7 @@ namespace OpenUtau.Core.Render {
                     drivenCurveValues[curve.Abbr] = shown;
                 } else {
                     curveSampled = SampleCurve(curve, pitchStart, pitches.Length, isDynamics);
+                    source.Singing?.ApplyTone(descriptor, curveSampled, pitchStart);
                 }
                 switch (curve.Abbr) {
                     case Format.Ustx.DYN : dynamics = curveSampled; break;
@@ -592,6 +624,21 @@ namespace OpenUtau.Core.Render {
 
         private static float DynamicsGain(float value, float min) =>
             value == min ? 0 : (float)MusicMath.DecibelToLinear(value * 0.1);
+
+        /// <summary>版本与演唱控制始终独立保留。没有这些层的旧工程仍然按旧规则转换最终音高。</summary>
+        internal float[] PitchForBaking(UProject project, UVoicePart part) {
+            if (ReferenceEquals(pitchWithoutVersion, pitchesBeforeDeviation)) return pitches;
+            var manual = part.curves.Find(c => c.abbr == Format.Ustx.PITD);
+            if (manual == null || manual.IsEmpty) return pitchWithoutVersion;
+            int baseline = Util.ExpressionDefaultResolver.GetEffectiveDefaultInt(
+                project, project.tracks[part.trackNo], Format.Ustx.PITD);
+            int start = position - leading - part.position;
+            float[] baked = [.. pitchWithoutVersion];
+            var reader = new Util.PitchCurveReader(CollectionsMarshal.AsSpan(manual.xs), CollectionsMarshal.AsSpan(manual.ys),
+                default, baseline, start);
+            for (int i = 0; i < baked.Length; ++i) baked[i] += reader.Sample(start + i * UCurve.interval);
+            return baked;
+        }
 
         /// <summary>曲线区间外整段填充默认值，连续相同的 DYN 样本只做一次指数换算。</summary>
         private static float[] SampleCurve(Pipeline.CurveSource curve, int start, int length, bool dynamics) {

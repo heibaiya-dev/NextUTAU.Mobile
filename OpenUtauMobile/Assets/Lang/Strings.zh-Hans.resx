@@ -2835,8 +2835,8 @@
   <data name="Guide.Expression" xml:space="preserve"><value>表现力</value></data>
   <data name="Guide.PitchHint" xml:space="preserve"><value>拖动滑块观察曲线。示例在本机生成，不会写入工程。</value></data>
   <data name="Guide.Pitch1" xml:space="preserve"><value>1. 点声乐片段打开卷帘，选中要调整的音符。</value></data>
-  <data name="Guide.Pitch2" xml:space="preserve"><value>2. 点波形按钮打开智能调音，切换轻柔、自然或有力，预览曲线和峰值。</value></data>
-  <data name="Guide.Pitch3" xml:space="preserve"><value>3. 应用后试听。默认保留已有音高线，不满意可撤销。</value></data>
+  <data name="Guide.Pitch2" xml:space="preserve"><value>2. 点波形按钮打开智能调音。用智能音高线生成版本，或选演唱控制，点按曲线加锚点，拖动调整。</value></data>
+  <data name="Guide.Pitch3" xml:space="preserve"><value>3. 二维面板向右更精准，向上更饱满。可复制风格到选区。点应用后试听，换版本仍保留锚点和手绘音高。</value></data>
   <data name="Guide.SetupTitle" xml:space="preserve"><value>配置 AI 服务</value></data>
   <data name="Guide.Service" xml:space="preserve"><value>AI 服务</value></data>
   <data name="Guide.Add" xml:space="preserve"><value>野狗 API · 官方 API 站推荐</value></data>

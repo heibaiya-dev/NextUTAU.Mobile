@@ -35,7 +35,7 @@ public sealed class ModelPanel : StudioPanel
         Body.Children.Clear(); Top();
         var all = AgentModelCatalog.Models.Where(m => m.IsValid).ToList();
         Add(Text("对话模型", 18, true), Text("发送后，指令、必要的工程信息及工具结果会交给所选服务。没有密钥仍可使用工程操作和本地扒谱。", 13),
-            syncStatus, Action("野狗 API · 官方 API 站推荐", OpenYegou, true),
+            syncStatus,
             Action("自定义渠道", () => Edit(new(AgentModelCatalog.NewChannelId(), "", ""), null, "")));
         foreach (var channel in AgentModelCatalog.Channels)
         {
@@ -44,13 +44,15 @@ public sealed class ModelPanel : StudioPanel
                 YegouApi.IsConnectedChannel(channel) ? " · 已授权" : " · 需连接对应账号";
             Add(Text(channel.Name + state, 17, true), Text(channel.Endpoint, 12));
             foreach (var m in models) Add(Action($"{m.Name}   ·   {(m.Enabled ? "编辑" : "停用中")}", () => Edit(channel, m, m.Model)));
-            Add(Row(Action("编辑渠道", () => Edit(channel, null, "", channelOnly: true)), Action("＋ 模型", () => {
-                if (YegouApi.IsManaged(channel)) OpenYegou();
-                else Edit(channel, null, "");
-            }), ButtonFor("移除渠道", async () => {
+            var remove = ButtonFor("移除渠道", async () => {
                 if (!await Confirm("移除渠道", $"删除 {channel.Name} 和其 {models.Count} 个模型？这不会删除会话。", "移除")) return;
                 AgentModelCatalog.RemoveChannel(channel.Id); Library();
-            })));
+            });
+            if (YegouApi.IsManaged(channel))
+                Add(Row(Action("编辑渠道", () => Edit(channel, null, "", channelOnly: true)), remove));
+            else
+                Add(Row(Action("编辑渠道", () => Edit(channel, null, "", channelOnly: true)),
+                    Action("＋ 模型", () => Edit(channel, null, "")), remove));
         }
         if (all.Count > 0)
         {
@@ -77,31 +79,6 @@ public sealed class ModelPanel : StudioPanel
             }, true));
         }
         Add(ButtonFor("技能、记忆、网页权限与 MCP", ExtensionsPanel.ShowAsync));
-    }
-
-    /// <summary>授权后自动添加对话模型，可随后在这里管理授权。</summary>
-    private void OpenYegou()
-    {
-        Body.Children.Clear();
-        Top();
-        YegouSetup setup = new();
-        void Activate()
-        {
-            var added = setup.SaveModel();
-            if (AgentModelCatalog.Select(added.Id) == null) throw new ArgumentException("请刷新模型目录后重试。");
-            Library();
-            Info($"已自动配置野狗 API，默认使用 {added.Name}。");
-        }
-        var save = Action("设为默认模型", Activate, true);
-        setup.AutoUseRequested += () =>
-        {
-            try { Activate(); }
-            catch (Exception) { Info("模型未能启用，请检查账号权限和本地设置。"); }
-        };
-        setup.Changed += () => save.IsEnabled = setup.Ready;
-        setup.DetachedFromVisualTree += (_, _) => setup.Clear();
-        Add(Action("‹ 返回渠道列表", Library), Text("野狗 API · 官方 API 站推荐", 17, true), setup, save);
-        setup.Prepare();
     }
 
     private void Edit(AgentModelChannel source, AgentModelConfiguration? existing, string preset, bool channelOnly = false)

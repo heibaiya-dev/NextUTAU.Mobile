@@ -34,6 +34,8 @@ internal sealed class SelectionTuning(UProject project, UVoicePart part, UTrack 
     /// <summary>过滤描述符范围错误、音源不支持和仅由渲染器声明但模型未启用的表情。</summary>
     internal static UExpressionDescriptor? Supported(UProject project, UTrack track, string key, DsConfig? config)
     {
+        if (key is Expr.TENC or Expr.BREC or Expr.VOIC or Expr.GENC &&
+            OpenUtau.Core.Editing.PitchCapabilities.UsesExternalResampler(track)) return null;
         UExpressionType kind = key is Expr.NORM or Expr.VOL ? UExpressionType.Numerical : UExpressionType.Curve;
         if (!track.TryGetExpDescriptor(project, key, out UExpressionDescriptor descriptor) || descriptor.type != kind ||
             !float.IsFinite(descriptor.min) || !float.IsFinite(descriptor.max) || !float.IsFinite(descriptor.defaultValue) ||

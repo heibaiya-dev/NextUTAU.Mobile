@@ -19,7 +19,6 @@ public sealed partial class WelcomeGuide
     }
 
     private static readonly string[] Efforts = ["low", "high", "max"];
-    private bool NewService => ServiceBox.SelectedIndex == 0;
     private string LessonEffort => Efforts[(int)Math.Round(LessonSlider.Value)];
     private bool updating, saving;
     private CancellationTokenSource? testing;
@@ -35,7 +34,6 @@ public sealed partial class WelcomeGuide
         Shell.Opacity = 0;
         try
         {
-            Yegou.Clear();
             await ModelPanel.ShowAsync();
             if (!closed) FillServices();
         }
@@ -43,16 +41,16 @@ public sealed partial class WelcomeGuide
         finally { Shell.Opacity = 1; }
     }
 
-    /// <summary>保留原先选择，首次设置默认推荐野狗 API。</summary>
+    /// <summary>野狗 API 登录与注册入口已暂时移除，只保留已配置且可用的模型。</summary>
     private void FillServices()
     {
         updating = true;
         try
         {
             bool existing = AgentModelCatalog.Models.Any(model => model.IsValid);
-            string[] options = existing ? [Text("Add"), Text("Existing")] : [Text("Add")];
+            string[] options = existing ? [Text("Existing")] : [];
             ServiceBox.ItemsSource = options;
-            ServiceBox.SelectedIndex = existing ? 1 : 0;
+            ServiceBox.SelectedIndex = existing ? 0 : -1;
         }
         finally { updating = false; }
         FillModels();
@@ -60,15 +58,7 @@ public sealed partial class WelcomeGuide
 
     private void FillModels()
     {
-        Yegou.IsVisible = NewService;
-        ExistingModels.IsVisible = !NewService;
         ResetTest();
-        if (NewService)
-        {
-            Yegou.Prepare();
-            return;
-        }
-        Yegou.Clear();
         updating = true;
         try
         {
@@ -77,18 +67,12 @@ public sealed partial class WelcomeGuide
             string? selected = AgentModelCatalog.Selected?.Id;
             ModelBox.ItemsSource = models;
             ModelBox.SelectedItem = models.FirstOrDefault(model => model.Id == selected) ?? models.FirstOrDefault();
+            ExistingModels.IsVisible = models.Length > 0;
+            NoServiceHint.IsVisible = models.Length == 0;
+            TestButton.IsEnabled = models.Length > 0;
         }
         finally { updating = false; }
         FillEfforts();
-    }
-
-    /// <summary>授权和目录更新期间允许取消，不使用过期的选择测试或保存。</summary>
-    private void UpdateYegouActions()
-    {
-        if (closed || page != Page.Setup || !NewService) return;
-        ResetTest();
-        ServiceBox.IsEnabled = ProvidersButton.IsEnabled = !Yegou.Busy;
-        TestButton.IsEnabled = NextButton.IsEnabled = Yegou.Ready;
     }
 
     private void FillEfforts()
@@ -137,7 +121,7 @@ public sealed partial class WelcomeGuide
         TestResult.Text = Text("Testing");
         try
         {
-            using AgentModelClient client = new(NewService ? Yegou.Draft() : ExistingSelection());
+            using AgentModelClient client = new(ExistingSelection());
             await client.CompleteAsync([AgentMessage.User("Reply OK.")], [], deadline.Token);
             if (!closed) TestResult.Text = Text("Success");
         }
@@ -158,10 +142,9 @@ public sealed partial class WelcomeGuide
         Setup.IsEnabled = Actions.IsEnabled = false;
         try
         {
-            AgentModelConfiguration draft = NewService ? Yegou.SaveModel() : ExistingSelection();
-            if (!NewService) AgentModelCatalog.SetEffort(draft.Id, draft.ReasoningEffort);
+            AgentModelConfiguration draft = ExistingSelection();
+            AgentModelCatalog.SetEffort(draft.Id, draft.ReasoningEffort);
             if (AgentModelCatalog.Select(draft.Id) == null) throw new ArgumentException(Text("Unavailable"));
-            Yegou.Clear();
             await PreferencesWriter.Inst.FlushAsync();
             if (!closed) ShowPage(Page.Resources);
         }

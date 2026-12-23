@@ -34,13 +34,15 @@ public sealed class TuningParameter(string label, int min, int max, int initial)
 }
 
 /// <summary>同一面板内可选的调音方式。</summary>
-public enum TuningMode { Pitch, Whisper, Vibrato, Portamento, FineTune, Ramp, Tension, Retake }
+public enum TuningMode { Pitch, Whisper, Vibrato, Portamento, FineTune, Ramp, Tension, Retake, Singing }
 
 /// <summary>每个工具独立保留自己的滑杆、覆盖选项、可用状态和表情描述符。</summary>
 public sealed record TuningOption(TuningMode Mode, string Title, Icon Icon, string Hint, TuningParameter[] Parameters,
     string Toggle = "", string Unavailable = "", UExpressionDescriptor? Descriptor = null)
 {
     public bool IsPitch => Mode == TuningMode.Pitch;
+    public bool IsSinging => Mode == TuningMode.Singing;
+    public bool IsOther => !IsPitch && !IsRetake;
     public bool IsRetake => Mode == TuningMode.Retake;
     public bool HasPreview => Mode is TuningMode.Pitch or TuningMode.Tension;
     public string PreviewLabel => IsPitch ? Text("音高偏移预览", "Pitch deviation preview") : Text("张力曲线预览", "Tension preview");
@@ -59,6 +61,7 @@ public sealed class TuningPanelModel : PopupViewModelBase
     private readonly IRenderer? _renderer;
     private readonly USinger? _singer;
     private readonly UNote[] _notes;
+    private readonly IReadOnlyList<PitchTakeInfo> _versions;
     private readonly DsConfig? _config;
     private readonly UExpressionDescriptor[] _whisper;
     private TuningOption _selected;
@@ -74,6 +77,17 @@ public sealed class TuningPanelModel : PopupViewModelBase
     public string ConfirmLabel => Text("应用到整个片段", "Apply to the entire part");
     public string SeedLabel => Text("随机种子", "Seed");
     public string RandomLabel => Text("换一个种子", "Randomize seed");
+    public string NewTakeLabel => WholePart ? Text("生成新版本", "Create take") : Text("重录选区", "Retake selection");
+    public string VersionLabel => Text("音高版本", "Pitch takes");
+    public string SwitchLabel => Text("切换整段", "Use for part");
+    public string UseSelectionLabel => Text("仅用在选区", "Use selection");
+    public string DeleteLabel => Text("删除版本", "Delete take");
+    public string VersionHint => Text("勾号标记当前版本。仅用在选区会另存为新版，选原曲线可恢复手绘音高。可撤销。",
+        "A check marks the current take. Using a selection creates a new take. Original keeps your own edits. You can undo each change.");
+    public string[] VersionLabels { get; }
+    public bool HasVersions => _versions.Count > 1;
+    public bool CanMergeSelection => !WholePart && _notes.Length <= SmartPitch.MaxNotes;
+    [Reactive] public int VersionIndex { get; set; }
     public string CorrectionLabel => Text("音准修正 · 减少漂移", "Pitch correction · reduce drift");
     public string ResetLabel => Text("恢复默认参数", "Reset parameters");
     public string GentleLabel => Text("轻柔", "Gentle");
@@ -90,6 +104,8 @@ public sealed class TuningPanelModel : PopupViewModelBase
     [Reactive] public string PreviewNote { get; private set; } = string.Empty;
     [Reactive] public string PreviewPeak { get; private set; } = string.Empty;
     [Reactive] public string PlaybackHint { get; private set; } = string.Empty;
+    [Reactive] public SingingSession? Singing { get; private set; }
+    [Reactive] public bool SingingChanged { get; private set; }
     [Reactive] public bool Gentle { get; private set; }
     [Reactive] public bool Natural { get; private set; }
     [Reactive] public bool Strong { get; private set; }
@@ -103,8 +119,22 @@ public sealed class TuningPanelModel : PopupViewModelBase
             this.RaiseAndSetIfChanged(ref _selected, value);
             Toggle = false;
             Error = string.Empty;
+            if (value.IsSinging && value.Available && Singing == null)
+            {
+                try
+                {
+                    Singing = new SingingSession(_project, _part, _notes, IsChinese);
+                    Singing.Changed += UpdateSinging;
+                    UpdateSinging();
+                }
+                catch (ArgumentException e)
+                {
+                    Error = Text(e.Message, "Choose non-overlapping notes in a part with pitch support.");
+                }
+            }
         }
     }
+    private void UpdateSinging() => SingingChanged = Singing?.HasChanges == true;
     [Reactive] public bool Toggle { get; set; }
     [Reactive] public bool Confirmed { get; set; }
     [Reactive] public bool Correction { get; set; } = true;
@@ -114,6 +144,9 @@ public sealed class TuningPanelModel : PopupViewModelBase
     [Reactive] public string Seed { get; set; } = SmartPitch.NewSeed().ToString(CultureInfo.InvariantCulture);
 
     public ReactiveCommand<Unit, Unit> ApplyCommand { get; }
+    public ReactiveCommand<Unit, Unit> SwitchCommand { get; }
+    public ReactiveCommand<Unit, Unit> UseSelectionCommand { get; }
+    public ReactiveCommand<Unit, Unit> DeleteCommand { get; }
     public ReactiveCommand<Unit, Unit> CloseCommand { get; }
     public ReactiveCommand<Unit, Unit> RollCommand { get; }
     public ReactiveCommand<Unit, Unit> ResetCommand { get; }
@@ -135,22 +168,36 @@ public sealed class TuningPanelModel : PopupViewModelBase
         _config = config;
         WholePart = wholePart;
         Confirmed = !wholePart;
+        _versions = PitchTakes.List(part);
+        VersionLabels = [.. _versions.Select(v => Text(v.Label(true), v.Label(false)) + (v.Active ? "  ✓" : ""))];
+        VersionIndex = _versions.Select((v, i) => v.Active ? i : -1).FirstOrDefault(i => i >= 0);
+        var changeable = this.WhenAnyValue(m => m.VersionIndex, m => m.Busy,
+            (i, busy) => !busy && (uint)i < (uint)_versions.Count && !_versions[i].Active);
+        SwitchCommand = ReactiveCommand.Create(() => ChangeVersion(false, false), changeable);
+        UseSelectionCommand = ReactiveCommand.Create(() => ChangeVersion(true, false), changeable);
+        DeleteCommand = ReactiveCommand.Create(() => ChangeVersion(false, true),
+            this.WhenAnyValue(m => m.VersionIndex, m => m.Busy, (i, busy) => !busy && i > 0 && i < _versions.Count));
         Scope = wholePart
             ? Text($"未选中音符 · 全片段 {notes.Length} 个音符", $"No selection · all {notes.Length} notes")
             : Text($"仅处理选中的 {notes.Length} 个音符", $"Selection only · {notes.Length} notes");
         UExpressionDescriptor? pitch = Supported(Expr.PITD);
         var defaults = SmartPitchSettings.Natural;
         Options.Add(new(TuningMode.Pitch, Text("智能音高线", "Smart pitch"), Icon.WaveSine,
-            Text("连续同音共享起伏，只有长音会加尾颤。两个尾颤滑杆都调到 −100 可关闭自动尾颤。换音速度只调整默认滑音。",
-                "Repeated notes share a contour. Only long notes get tail vibrato. Set both vibrato sliders to −100 to turn it off. Transition speed affects default slides only."),
+            Text("新版本保留手绘音高和选区外的演唱。连续同音共享起伏，只有长音会加尾颤。两个尾颤滑杆都调到 −100 可关闭尾颤。",
+                "New takes keep hand-drawn pitch and notes outside the selection. Repeated notes share a contour. Set both vibrato sliders to −100 to turn off long-note vibrato."),
             [new(Text("表现力 (%)", "Expression (%)"), 0, 100, defaults.Expression),
              new(Text("尾颤深度", "Tail vibrato"), -100, 100, defaults.Vibrato1),
              new(Text("尾颤加强", "Tail boost"), -100, 100, defaults.Vibrato2),
              new(Text("换音速度", "Transition speed"), -100, 100, defaults.Transition)],
-            Text("覆盖已有 PITD 曲线", "Replace existing PITD"),
+            Text("包含手绘音高的音符", "Include notes with hand-drawn pitch"),
             pitch == null ? Text("当前渲染器不支持 PITD，请检查音轨设置。", "PITD unavailable. Check your track settings.") :
             notes.Sum(n => Math.Max(0L, n.duration)) > 500_000 ? Text("音符总时长过长，请分批生成。", "Select a shorter passage.") : "", pitch));
 
+        Options.Add(new(TuningMode.Singing, Text("演唱控制 · 音高锚点与风格", "Singing controls"), Icon.Waveform,
+            Text("先选音符，再拖动锚点或二维面板。应用后切换版本、局部重录均保留控制。",
+                "Select a note to edit pitch anchors and style. Your controls stay in place across takes."),
+            [], Unavailable: notes.Sum(n => Math.Max(0L, n.duration)) > 500_000
+                ? Text("选区过长，请分段编辑。", "Select a shorter passage.") : ""));
         var tension = Supported(Expr.TENC);
         var natural = SmartTensionSettings.Natural;
         Options.Add(new(TuningMode.Tension, Text("智能张力曲线", "Smart tension curve"), Icon.Waveform,
@@ -161,6 +208,8 @@ public sealed class TuningPanelModel : PopupViewModelBase
              new(Text("起音力度 (%)", "Attack (%)"), 0, 100, natural.Attack),
              new(Text("收尾放松 (%)", "Relaxation (%)"), 0, 100, natural.Release)],
             Text("覆盖已有张力曲线", "Replace existing tension curves"),
+            PitchCapabilities.UsesExternalResampler(track) ? Text(PitchCapabilities.ExternalHint,
+                "This external resampler ignores tension. Choose Worldline, Hifisampler or Helios.") :
             tension == null ? Text("请先选择支持张力（TENC）的音源和渲染器。", "Choose a singer and renderer that support TENC.") :
             notes.Sum(n => Math.Max(0L, n.duration)) > 500_000 ? Text("音符总时长过长，请分批生成。", "Select a shorter passage.") : "", tension));
 
@@ -208,6 +257,13 @@ public sealed class TuningPanelModel : PopupViewModelBase
                     "Replace each continuous span separately. Match both values for a flat line, or reset to clear the deviation."),
                 [new(Text("起点", "Start"), min, max, baseline), new(Text("终点", "End"), min, max, baseline)], Descriptor: descriptor));
         }
+        // 长片段仍可切换或删除已存版本，只有重新计算时才需要缩小选区。
+        if (notes.Length > SmartPitch.MaxNotes)
+        {
+            Options.RemoveRange(1, Options.Count - 1);
+            Options[0] = Options[0] with { Unavailable = Text("可切换已存版本。重录时每次最多选择 1024 个音符。",
+                "Saved takes are available. Select up to 1,024 notes to retake.") };
+        }
         _selected = Options[0];
         GentleCommand = ReactiveCommand.Create(() => SetPreset(SmartPitchSettings.Gentle, SmartTensionSettings.Gentle));
         NaturalCommand = ReactiveCommand.Create(() => SetPreset(SmartPitchSettings.Natural, SmartTensionSettings.Natural));
@@ -235,8 +291,9 @@ public sealed class TuningPanelModel : PopupViewModelBase
             Correction = true;
             Error = string.Empty;
         });
-        ApplyCommand = ReactiveCommand.CreateFromTask(ApplyAsync, this.WhenAnyValue(m => m.Selected, m => m.Confirmed, m => m.Busy,
-            (option, confirmed, busy) => option.Available && confirmed && !busy));
+        ApplyCommand = ReactiveCommand.CreateFromTask(ApplyAsync,
+            this.WhenAnyValue(m => m.Selected, m => m.Confirmed, m => m.Busy, m => m.SingingChanged,
+                (option, confirmed, busy, changed) => option.Available && confirmed && !busy && (!option.IsSinging || changed)));
     }
 
     private UExpressionDescriptor? Supported(string key) => SelectionTuning.Supported(_project, _track, key, _config);
@@ -336,7 +393,7 @@ public sealed class TuningPanelModel : PopupViewModelBase
         if (Preview is not { } preview)
         {
             PreviewNote = _previewJob.PreviewCount(true) > 0
-                ? Text("已有音高线。勾选覆盖可预览，点应用才会替换。", "Enable replacement to preview. Only Apply changes the curve.")
+                ? Text("勾选包含手绘音高的音符即可预览。手绘 PITD 会保留。", "Include hand-drawn notes to preview. PITD is preserved.")
                 : Text("请检查音符是否重叠或超出片段。", "Check for overlaps or notes outside the part.");
             PreviewPeak = string.Empty;
             return;
@@ -353,6 +410,23 @@ public sealed class TuningPanelModel : PopupViewModelBase
         !DocManager.Inst.HasOpenUndoGroup && !PianoRollViewModel.IsBatchEditRunning && _notes.All(_part.notes.Contains) &&
         (WholePart ? _editor.SelectedNotes.Count == 0 && _notes.Length == _part.notes.Count :
             new HashSet<UNote>(_notes).SetEquals(_editor.SelectedNotes));
+
+    /// <summary>版本切换由单独的按钮提交。查看列表和预览均不改动工程。</summary>
+    private void ChangeVersion(bool selectionOnly, bool delete)
+    {
+        if (Busy || (uint)VersionIndex >= (uint)_versions.Count || !Selected.IsPitch) return;
+        if (!StillCurrent() || !_versions.SequenceEqual(PitchTakes.List(_part)))
+        {
+            Error = Text("选区或版本已变化，请重新打开调音面板。", "Selection or takes changed. Reopen Smart tuning.");
+            return;
+        }
+        int id = _versions[VersionIndex].Id;
+        var result = delete ? PitchTakes.Delete(_part, id)
+            : selectionOnly ? PitchTakes.ApplyToSelection(_part, id, _notes) : PitchTakes.Select(_part, id);
+        if (!result.Ok || _versions.SequenceEqual(PitchTakes.List(_part)))
+            Error = Text(result.Summary, "No changes to the selected pitch.");
+        else RaiseClose(Text(result.Summary, delete ? "Take deleted." : "Pitch take applied."));
+    }
 
     internal void CancelGeneration() => _active?.Cancel();
 
@@ -387,6 +461,12 @@ public sealed class TuningPanelModel : PopupViewModelBase
             string summary = Text($"已应用：{option.Title}", $"Applied: {option.Title}");
             switch (option.Mode)
             {
+                case TuningMode.Singing:
+                    if (Singing?.HasChanges != true) return;
+                    var singingResult = Singing.Apply();
+                    if (singingResult.Ok) RaiseClose(singingResult.Summary);
+                    else Error = Text(singingResult.Summary, "The score changed. Reopen Singing controls.");
+                    return;
                 case TuningMode.Retake:
                     if ((uint)RetakeIndex >= (uint)RetakeLabels.Length)
                     {
@@ -423,7 +503,8 @@ public sealed class TuningPanelModel : PopupViewModelBase
                     cancel.Token.ThrowIfCancellationRequested();
                     if (pitch.GeneratedNotes == 0)
                     {
-                        Error = Text("没有可生成的音符。请检查重叠、表现力或覆盖选项。", "Nothing to generate. Check overlaps, expression and replacement settings.");
+                        Error = Text("没有新变化。请更换种子，或检查重叠音符、表现力和手绘音高选项。",
+                            "No new changes. Try another seed or check overlap, expression and hand-drawn pitch options.");
                         return;
                     }
                     if (revision != DocManager.Inst.Revision || !StillCurrent())

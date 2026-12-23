@@ -1,7 +1,6 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:home="using:OpenUtauMobile.NextHome"
-             xmlns:models="using:OpenUtauMobile.AgentModels"
              xmlns:dialogs="using:OpenUtauMobile.Controls"
              xmlns:agent="using:OpenUtau.App.Controls"
              xmlns:icons="https://github.com/MahApps/IconPacks.Avalonia"
@@ -31,19 +30,6 @@
             <Setter Property="Foreground" Value="{DynamicResource Sem.Color.Primary}"/>
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="BorderThickness" Value="0"/>
-        </Style>
-        <Style Selector="Border.number">
-            <Setter Property="Width" Value="28"/>
-            <Setter Property="Height" Value="28"/>
-            <Setter Property="CornerRadius" Value="14"/>
-            <Setter Property="VerticalAlignment" Value="Top"/>
-            <Setter Property="Background" Value="{DynamicResource Sem.Color.PrimaryContainer}"/>
-        </Style>
-        <Style Selector="Border.number TextBlock">
-            <Setter Property="Foreground" Value="{DynamicResource Sem.Color.OnPrimaryContainer}"/>
-            <Setter Property="FontWeight" Value="SemiBold"/>
-            <Setter Property="VerticalAlignment" Value="Center"/>
-            <Setter Property="HorizontalAlignment" Value="Center"/>
         </Style>
     </UserControl.Styles>
     <!-- 顶栏和操作区固定，横屏及软键盘弹出时只滚动中间内容。 -->
@@ -87,29 +73,6 @@
                         <TextBlock Classes="hint" Text="{DynamicResource Guide.Offline}" TextAlignment="Center"/>
                         <Button Classes="link" Click="OpenStorage" Content="{DynamicResource Guide.Storage}"/>
                     </StackPanel>
-                    <!-- 注册与授权在同一页完成，授权前显示邀请码、用量和隐私提示。 -->
-                    <StackPanel x:Name="Registration" IsVisible="False" Spacing="12">
-                        <Border Background="{DynamicResource Sem.Color.SurfaceContainerLow}" CornerRadius="16" Padding="15">
-                            <StackPanel Spacing="10">
-                                <TextBlock x:Name="RegisterHint" Classes="hint"/>
-                                <TextBlock x:Name="ConnectHint" Text="{DynamicResource Guide.ConnectHint}"/>
-                                <!-- 浏览器操作必须由用户发起，等待授权时允许取消。 -->
-                                <Grid x:Name="AccountActions" ColumnDefinitions="*,*" ColumnSpacing="8">
-                                    <Button x:Name="AuthorizeButton" Classes="filled" Click="Authorize">
-                                        <TextBlock x:Name="AuthorizeLabel" TextAlignment="Center"/>
-                                    </Button>
-                                    <Button x:Name="PlatformLink" Grid.Column="1" Classes="tonal" Click="OpenPlatform">
-                                        <TextBlock Text="{DynamicResource Guide.SignUp}" TextAlignment="Center"/>
-                                    </Button>
-                                </Grid>
-                                <Button x:Name="CancelLogin" Click="CancelAuthorization" Content="{DynamicResource Common.Cancel}" IsVisible="False"/>
-                                <TextBlock x:Name="LoginStatus" Classes="hint" IsVisible="False"/>
-                                <TextBlock x:Name="SessionHint" Classes="hint" Text="{DynamicResource Guide.NoStorage}" IsVisible="False"/>
-                            </StackPanel>
-                        </Border>
-                        <TextBlock Classes="hint" Text="{DynamicResource Guide.Privacy}"/>
-                        <TextBlock Classes="hint" Text="{DynamicResource Guide.Billing}"/>
-                    </StackPanel>
                     <!-- 练习不调用远程服务，档位沿用智能助手的滑块。 -->
                     <StackPanel x:Name="ModelLesson" IsVisible="False" Spacing="16">
                         <TextBlock Text="{DynamicResource Guide.Switch}" LineHeight="22"/>
@@ -148,11 +111,12 @@
                         <TextBlock Text="{DynamicResource Guide.Pitch2}" LineHeight="21"/>
                         <TextBlock Text="{DynamicResource Guide.Pitch3}" LineHeight="21"/>
                     </StackPanel>
-                    <!-- 野狗 API 的授权和密钥设置与模型管理共用，已保存渠道保留自己的思考档位。 -->
+                    <!-- 野狗 API 登录注册入口已暂时移除，只保留已配置模型的选择与测试。 -->
                     <StackPanel x:Name="Setup" IsVisible="False" Spacing="8">
                         <TextBlock Classes="hint" Text="{DynamicResource Guide.Privacy}"/>
                         <ComboBox x:Name="ServiceBox" AutomationProperties.Name="{DynamicResource Guide.Service}"/>
-                        <models:YegouSetup x:Name="Yegou"/>
+                        <TextBlock x:Name="NoServiceHint" Classes="hint" IsVisible="False"
+                                   Text="暂无可用的 AI 模型。请在模型服务中添加自定义渠道，或跳过 AI 设置。"/>
                         <StackPanel x:Name="ExistingModels" Spacing="8">
                             <TextBlock Classes="step" Text="{DynamicResource Guide.Model}"/>
                             <ComboBox x:Name="ModelBox" AutomationProperties.Name="{DynamicResource Guide.Model}"/>

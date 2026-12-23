@@ -101,12 +101,41 @@ namespace OpenUtau.Core.ExpressionGraph {
             return group < 0 ? (-1, 0) : (Array.IndexOf(phraseNotes[group], note), phraseNotes[group].Length);
         }
 
+        private int singingStart;
+        private float[]? musicalPitch, controlledPitch;
+
+        /// <summary>按图的原有 PITD 路由提供一次合成偏移。图取 PITO 或断开 PITD 时依旧优先使用图输出。</summary>
+        internal void UseSingingPitch(int start, float[] musical, float[] controlled) {
+            singingStart = start;
+            musicalPitch = musical;
+            controlledPitch = controlled;
+        }
+
+        private float ReadPitchDelta(int tick) {
+            if (controlledPitch is { Length: > 0 } values && musicalPitch is { } basis) {
+                double index = (tick - (double)singingStart) / UCurve.interval;
+                if (index >= 0 && index <= values.Length - 1) {
+                    int left = (int)index;
+                    float a = values[left] - basis[left];
+                    if (index == left) return a;
+                    return a + (float)(index - left) * (values[left + 1] - basis[left + 1] - a);
+                }
+            }
+            return phraseSource?.PitchVersion is { } version &&
+                UMaskedCurve.TrySample(version, tick, out float value) && float.IsFinite(value) ? value : 0;
+        }
+
         /// <summary>A curve's value at a part-relative tick, exactly as the renderer reads it without a graph.</summary>
         public float SampleCurve(string? abbr, int tick) {
+            float delta = abbr switch {
+                Format.Ustx.PITD => ReadPitchDelta(tick),
+                Format.Ustx.TENC or Format.Ustx.BREC => phraseSource?.Singing?.ToneOffset(abbr, tick) ?? 0,
+                _ => 0,
+            };
             if (abbr != null && curves.TryGetValue(abbr, out var curve)) {
-                return curve.Sample(tick);
+                return curve.Sample(tick) + delta;
             }
-            return abbr != null && defaults.TryGetValue(abbr, out int y) ? y : 0;
+            return (abbr != null && defaults.TryGetValue(abbr, out int y) ? y : 0) + delta;
         }
 
         /// <summary>A masked curve's value at a part-relative tick, if it has one there.</summary>
@@ -187,6 +216,10 @@ namespace OpenUtau.Core.ExpressionGraph {
         /// <summary>音高输出使用音符滑音时，智能音高线才需要修正它的速度。</summary>
         internal bool PitchReadsBend => pitch.Order.Any(n => n.Type.Name == GraphNodeTypes.PitchInput
             && PhrasePitch.TryParse(n.GetString("source"), out var source) && source == PitchSource.PitchBend);
+
+        /// <summary>预测器的默认音高图以 RPIT 为原始演唱，空白处使用谱面阶梯，再叠加 PITD。</summary>
+        internal bool UsesRenderedPitchBasis => !PitchReadsBend && PitchReadsCurve(Format.Ustx.RPIT)
+            && PitchReadsCurve(Format.Ustx.PITD);
 
         /// <summary>The driven pitch in cents at the given part-relative ticks, or null when the graph doesn't drive it.</summary>
         public float[]? EvaluatePitch(GraphContext context, int[] ticks) =>

@@ -229,9 +229,17 @@ public class HomeViewModel : NavigateViewModelBase
         try
         {
             await Storage.StorageAccess.OfferOnceAsync();
+            if (Navigator.CurrentViewModel != this || HasRecovery || !Navigator.CanShowWelcome) return;
+            if (!Preferences.Default.CanaryV5NoticeShown)
+            {
+                await OptionConfirmPopupService.ShowAsync("NEXTUTAU · CanaryV5 更新提示",
+                    "将暂时移除接入野狗 API 的大模型服务，已有充值不影响，余额用完后将无法再次使用，正在与模型提供方协商", ["知道了"]);
+                Preferences.Default.CanaryV5NoticeShown = true;
+                Preferences.Save();
+                if (Navigator.CurrentViewModel != this || HasRecovery || !Navigator.CanShowWelcome) return;
+            }
             // 从系统设置返回时可能已经收到外部工程，不能再用教程挡住编辑器。
-            if (Navigator.CurrentViewModel == this && !HasRecovery && Navigator.CanShowWelcome &&
-                !Preferences.Default.WelcomeGuideCompleted)
+            if (!Preferences.Default.WelcomeGuideCompleted)
                 await WelcomeGuide.ShowAsync();
         }
         finally { showingStartup = false; }

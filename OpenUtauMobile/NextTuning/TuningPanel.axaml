@@ -41,7 +41,8 @@
                     <Button Classes="DialogAction" Content="{DynamicResource Common.Cancel}" Command="{Binding CloseCommand}" />
                     <Button Classes="DialogAction DialogPrimary" Command="{Binding ApplyCommand}">
                         <Panel>
-                            <TextBlock IsVisible="{Binding !Selected.IsRetake}" Text="{DynamicResource Common.Apply}" />
+                            <TextBlock IsVisible="{Binding Selected.IsOther}" Text="{DynamicResource Common.Apply}" />
+                            <TextBlock IsVisible="{Binding Selected.IsPitch}" Text="{Binding NewTakeLabel}" />
                             <TextBlock IsVisible="{Binding Selected.IsRetake}" Text="{Binding RetakeLabel}" />
                         </Panel>
                     </Button>
@@ -77,10 +78,26 @@
                         </ComboBox.ItemTemplate>
                     </ComboBox>
                     <TextBlock Text="{Binding Selected.Hint}" Classes="Hint" />
+                    <!-- 分开整段切换与选区合并，手指滚动列表时不改变正在播放的版本。 -->
+                    <StackPanel IsVisible="{Binding Selected.IsPitch}">
+                        <StackPanel IsVisible="{Binding HasVersions}" Spacing="6">
+                            <ComboBox ItemsSource="{Binding VersionLabels}" SelectedIndex="{Binding VersionIndex, Mode=TwoWay}"
+                                      AutomationProperties.Name="{Binding VersionLabel}" />
+                            <WrapPanel>
+                                <Button MinHeight="44" Content="{Binding SwitchLabel}" Command="{Binding SwitchCommand}" />
+                                <Button MinHeight="44" IsVisible="{Binding CanMergeSelection}" Content="{Binding UseSelectionLabel}"
+                                        Command="{Binding UseSelectionCommand}" />
+                                <Button MinHeight="44" Content="{Binding DeleteLabel}" Command="{Binding DeleteCommand}" />
+                            </WrapPanel>
+                            <TextBlock Classes="Hint" Text="{Binding VersionHint}" />
+                        </StackPanel>
+                    </StackPanel>
                     <TextBlock Text="{Binding Selected.Unavailable}" IsVisible="{Binding !Selected.Available}"
                                TextWrapping="Wrap" Foreground="{DynamicResource Sem.Color.Error}" />
                     <!-- 同一套触摸滑杆展示当前工具的真实参数、取值与单位。 -->
                     <StackPanel IsVisible="{Binding Selected.Available}" Spacing="{x:Static foundation:LayoutTokens.SpaceXS}">
+                        <!-- 拖动只更新草稿，关闭面板不写工程，确认后与其它调音工具共用一次撤销。 -->
+                        <local:SingingEditor IsVisible="{Binding Selected.IsSinging}" Session="{Binding Singing}" />
                         <!-- 重录维度与片段范围分开选择，发起模型请求前展示发送内容。 -->
                         <StackPanel IsVisible="{Binding Selected.IsRetake}" Spacing="8">
                             <ComboBox ItemsSource="{Binding RetakeLabels}" SelectedIndex="{Binding RetakeIndex, Mode=TwoWay}"
@@ -147,7 +164,7 @@
                         <CheckBox IsVisible="{Binding Selected.HasToggle}" IsChecked="{Binding Toggle, Mode=TwoWay}">
                             <TextBlock Text="{Binding Selected.Toggle}" TextWrapping="Wrap" />
                         </CheckBox>
-                        <Button Classes="tonal" Command="{Binding ResetCommand}" Content="{Binding ResetLabel}"
+                        <Button Classes="tonal" Command="{Binding ResetCommand}" Content="{Binding ResetLabel}" IsVisible="{Binding !Selected.IsSinging}"
                                 MinHeight="44" HorizontalAlignment="Stretch" />
                     </StackPanel>
                 </StackPanel>

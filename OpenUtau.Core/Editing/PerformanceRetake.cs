@@ -160,7 +160,7 @@ namespace OpenUtau.Core.Editing {
             mode is RetakeDimension.Timing or RetakeDimension.Pronunciation or RetakeDimension.All
                 ? [.. part.phonemes.Select(p => (p, p.Parent, p.index, p.position, p.phoneme))] : [];
 
-        static UNote[] Targets(UProject project, UVoicePart part, IReadOnlyCollection<UNote> selection) {
+        internal static UNote[] Targets(UProject project, UVoicePart part, IReadOnlyCollection<UNote> selection) {
             if (!project.parts.Contains(part) || (uint)part.trackNo >= (uint)project.tracks.Count
                 || selection.Count is < 1 or > SmartPitch.MaxNotes || selection.Any(n => !part.notes.Contains(n)))
                 throw new ArgumentException("请选择当前声乐片段的 1–1024 个音符。");
@@ -183,6 +183,7 @@ namespace OpenUtau.Core.Editing {
         static bool Supports(UTrack track, UProject project, string key, UExpressionType type) =>
             track.TryGetExpDescriptor(project, key, out var d) && d.type == type
             && track.RendererSettings?.Renderer?.SupportsExpression(d) == true
+            && (key is not (Expr.TENC or Expr.BREC) || !PitchCapabilities.UsesExternalResampler(track))
             && DiffSingerUtils.IsExpressionAvailable(track.Singer, key);
 
         /// <summary>面板和 Agent 共用生成路径。音素命令延迟到确认写入时构造，预览不会创建空覆盖项。</summary>
@@ -307,7 +308,7 @@ namespace OpenUtau.Core.Editing {
                         || speed?.IsCurrent(true) == false || !phoneState.SequenceEqual(CapturePhones(part, mode))
                         || notes.Any(n => !part.notes.Contains(n))) return PitchEditSnapshot.Stale();
                     List<string> changes = [];
-                    if (p?.Curve != null) changes.Add($"音高 {p.GeneratedNotes} 音");
+                    if (p?.Curve != null) changes.Add($"音高新版本（{p.GeneratedNotes} 个音符）");
                     if (t?.Curve != null || b != null) changes.Add("音色 " + (t?.Curve == null ? "BREC" : b == null ? "TENC" : "TENC / BREC"));
                     if (timing > 0) changes.Add($"时值 {timing} 处");
                     if (articulation + aliases > 0 || v != null)
@@ -326,7 +327,8 @@ namespace OpenUtau.Core.Editing {
                     if (!written) return AssistantToolResult.Success(summary, detail) with { PitchPreview = p?.ToolPreview(dry) };
                     var result = ToolContext.Run(() => {
                         List<UCommand> commands = [];
-                        foreach (var curve in new[] { p?.Curve, t?.Curve, b, v }) {
+                        if (p?.Curve != null) commands.Add(p.CreateTakeCommand("retake"));
+                        foreach (var curve in new[] { t?.Curve, b, v }) {
                             if (curve != null) commands.Add(ExpressionCurveEdit.Replace(part,
                                 part.curves.Find(c => c.abbr == curve.abbr), curve, notes[0].position));
                         }

@@ -74,11 +74,25 @@ namespace OpenUtau.Core.DiffSinger {
         }
 
         public void OnNext(UCommand cmd, bool isUndo) {
+            if (cmd is LoadProjectNotification or RemoveTrackCommand or TrackChangeRenderSettingCommand or TrackChangeSingerCommand) {
+                CancelPending();
+                return;
+            }
+            if (cmd is PartCommand { part: UVoicePart changed }) {
+                CancelPending(changed);
+                return;
+            }
+            if (cmd is ExpCommand { Key: Format.Ustx.PITD } edit) {
+                CancelPending(edit.Part);
+                return;
+            }
             if (isUndo || SuppressCallbacks || !IsEnabled) {
+                if (isUndo && cmd is NoteCommand undone) CancelPending(undone.Part);
                 return;
             }
             var settings = GetSettings();
             if (cmd is ChangeNoteLyricCommand lyricCmd) {
+                if (!IsDiffSingerPart(lyricCmd.Part)) return;
                 lock (scheduleLock) {
                     lyricPendingParts.Add(lyricCmd.Part);
                     TrackAffectedNotes(lyricCmd.Part, lyricCmd.Notes);
@@ -97,10 +111,27 @@ namespace OpenUtau.Core.DiffSinger {
                 return;
             }
             if (cmd is NoteCommand noteCmd && TriggerCommandTypes.Contains(cmd.GetType())) {
+                if (!IsDiffSingerPart(noteCmd.Part)) return;
                 lock (scheduleLock) {
                     TrackAffectedNotes(noteCmd.Part, noteCmd.Notes);
                 }
                 SchedulePart(noteCmd.Part, settings.DebounceMs);
+            }
+        }
+
+        /// <summary>切换工程、删除片段或手工改音高时，废弃尚未提交的预测并释放待处理音符。</summary>
+        void CancelPending(UVoicePart? part = null) {
+            lock (scheduleLock) {
+                if (part != null) {
+                    if (debounceTokens.Remove(part, out var current)) current.Cancel();
+                    pendingNotesByPart.Remove(part);
+                    lyricPendingParts.Remove(part);
+                    return;
+                }
+                foreach (var pending in debounceTokens.Values) pending.Cancel();
+                debounceTokens.Clear();
+                pendingNotesByPart.Clear();
+                lyricPendingParts.Clear();
             }
         }
 
@@ -119,13 +150,13 @@ namespace OpenUtau.Core.DiffSinger {
 
         void SchedulePart(UVoicePart part, int delayMs) {
             if (!IsDiffSingerPart(part)) {
+                CancelPending(part);
                 return;
             }
             CancellationTokenSource cts;
             lock (scheduleLock) {
                 if (debounceTokens.TryGetValue(part, out var existing)) {
                     existing.Cancel();
-                    existing.Dispose();
                 }
                 cts = new CancellationTokenSource();
                 debounceTokens[part] = cts;
@@ -134,18 +165,20 @@ namespace OpenUtau.Core.DiffSinger {
             _ = Task.Run(async () => {
                 try {
                     await Task.Delay(delayMs, token).ConfigureAwait(false);
-                } catch (TaskCanceledException) {
-                    return;
-                }
-                if (token.IsCancellationRequested) {
-                    return;
-                }
-                lock (scheduleLock) {
-                    if (debounceTokens.TryGetValue(part, out var current) && current == cts) {
-                        debounceTokens.Remove(part);
+                    RunForPart(part, token);
+                } catch (OperationCanceledException) when (token.IsCancellationRequested) {
+                } catch (Exception e) {
+                    Log.Warning(e, "Real-time pitch generation failed.");
+                } finally {
+                    lock (scheduleLock) {
+                        if (debounceTokens.TryGetValue(part, out var current) && current == cts) {
+                            debounceTokens.Remove(part);
+                            pendingNotesByPart.Remove(part);
+                            lyricPendingParts.Remove(part);
+                        }
                     }
+                    cts.Dispose();
                 }
-                RunForPart(part, token);
             });
         }
 
@@ -160,39 +193,29 @@ namespace OpenUtau.Core.DiffSinger {
             }
             List<UNote> affectedNotes;
             lock (scheduleLock) {
-                if (!pendingNotesByPart.TryGetValue(part, out var set) || set.Count == 0) {
+                if (cancellationToken.IsCancellationRequested || !pendingNotesByPart.TryGetValue(part, out var set) || set.Count == 0) {
                     return;
                 }
-                affectedNotes = set.ToList();
+                affectedNotes = [.. set];
                 pendingNotesByPart.Remove(part);
             }
-            affectedNotes = affectedNotes
-                .Where(n => n != null)
-                .Distinct()
-                .ToList();
             if (affectedNotes.Count == 0) {
                 return;
             }
-            try {
-                pitchLoader.RunLive(
-                    project, part, affectedNotes,
-                    DocManager.Inst,
-                    cancellationToken,
-                    settings.PitchSteps,
-                    settings.FastRealtime);
-            } catch (Exception e) {
-                Log.Warning(e, "Real-time pitch generation failed.");
-            }
+            pitchLoader.RunLive(project, part, affectedNotes, DocManager.Inst,
+                cancellationToken, settings.PitchSteps, settings.FastRealtime);
         }
 
-        static bool IsDiffSingerPart(UVoicePart part) {
+        /// <summary>Classic 由画布直接预览。已有手选音高版本的片段也不接受自动 PITD 回写。</summary>
+        internal static bool IsDiffSingerPart(UVoicePart part) {
             if (part == null || part.trackNo < 0 || part.trackNo >= DocManager.Inst.Project.tracks.Count) {
                 return false;
             }
             var renderer = DocManager.Inst.Project.tracks[part.trackNo].RendererSettings.Renderer;
             return renderer != null
                 && renderer.SupportsRenderPitch
-                && renderer.SingerType == USingerType.DiffSinger;
+                && renderer.SingerType == USingerType.DiffSinger
+                && !PitchTakes.HasVersions(part) && !SingingStore.HasControls(part);
         }
     }
 }

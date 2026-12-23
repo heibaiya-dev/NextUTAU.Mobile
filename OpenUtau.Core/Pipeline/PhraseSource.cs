@@ -425,6 +425,8 @@ namespace OpenUtau.Core.Pipeline {
         /// <summary>按描述符顺序提前解析，避免构造每个乐句时重复搜索和创建默认曲线。</summary>
         internal readonly CurveSource[] RenderCurves;
         internal readonly CurveSource? PitchDeviation;
+        internal readonly UMaskedRun[]? PitchVersion;
+        internal readonly Editing.SingingPlan? Singing;
         /// <summary>The supported curve descriptors in document order.</summary>
         public readonly UExpressionDescriptor[] CurveDescriptors;
         public readonly bool XsyAvailable;
@@ -492,6 +494,10 @@ namespace OpenUtau.Core.Pipeline {
                 .Where(d => d.type == UExpressionType.Curve && Renderer.SupportsExpression(d))
                 .ToArray();
             PitchDeviation = Curves.FirstOrDefault(c => c.Abbr == Format.Ustx.PITD);
+            // 只冻结当前版本。其它备选曲线不会跟随每个乐句复制，也不参与表情图的通用查找。
+            if (Editing.PitchTakes.Active(part) is { } active)
+                PitchVersion = [.. active.runs.Select(run => run.Clone())];
+            Singing = Editing.SingingPlan.Capture(project, track, part);
             RenderCurves = new CurveSource[CurveDescriptors.Length];
             for (int i = 0; i < CurveDescriptors.Length; i++)
             {
@@ -511,6 +517,7 @@ namespace OpenUtau.Core.Pipeline {
                     .Where(d => d.type is UExpressionType.Numerical or UExpressionType.Options)
                     .ToList();
                 MaskedCurves = part.maskedCurves
+                    .Where(c => !Editing.PitchTakes.IsVersion(c) && !Editing.SingingStore.Owns(c))
                     .GroupBy(c => c.abbr)
                     .ToDictionary(g => g.Key, g => g.First().runs.Select(r => r.Clone()).ToArray());
                 DrivablePhonemeExpressions = graphExpressions

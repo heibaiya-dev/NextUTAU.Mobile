@@ -55,6 +55,10 @@ namespace OpenUtau.Core.Editing {
         internal readonly int Position, Duration, Min, Max, Baseline, PartIndex;
         internal readonly UExpressionDescriptor Descriptor;
         internal readonly UCurve? Original;
+        private readonly UMaskedCurve? activeVersion;
+        private readonly UMaskedCurve[]? singingControls;
+        internal readonly UMaskedCurve? VersionBasis;
+        internal UVoicePart Part => part;
         internal readonly TimeAxis Axis;
         internal readonly Note[] Notes;
         readonly string key;
@@ -68,7 +72,8 @@ namespace OpenUtau.Core.Editing {
         };
 
         internal PitchEditSnapshot(UProject project, UVoicePart part, IReadOnlyCollection<UNote>? selection,
-                bool readOnly = false, (int Start, int End)? range = null, string key = Expr.PITD) {
+                bool readOnly = false, (int Start, int End)? range = null, string key = Expr.PITD,
+                bool captureVersion = false) {
             this.project = project;
             this.part = part;
             this.key = key;
@@ -79,6 +84,8 @@ namespace OpenUtau.Core.Editing {
             track = project.tracks[trackNo];
             renderer = track.RendererSettings?.Renderer;
             singer = track.Singer;
+            if (!readOnly && key == Expr.TENC && PitchCapabilities.UsesExternalResampler(track))
+                throw new ArgumentException(PitchCapabilities.ExternalHint);
             if (!track.TryGetExpDescriptor(project, key, out var descriptor) || descriptor.type != UExpressionType.Curve
                     || !readOnly && !SupportsCurve(descriptor))
                 throw new ArgumentException(key == Expr.TENC ? "当前音源或渲染器不支持 TENC 张力曲线。"
@@ -117,6 +124,11 @@ namespace OpenUtau.Core.Editing {
             if (selected != null && count != selected.Count) throw new ArgumentException("选区包含不在目标片段中的音符。");
             if (ticks > MaxTicks) throw new ArgumentException("音符总时长过长，请分批处理。");
             Original = part.curves.Find(curve => curve.abbr == key)?.Clone();
+            if (key == Expr.PITD) {
+                activeVersion = PitchTakes.Active(part);
+                if (SingingStore.HasControls(part)) singingControls = SingingStore.Snapshot(part);
+                if ((!readOnly || captureVersion) && selection != null) VersionBasis = activeVersion?.Clone();
+            }
             Axis = project.timeAxis.Clone();
             tempos = [.. project.tempos.Select(t => (t.position, t.bpm))];
             signatures = [.. project.timeSignatures.Select(t => (t.barPosition, t.beatPerBar, t.beatUnit))];
@@ -144,6 +156,7 @@ namespace OpenUtau.Core.Editing {
 
         bool SupportsCurve(UExpressionDescriptor descriptor) =>
             (key == Expr.PITD && singer is not { Found: true } || renderer?.SupportsExpression(descriptor) == true)
+            && (key != Expr.TENC || !PitchCapabilities.UsesExternalResampler(track))
             && DiffSingerUtils.IsExpressionAvailable(singer, key);
 
         internal int Sample(int tick) => Original?.Sample(tick, Baseline) ?? Baseline;
@@ -194,6 +207,10 @@ namespace OpenUtau.Core.Editing {
         /// <summary>对比后台任务启动时的目标、节奏和曲线。只读结果也不能来自已经切走的工程。</summary>
         internal bool IsCurrent(bool writable) {
             var before = part.curves.Find(c => c.abbr == key);
+            if (key == Expr.PITD && !ReferenceEquals(activeVersion, PitchTakes.Active(part))) return false;
+            if (key == Expr.PITD && (singingControls != null
+                    ? !singingControls.SequenceEqual(part.maskedCurves.Where(SingingStore.Owns))
+                    : SingingStore.HasControls(part))) return false;
             if (!ReferenceEquals(project, DocManager.Inst.Project) || project.parts.IndexOf(part) != PartIndex
                     || part.Duration != Duration || part.position != Position || part.trackNo != trackNo
                     || (uint)trackNo >= (uint)project.tracks.Count || !ReferenceEquals(project.tracks[trackNo], track)
