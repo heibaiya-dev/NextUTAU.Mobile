@@ -316,8 +316,9 @@ namespace OpenUtau.Core {
         readonly int y;
         readonly int lastX;
         readonly int lastY;
-        int[] oldXs;
-        int[] oldYs;
+        readonly int[]? oldXs;
+        readonly int[]? oldYs;
+        readonly bool continuation;
         public override ValidateOptions ValidateOptions
             => new ValidateOptions {
                 SkipTiming = true,
@@ -334,8 +335,18 @@ namespace OpenUtau.Core {
             this.lastX = lastX;
             this.lastY = lastY;
             var curve = part.curves.FirstOrDefault(c => c.abbr == abbr);
-            oldXs = curve?.xs.ToArray();
-            oldYs = curve?.ys.ToArray();
+            if (curve != null) {
+                oldXs = [.. curve.xs];
+                oldYs = [.. curve.ys];
+            }
+        }
+
+        /// <summary>同一笔的后续采样仍逐段执行和通知，但由首段统一还原整笔。</summary>
+        internal SetCurveCommand(SetCurveCommand previous, int x, int y, int lastX, int lastY) : base(previous.Part) {
+            project = previous.project;
+            Key = abbr = previous.abbr;
+            (this.x, this.y, this.lastX, this.lastY) = (x, y, lastX, lastY);
+            continuation = true;
         }
         public override string ToString() => "Edit Curve";
         public override void Execute() {
@@ -351,6 +362,7 @@ namespace OpenUtau.Core {
             }
         }
         public override void Unexecute() {
+            if (continuation) return;
             var curve = Part.curves.FirstOrDefault(c => c.abbr == abbr);
             if (curve == null) {
                 return;
@@ -363,13 +375,13 @@ namespace OpenUtau.Core {
             }
         }
         public override bool CanMerge(IList<UCommand> commands) {
-            return commands.All(c => c is SetCurveCommand);
+            return commands.All(c => c is SetCurveCommand edit && edit.Part == Part && edit.abbr == abbr);
         }
         public override UCommand Merge(IList<UCommand> commands) {
             var first = commands.First() as SetCurveCommand;
             var last = commands.Last() as SetCurveCommand;
             var curve = Part.curves.FirstOrDefault(c => c.abbr == abbr);
-            curve.Simplify();
+            CurveSimplifier.Simplify(curve);
             int[] newXs = curve?.xs.ToArray();
             int[] newYs = curve?.ys.ToArray();
             return new MergedSetCurveCommand(

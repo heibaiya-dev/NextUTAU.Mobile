@@ -47,6 +47,13 @@ namespace OpenUtau.Core.Pipeline {
             return IsCurrent(generation);
         }
 
+        /// <summary>区分尚在后台构建的分片和本次校验没有生成快照的空分片。</summary>
+        internal bool HasPendingBuild(long generation) {
+            lock (lockObj) {
+                return pending >= generation && completed < generation;
+            }
+        }
+
         public bool IsCurrent(long generation) {
             lock (lockObj) {
                 return completed >= generation;
@@ -146,7 +153,13 @@ namespace OpenUtau.Core.Pipeline {
                 if (DocManager.Inst.Project?.parts.Contains(part) != true) {
                     return;
                 }
-                part.ApplyPhraseSourceResult(source, phrases);
+                // 完整布局和乐句结果一起发布。等待中的渲染任务只能读到同一版的两者。
+                var planner = PlaybackManager.Inst.MixPlanner;
+                lock (part) {
+                    if (source.Generation <= part.phraseAppliedGeneration || part.phraseGate.IsCurrent(source.Generation)) return;
+                    part.ApplyPhraseSourceResult(source, phrases);
+                    planner.SetCurrentPhrases(part, phrases.Select(p => p.hash));
+                }
             }, null, CancellationToken.None, TaskCreationOptions.None, mainScheduler);
         }
 

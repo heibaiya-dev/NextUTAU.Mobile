@@ -1,5 +1,5 @@
 using System;
-using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Numerics;
 using System.Threading.Tasks;
 using FftFlat;
@@ -13,22 +13,50 @@ namespace OpenUtau.Classic.Hifisampler {
     /// One instance per thread.
     /// </summary>
     internal sealed class HifiRealDft {
-        public readonly int Length;
-        readonly RealFourierTransform? real;
-        readonly double[]? realBuffer;
-        readonly Bluestein? bluestein;
-        readonly Complex[]? work;
+        public int Length { get; private set; }
+        RealFourierTransform? real;
+        double[]? realBuffer;
+        Bluestein? bluestein;
+        Complex[]? work;
 
-        static readonly ConcurrentDictionary<int, Bluestein> bluesteins = new ConcurrentDictionary<int, Bluestein>();
+        // 性别曲线可能逐帧切换 FFT 长度。只共享有限个只读变换计划，工作区始终归当前线程所有。
+        const int PlanLimit = 32;
+        static readonly Dictionary<int, Lazy<Bluestein>> bluesteins = [];
+        static readonly Queue<int> planOrder = new();
 
-        public HifiRealDft(int length) {
+        /// <summary>按插入顺序淘汰旧计划，构造在锁外完成，不阻塞其他长度的变换。</summary>
+        static Bluestein GetPlan(int length) {
+            if (length > 4096) {
+                return new Bluestein(length);
+            }
+            Lazy<Bluestein> plan;
+            lock (bluesteins) {
+                if (!bluesteins.TryGetValue(length, out plan!)) {
+                    if (bluesteins.Count >= PlanLimit) {
+                        bluesteins.Remove(planOrder.Dequeue());
+                    }
+                    plan = new Lazy<Bluestein>(() => new Bluestein(length));
+                    bluesteins.Add(length, plan);
+                    planOrder.Enqueue(length);
+                }
+            }
+            return plan.Value;
+        }
+
+        public HifiRealDft(int length) => SetLength(length);
+
+        /// <summary>切换分析长度，邻近长度通常可复用同一块卷积缓冲区。</summary>
+        public void SetLength(int length) {
             Length = length;
             if (BitOperations.IsPow2(length) && length >= 4) {
                 real = new RealFourierTransform(length);
                 realBuffer = new double[length + 2];
             } else {
-                bluestein = bluesteins.GetOrAdd(length, n => new Bluestein(n));
-                work = new Complex[bluestein.M];
+                real = null;
+                bluestein = GetPlan(length);
+                if (work?.Length != bluestein.M) {
+                    work = new Complex[bluestein.M];
+                }
             }
         }
 
@@ -93,6 +121,11 @@ namespace OpenUtau.Classic.Hifisampler {
 
     /// <summary>The torch.stft / torch.istft subset hifisampler uses, with periodic Hann windows.</summary>
     internal static class HifiStft {
+        // 外层已按音素并行，限制单次频谱分析额外占用的线程和临时缓冲区。
+        internal static readonly ParallelOptions FrameParallelism = new() {
+            MaxDegreeOfParallelism = Math.Min(2, Environment.ProcessorCount),
+        };
+
         public static double[] HannWindow(int length) => Hnsep.PeriodicHann(length);
 
         /// <summary>
@@ -104,7 +137,7 @@ namespace OpenUtau.Classic.Hifisampler {
             int frames = x.Length < nfft ? 0 : 1 + (x.Length - nfft) / hop;
             var paddedWindow = PadWindow(window, nfft);
             var result = new float[frames][];
-            Parallel.For(0, frames, () => new Scratch(nfft), (m, _, s) => {
+            Parallel.For(0, frames, FrameParallelism, () => new Scratch(nfft), (m, _, s) => {
                 for (int i = 0; i < nfft; i++) {
                     s.frame[i] = x[m * hop + i] * paddedWindow[i];
                 }
@@ -127,7 +160,7 @@ namespace OpenUtau.Classic.Hifisampler {
             int frames = 1 + (padded.Length - nfft) / hop;
             var paddedWindow = PadWindow(window, nfft);
             var result = new Complex[frames][];
-            Parallel.For(0, frames, () => new Scratch(nfft), (m, _, s) => {
+            Parallel.For(0, frames, FrameParallelism, () => new Scratch(nfft), (m, _, s) => {
                 for (int i = 0; i < nfft; i++) {
                     s.frame[i] = padded[m * hop + i] * paddedWindow[i];
                 }
@@ -151,7 +184,7 @@ namespace OpenUtau.Classic.Hifisampler {
             int bins = nfft / 2 + 1;
             var paddedWindow = PadWindow(window, nfft);
             var frameOut = new double[frames * nfft];
-            Parallel.For(0, frames, () => (fft: new RealFourierTransform(nfft), buffer: new double[nfft + 2]), (m, _, s) => {
+            Parallel.For(0, frames, FrameParallelism, () => (fft: new RealFourierTransform(nfft), buffer: new double[nfft + 2]), (m, _, s) => {
                 var bufferSpectrum = System.Runtime.InteropServices.MemoryMarshal.Cast<double, Complex>(s.buffer.AsSpan());
                 spectrum[m].AsSpan(0, bins).CopyTo(bufferSpectrum);
                 // DC and Nyquist are real for a real signal, as torch's C2R transform assumes.

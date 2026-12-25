@@ -53,6 +53,42 @@ namespace OpenUtau.Core.DiffSinger
             return speakerEmbeds;
         }
 
+        private readonly object embeddingLock = new();
+        private NDArray? vectorSource;
+        private float[][]? vectors;
+
+        /// <summary>每个模型只按列取一次音色向量。后续音素、乐句以只读方式共享，输出张量独立。</summary>
+        private float[][] GetSpeakerVectors() {
+            lock (embeddingLock) {
+                var source = getSpeakerEmbeds();
+                if (vectors != null && ReferenceEquals(source, vectorSource)) return vectors;
+                var loaded = new float[dsConfig.speakers.Count][];
+                for (int i = 0; i < loaded.Length; i++) {
+                    loaded[i] = source[":", i].ToArray<float>();
+                }
+                vectorSource = source;
+                return vectors = loaded;
+            }
+        }
+
+        /// <summary>只为有曲线的音色分配权重。同一音色可能由多个子音源控制，按原顺序相加。</summary>
+        private float[]?[]? SampleSpeakerWeights(RenderPhrase phrase, float frameMs, int totalFrames, int headFrames, int tailFrames) {
+            float[]?[]? weights = null;
+            foreach (var (key, curve) in phrase.curves) {
+                if (!IsVoiceColorCurve(key, out int id) || (uint)id >= (uint)phrase.singer.Subbanks.Count) continue;
+                int speaker = getSpeakerIndexBySuffix(phrase.singer.Subbanks[id].Suffix);
+                weights ??= new float[dsConfig.speakers.Count][];
+                var values = DiffSingerUtils.SampleCurveAs<float>(phrase, curve, 0, frameMs, totalFrames,
+                    headFrames, tailFrames, static x => (float)(x * 0.01f));
+                if (weights[speaker] is { } sum) {
+                    for (int i = 0; i < values.Length; i++) sum[i] += values[i];
+                } else {
+                    weights[speaker] = values;
+                }
+            }
+            return weights;
+        }
+
         public bool IsVoiceColorCurve(string abbr, out int subBankId) {
             subBankId = 0;
             if (abbr.StartsWith(VoiceColorHeader) && int.TryParse(abbr.Substring(2), out subBankId)) {;
@@ -96,81 +132,52 @@ namespace OpenUtau.Core.DiffSinger
         //used by phonemizer (duration model)
         public Tensor<float> PhraseSpeakerEmbedByPhone(string[] speakerByPhone){
             var hiddenSize = dsConfig.hiddenSize;
-            var speakerEmbeds = getSpeakerEmbeds();
-            var totalPhones = speakerByPhone.Length;
-            float[][] embeddings = new float[dsConfig.speakers.Count][];
-            for (int speakerId = 0; speakerId < embeddings.Length; speakerId++)
-            {
-                embeddings[speakerId] = speakerEmbeds[":", speakerId].ToArray<float>();
+            var embeddings = GetSpeakerVectors();
+            var result = new float[checked(speakerByPhone.Length * hiddenSize)];
+            for (int i = 0; i < speakerByPhone.Length; i++) {
+                int id = getSpeakerIndexBySuffix(speakerByPhone[i]);
+                embeddings[id].CopyTo(result, i * hiddenSize);
             }
-            float[] result = new float[totalPhones * hiddenSize];
-            for (int phoneId = 0; phoneId < totalPhones; phoneId++)
-            {
-                int speakerId = getSpeakerIndexBySuffix(speakerByPhone[phoneId]);
-                Array.Copy(embeddings[speakerId], 0, result, phoneId * hiddenSize, hiddenSize);
-            }
-            var spkEmbedTensor = new DenseTensor<float>(result,
-                new int[] { totalPhones, hiddenSize })
-                .Reshape(new int[] { 1, totalPhones, hiddenSize });
-            return spkEmbedTensor;
+            return new DenseTensor<float>(result, [1, speakerByPhone.Length, hiddenSize]);
         }
 
         //used by variance, pitch and acoustic
         public Tensor<float> PhraseSpeakerEmbedByFrame(RenderPhrase phrase, IList<int> durations, float frameMs, int totalFrames, int headFrames, int tailFrames){
-            var singer = phrase.singer;
             var hiddenSize = dsConfig.hiddenSize;
-            var speakerEmbeds = getSpeakerEmbeds();
-            //get default speaker for each padded segment
+            var embeddings = GetSpeakerVectors();
             var segments = DiffSingerUtils.PaddedSegments(phrase, frameMs, headFrames, tailFrames);
-            var defaultSpkByFrame = new List<int>();
-            var currentSpk = getSpeakerIndexBySuffix(phrase.phones[0].suffix);
+            var weights = SampleSpeakerWeights(phrase, frameMs, totalFrames, headFrames, tailFrames);
+            var result = new float[checked(totalFrames * hiddenSize)];
+            int currentSpk = getSpeakerIndexBySuffix(phrase.phones[0].suffix);
+            int frame = 0;
             for (int i = 0; i < segments.Count; ++i) {
                 if (segments[i].PhoneIndex >= 0) {
                     currentSpk = getSpeakerIndexBySuffix(phrase.phones[segments[i].PhoneIndex].suffix);
                 }
-                defaultSpkByFrame.AddRange(Enumerable.Repeat(currentSpk, durations[i]));
-            }
-            //get speaker curves
-            NDArray spkCurves = np.zeros<float>(totalFrames, dsConfig.speakers.Count);
-            foreach(var curve in phrase.curves) {
-                if(IsVoiceColorCurve(curve.Item1,out int subBankId) && subBankId < singer.Subbanks.Count) {
-                    var spkId = getSpeakerIndexBySuffix(singer.Subbanks[subBankId].Suffix);
-                    spkCurves[":", spkId] += DiffSingerUtils.SampleCurve(phrase, curve.Item2, 0, 
-                        frameMs, totalFrames, headFrames, tailFrames, x => x * 0.01f)
-                        .Select(f => (float)f).ToArray();
-                }
-            }
-            foreach(int frameId in Enumerable.Range(0,totalFrames)) {
-                //standarization
-                var spkSum = spkCurves[frameId, ":"].ToArray<float>().Sum();
-                if (spkSum > 1) {
-                    spkCurves[frameId, ":"] /= spkSum;
-                } else {
-                    spkCurves[frameId, defaultSpkByFrame[frameId]] += 1 - spkSum;
-                }
-            }
-            float[][] embeddings = new float[dsConfig.speakers.Count][];
-            for (int speakerId = 0; speakerId < embeddings.Length; speakerId++)
-            {
-                embeddings[speakerId] = speakerEmbeds[":", speakerId].ToArray<float>();
-            }
-            float[] result = new float[totalFrames * hiddenSize];
-            for (int frameId = 0; frameId < totalFrames; frameId++)
-            {
-                float[] weights = spkCurves[frameId, ":"].ToArray<float>();
-                for (int speakerId = 0; speakerId < embeddings.Length; speakerId++)
-                {
-                    for (int dimension = 0; dimension < hiddenSize; dimension++)
-                    {
-                        result[frameId * hiddenSize + dimension] +=
-                            weights[speakerId] * embeddings[speakerId][dimension];
+                int end = frame + durations[i];
+                for (; frame < end; ++frame) {
+                    var dest = result.AsSpan(frame * hiddenSize, hiddenSize);
+                    if (weights == null) {
+                        embeddings[currentSpk].CopyTo(dest);
+                        continue;
+                    }
+                    // 保留移动版的归一化方式及 Sum 的双精度累加，不创建逐帧切片。
+                    double sum = 0;
+                    foreach (var curve in weights) {
+                        if (curve != null) sum += curve[frame];
+                    }
+                    float total = (float)sum;
+                    for (int id = 0; id < embeddings.Length; ++id) {
+                        float weight = weights[id]?[frame] ?? 0;
+                        if (total > 1) weight /= total;
+                        else if (id == currentSpk) weight += 1 - total;
+                        if (weight == 0) continue;
+                        var vector = embeddings[id];
+                        for (int j = 0; j < dest.Length; ++j) dest[j] += weight * vector[j];
                     }
                 }
             }
-            var spkEmbedTensor = new DenseTensor<float>(result,
-                new int[] { totalFrames, hiddenSize })
-                .Reshape(new int[] { 1, totalFrames, hiddenSize });
-            return spkEmbedTensor;
+            return new DenseTensor<float>(result, [1, totalFrames, hiddenSize]);
         }
     }
 }

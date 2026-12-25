@@ -743,7 +743,37 @@ namespace OpenUtau.Core {
 
         #region ICmdSubscriber
 
+        /// <summary>移除分片时仅将缓存转为历史；撤销时先找回仍保留的乐句，不打断播放。</summary>
+        private void UpdatePartCache(UPart part, bool attached) {
+            if (part is not UVoicePart voice) return;
+            lock (voice) {
+                MixPlanner.SetCurrentPhrases(voice, attached ? voice.renderPhrases.Select(p => p.hash) : []);
+            }
+        }
+
         public void OnNext(UCommand cmd, bool isUndo) {
+            if (cmd is RemovePartCommand remove) {
+                UpdatePartCache(remove.part, isUndo);
+            } else if (cmd is AddPartCommand add) {
+                UpdatePartCache(add.part, !isUndo);
+            } else if (cmd is ReplacePartCommand replace) {
+                UpdatePartCache(isUndo ? replace.part : replace.newPart, true);
+                UpdatePartCache(isUndo ? replace.newPart : replace.part, false);
+            } else if (cmd is RemoveTrackCommand removeTrack) {
+                foreach (var part in removeTrack.removedParts) UpdatePartCache(part, isUndo);
+            } else if (cmd is PhonemizedNotification phonemized) {
+                // 无有效音素时不会提交后台构建。等待正常构建时的暂空列表不能触发回收。
+                var part = phonemized.part;
+                lock (part) {
+                    if (part.PhonemesUpToDate && part.renderPhrases.Count == 0 &&
+                            !part.phraseGate.HasPendingBuild(part.phraseGeneration)) {
+                        MixPlanner.SetCurrentPhrases(part, []);
+                        part.phraseGate.MarkCompleted(part.phraseGeneration);
+                    }
+                }
+            }
+
+            // 移除轨道还需保留下方 TrackCommand 的混音器刷新。
             if (cmd is SeekPlayPosTickNotification) {
                 var _cmd = cmd as SeekPlayPosTickNotification;
                 StopPlayback();

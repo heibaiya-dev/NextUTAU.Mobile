@@ -939,14 +939,15 @@ public class ParameterCanvas : Control, ICmdSubscriber
             int targetLastVal = EffectiveErase ? (int)descriptor.defaultValue : (int)lastValue;
             int partTick = Math.Clamp(tick - Part.position, 0, Part.duration);
             int lastPartTick = Math.Clamp(lastTick - Part.position, 0, Part.duration);
-            DocManager.Inst.ExecuteCmd(new SetCurveCommand(
-                project,
-                Part,
-                descriptor.abbr,
-                partTick,
-                targetVal,
-                lastPartTick,
-                targetLastVal));
+            if (descriptor.abbr == OpenUtau.Core.Format.Ustx.PITD)
+            {
+                DocManager.Inst.DrawPitchDeviation(Part, partTick, targetVal, lastPartTick, targetLastVal);
+            }
+            else
+            {
+                DocManager.Inst.ExecuteCmd(new SetCurveCommand(
+                    project, Part, descriptor.abbr, partTick, targetVal, lastPartTick, targetLastVal));
+            }
             return;
         }
 

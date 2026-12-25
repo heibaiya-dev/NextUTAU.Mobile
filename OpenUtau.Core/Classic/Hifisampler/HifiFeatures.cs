@@ -88,10 +88,14 @@ namespace OpenUtau.Classic.Hifisampler {
         /// The source's f0 (Hz, 0 unvoiced) on frames of <see cref="HifiRdTension.Hop"/>, only
         /// called for tension.
         /// </param>
+        /// <param name="sourceFrames">需要分析的原始帧索引，省略时分析全部帧。</param>
+        /// <param name="sourcePeak">自动增益已计算的原始峰值，默认曲线可直接复用。</param>
         public static HifiFeatures Generate(float[] wave, HifiSourceCurves curves,
-                HifiSamplerConfig config, Func<float[], float[]> harmonic, Func<double[]> sourceF0) {
-            var x = (float[])wave.Clone();
-            if (curves.NeedsSeparation) {
+                HifiSamplerConfig config, Func<float[], float[]> harmonic, Func<double[]> sourceF0,
+                int[]? sourceFrames = null, double? sourcePeak = null, int sourceFrameCount = -1) {
+            var x = wave;
+            bool isDefault = curves.IsDefault;
+            if (!isDefault && curves.NeedsSeparation) {
                 var h = harmonic(wave);
                 var voiced = new float[h.Length];
                 for (int i = 0; i < h.Length; i++) {
@@ -103,22 +107,28 @@ namespace OpenUtau.Classic.Hifisampler {
                         s => Math.Clamp(curves.At(curves.Tension, s), -100, 100),
                         s => 440 * Math.Pow(2, (curves.At(curves.TargetPitch, s) - 69) / 12));
                 }
+                x = voiced;
                 for (int i = 0; i < x.Length; i++) {
                     double breath = HifiSourceCurves.NoiseGain(curves.At(curves.Breathiness, i));
                     x[i] = (float)(breath * (wave[i] - h[i]) + voiced[i]);
                 }
-            } else if (!curves.IsDefault) {
+            } else if (!isDefault) {
                 // Equal gains: scale the whole signal instead of separating.
+                x = new float[wave.Length];
                 for (int i = 0; i < x.Length; i++) {
                     double gain = HifiSourceCurves.NoiseGain(curves.At(curves.Breathiness, i));
-                    x[i] = (float)(x[i] * gain);
+                    x[i] = (float)(wave[i] * gain);
                 }
             }
 
             double scale = 1.0;
-            float waveMax = (float)HifiArray.MaxAbs(x);
+            float waveMax = (float)(isDefault && sourcePeak.HasValue ? sourcePeak.Value : HifiArray.MaxAbs(x));
             if (waveMax >= 0.5f) {
                 float s = 0.5f / waveMax;
+                if (ReferenceEquals(x, wave)) {
+                    x = new float[wave.Length];
+                    Array.Copy(wave, x, wave.Length);
+                }
                 for (int i = 0; i < x.Length; i++) {
                     x[i] *= s;
                 }
@@ -127,9 +137,30 @@ namespace OpenUtau.Classic.Hifisampler {
 
             var analyzer = new HifiMelSpectrogram(config.SampleRate, config.NFft, config.WinSize,
                 config.OriginHopSize, config.MelFmin, config.MelFmax, config.NMels);
-            var mel = analyzer.Compute(x, curves.Gender.Select(g => -0.12 * Math.Clamp(g, -100, 100)).ToArray());
-            HifiMelSpectrogram.LogCompress(mel);
-            return new HifiFeatures(mel, scale);
+            if (sourceFrames == null) {
+                var shifts = new double[curves.Gender.Length];
+                for (int i = 0; i < shifts.Length; i++) {
+                    shifts[i] = -0.12 * Math.Clamp(curves.Gender[i], -100, 100);
+                }
+                var mel = analyzer.Compute(x, shifts);
+                HifiMelSpectrogram.LogCompress(mel);
+                return new HifiFeatures(mel, scale);
+            }
+            var selectedShifts = new double[sourceFrames.Length];
+            for (int i = 0; i < selectedShifts.Length; i++) {
+                selectedShifts[i] = -0.12 * Math.Clamp(curves.Gender[sourceFrames[i]], -100, 100);
+            }
+            var selectedMel = analyzer.Compute(x, selectedShifts, sourceFrames);
+            HifiMelSpectrogram.LogCompress(selectedMel);
+            int totalFrames = sourceFrameCount >= 0 ? sourceFrameCount : curves.Gender.Length;
+            var fullMel = new float[totalFrames][];
+            for (int i = 0; i < sourceFrames.Length && i < selectedMel.Length; i++) {
+                int frame = sourceFrames[i];
+                if ((uint)frame < (uint)totalFrames) {
+                    fullMel[frame] = selectedMel[i];
+                }
+            }
+            return new HifiFeatures(fullMel, scale);
         }
     }
 }

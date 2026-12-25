@@ -4,9 +4,9 @@
         <!-- OpenUtau.Core 及附加插件版本号 -->
         <CoreVersion>0.1.577.11-alpha-08222cb7c48c</CoreVersion>
         <!-- Android 版本名与桌面端一致，程序集和 NuGet 版本保留三段数字。 -->
-        <BuildNumber Condition="'$(BuildNumber)' == ''">50</BuildNumber>
-        <Version Condition="'$(Version)' == ''">26.1.0-Aurora-CanaryV5</Version>
-        <InformationalVersion Condition="'$(Version)' == '26.1.0-Aurora-CanaryV5'">26.1-Aurora-CanaryV5</InformationalVersion>
+        <BuildNumber Condition="'$(BuildNumber)' == ''">51</BuildNumber>
+        <Version Condition="'$(Version)' == ''">26.1.0-Aurora-CanaryV5.1-Fast</Version>
+        <InformationalVersion Condition="'$(Version)' == '26.1.0-Aurora-CanaryV5.1-Fast'">26.1-Aurora-CanaryV5.1-Fast</InformationalVersion>
         <InformationalVersion Condition="'$(InformationalVersion)' == ''">$(Version)</InformationalVersion>
         <Product>NextUTAU Mobile</Product>
         <!-- 不追加 Git commit hash -->
@@ -20,7 +20,7 @@
         <ApplicationVersion Condition="'$(ApplicationVersion)' == '' and '$(BuildNumber)' != '0'">$(BuildNumber)</ApplicationVersion>
         <!-- Android 外显版本号 -->
         <ApplicationDisplayVersion>$(InformationalVersion)</ApplicationDisplayVersion>
-        <ApplicationDisplayVersion Condition="'$(MSBuildProjectName)' == 'OpenUtauMobile.iOS' and '$(Version)' == '26.1.0-Aurora-CanaryV5'">26.1.0</ApplicationDisplayVersion>
+        <ApplicationDisplayVersion Condition="'$(MSBuildProjectName)' == 'OpenUtauMobile.iOS' and '$(Version)' == '26.1.0-Aurora-CanaryV5.1-Fast'">26.1.0</ApplicationDisplayVersion>
         <!-- CI 构建信息；未传入的字段在关于页面显示为未知 -->
         <BuildTimestamp Condition="'$(BuildTimestamp)' == ''">Unknown</BuildTimestamp>
         <BuildMachine Condition="'$(BuildMachine)' == ''">Unknown</BuildMachine>

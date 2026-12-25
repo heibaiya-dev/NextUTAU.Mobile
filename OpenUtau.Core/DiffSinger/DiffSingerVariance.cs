@@ -187,11 +187,13 @@ namespace OpenUtau.Core.DiffSinger{
                 .AsTensor<float>();
 
             //Variance Predictor
-            var pitch = DiffSingerUtils.SampleCurve(phrase, phrase.pitches, 0, frameMs, totalFrames, headFrames, tailFrames, 
-                x => x * 0.01).Select(f => (float)f).ToArray();
-            var toneShift = DiffSingerUtils.SampleCurve(phrase, phrase.toneShift, 0, frameMs, totalFrames, headFrames, tailFrames,
-                x => x * 0.01).Select(f => (float)f).ToArray();
-            pitch = pitch.Zip(toneShift, (x, d) => x + d).ToArray();
+            var pitch = DiffSingerUtils.SampleCurveAs<float>(phrase, phrase.pitches, 0, frameMs, totalFrames, headFrames, tailFrames,
+                static x => (float)(x * 0.01));
+            if (phrase.toneShift is { Length: > 0 }) {
+                var toneShift = DiffSingerUtils.SampleCurveAs<float>(phrase, phrase.toneShift, 0, frameMs, totalFrames, headFrames, tailFrames,
+                    static x => (float)(x * 0.01));
+                for (int i = 0; i < pitch.Length; ++i) pitch[i] += toneShift[i];
+            }
 
             var varianceInputs = new List<NamedOnnxValue>();
             var variancePatchInputs = new List<NamedOnnxValue>();
@@ -257,17 +259,18 @@ namespace OpenUtau.Core.DiffSinger{
                     new DenseTensor<long>(new long[] { speedup }, new int[] { 1 },false)));
             }
             //Speaker
+            bool useLocalPatch = Preferences.Default.DiffSingerTensorCache && Preferences.Default.DiffSingerVarianceLocalPitchPatch;
             float[]? speakerEmbed = null;
             if(dsConfig.speakers != null) {
                 var speakerEmbedManager = getSpeakerEmbedManager();
                 var spkEmbedTensor = speakerEmbedManager.PhraseSpeakerEmbedByFrame(phrase, ph_dur, frameMs, totalFrames, headFrames, tailFrames);
-                speakerEmbed = spkEmbedTensor.ToArray();
+                // 仅局部重算需要逐帧对比；最终入历史时 VariancePatchState 会独立复制。
+                if (useLocalPatch) speakerEmbed = DiffSingerInference.ManagedValues(spkEmbedTensor);
                 // Speaker embedding is a retake-able frame-level condition.
                 AddVarianceInput(NamedOnnxValue.CreateFromTensor("spk_embed", spkEmbedTensor), includeInPatchKey: false);
             }
             ulong? variancePatchKey = null;
-            if (Preferences.Default.DiffSingerTensorCache &&
-                Preferences.Default.DiffSingerVarianceLocalPitchPatch) {
+            if (useLocalPatch) {
                 var baseHash = new DiffSingerCache(varianceHash, variancePatchInputs).Hash;
                 variancePatchKey = DiffSingerVariancePatch.BuildStateKey(baseHash, phrase.position, phrase.end);
             }
@@ -435,13 +438,9 @@ namespace OpenUtau.Core.DiffSinger{
                 if (values == null) continue;
                 var input = inputs.FirstOrDefault(x => x.Name == name);
                 if (input == null) continue;
-                var current = input.AsTensor<float>().ToArray();
-                if (current.Length != values.Length) continue;
-                Array.Copy(values, current, values.Length);
-                inputs[inputs.IndexOf(input)] = NamedOnnxValue.CreateFromTensor(
-                    name,
-                    new DenseTensor<float>(current, new[] { current.Length }, false)
-                        .Reshape(new[] { 1, current.Length }));
+                if (input.AsTensor<float>() is not DenseTensor<float> current || current.Length != values.Length) continue;
+                // 本次推理专用的零值输入，缓存键已算完，直接填入之前的预测。
+                values.AsSpan().CopyTo(current.Buffer.Span);
             }
         }
 

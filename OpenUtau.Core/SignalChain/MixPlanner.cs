@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Threading;
 using OpenUtau.Core.Render;
 using OpenUtau.Core.SignalChain;
 using OpenUtau.Core.Ustx;
@@ -37,10 +39,81 @@ namespace OpenUtau.Core {
 
         /// <summary>冻结后的样本及其最新位置。只有伴奏缓存需要保存裁剪参数。</summary>
         internal sealed record CachedPcm(Frozen<float> pcm, double posMs, double durMs, int channels,
-            WaveKey? Wave = null);
+            WaveKey? Wave = null) {
+            internal LinkedListNode<(UPart part, ulong hash)>? history;
+            internal long Bytes => (long)pcm.Buffer.Length * sizeof(float);
+        }
 
         private readonly Dictionary<UPart, Dictionary<ulong, CachedPcm>> cache =
             new Dictionary<UPart, Dictionary<ulong, CachedPcm>>();
+
+        // 只限制已退出工程布局的人声。静音乐句可能没有采样，另设条数上限。
+        private const int MaxHistoryEntries = 2048;
+        private readonly long historyLimit;
+        private long historyBytes;
+        private readonly LinkedList<(UPart part, ulong hash)> history = new();
+        // 快照可能早于首次渲染；不能仅因登记过布局就一直持有已删除的分片。
+        private readonly ConditionalWeakTable<UVoicePart, HashSet<ulong>> currentPhrases = new();
+        private HashSet<ulong> nextPhrases = [];
+
+        /// <summary>移动端最多保留 8 MiB 的历史人声，桌面宿主保留 32 MiB。</summary>
+        public MixPlanner() : this((OperatingSystem.IsAndroid() || OperatingSystem.IsIOS() ? 8L : 32L) << 20) { }
+
+        internal MixPlanner(long historyLimit) {
+            ArgumentOutOfRangeException.ThrowIfNegative(historyLimit);
+            this.historyLimit = historyLimit;
+        }
+
+        /// <summary>乐句重新生效或移出缓存时，解除历史队列及其字节计数。</summary>
+        private void Promote(CachedPcm entry) {
+            if (entry.history == null) return;
+            history.Remove(entry.history);
+            entry.history = null;
+            historyBytes -= entry.Bytes;
+        }
+
+        /// <summary>超出整个预算的单条乐句优先淘汰，避免挤掉较短的撤销记录。</summary>
+        private void Retire(UPart part, ulong hash, CachedPcm entry) {
+            if (entry.history != null) return;
+            entry.history = entry.Bytes > historyLimit
+                ? history.AddFirst((part, hash)) : history.AddLast((part, hash));
+            historyBytes += entry.Bytes;
+        }
+
+        /// <summary>只释放历史引用，正在播放或暂停的槽位仍独立持有冻结采样。</summary>
+        private void TrimHistory() {
+            while (historyBytes > historyLimit || history.Count > MaxHistoryEntries) {
+                var (part, hash) = history.First!.Value;
+                var entries = cache[part];
+                Promote(entries[hash]);
+                entries.Remove(hash);
+                if (entries.Count == 0) cache.Remove(part);
+            }
+        }
+
+        /// <summary>按分片的完整乐句布局更新缓存；不能用经过选区过滤的播放请求代替。</summary>
+        internal void SetCurrentPhrases(UVoicePart part, IEnumerable<ulong> hashes) {
+            lock (lockObj) {
+                nextPhrases.Clear();
+                nextPhrases.UnionWith(hashes);
+                currentPhrases.TryGetValue(part, out var previous);
+                if (previous != null && previous.SetEquals(nextPhrases)) return;
+                completeParts.Remove(part);
+                if (cache.TryGetValue(part, out var entries)) {
+                    // 只遍历新旧两版布局；先找回本次撤销复用的全部采样，再回收超额历史。
+                    IEnumerable<ulong> oldHashes = previous != null ? previous : entries.Keys;
+                    foreach (var hash in oldHashes) {
+                        if (!nextPhrases.Contains(hash) && entries.TryGetValue(hash, out var old)) Retire(part, hash, old);
+                    }
+                    foreach (var hash in nextPhrases) {
+                        if (entries.TryGetValue(hash, out var entry)) Promote(entry);
+                    }
+                }
+                currentPhrases.AddOrUpdate(part, nextPhrases);
+                nextPhrases = previous ?? [];
+                TrimHistory();
+            }
+        }
 
         // ==================== session ====================
 
@@ -126,6 +199,12 @@ namespace OpenUtau.Core {
                     samples = previous.pcm;
                 }
             }
+            // 播放和导出只读共享解码后的原数组；有裁剪或淡化时仍操作独立副本。
+            if (samples == null && key.SkipFrames == 0 && key.TrimFrames == 0 &&
+                key.FadeInFrames == 0 && key.FadeOutFrames == 0)
+            {
+                samples = key.Source.Freeze();
+            }
             if (samples == null)
             {
                 var trimmed = part.GetTrimmedSamples(project);
@@ -199,8 +278,15 @@ namespace OpenUtau.Core {
         /// </summary>
         public void RegisterPcm(UPart part, ulong phraseHash,
                 double posMs, double durMs, int channels, float[] pcm) {
+            PublishRenderedPcm(part, phraseHash, posMs, durMs, channels, pcm, CancellationToken.None);
+        }
+
+        /// <summary>在缓存锁内确认渲染尚未取消，避免切换工程后旧任务重新填入采样。</summary>
+        internal void PublishRenderedPcm(UPart part, ulong phraseHash,
+                double posMs, double durMs, int channels, float[] pcm, CancellationToken cancellation) {
             Frozen<float> frozen = pcm.Freeze();
             lock (lockObj) {
+                cancellation.ThrowIfCancellationRequested();
                 Store(part, phraseHash, new CachedPcm(frozen, posMs, durMs, channels));
                 UpdateSlots(part, phraseHash, frozen, SlotState.Ready);
             }
@@ -214,7 +300,13 @@ namespace OpenUtau.Core {
                 partCache = [];
                 cache.Add(part, partCache);
             }
+            if (partCache.TryGetValue(hash, out var previous)) Promote(previous);
             partCache[hash] = placement;
+            // 渲染返回时乐句可能已经被修改或删除。
+            if (part is UVoicePart voice && currentPhrases.TryGetValue(voice, out var current) && !current.Contains(hash)) {
+                Retire(part, hash, placement);
+                TrimHistory();
+            }
         }
 
         /// <summary>Publishes a wave part's trimmed pcm (hash 0).</summary>
@@ -230,9 +322,11 @@ namespace OpenUtau.Core {
         /// </summary>
         public void MarkFailed(UPart part, ulong phraseHash) {
             lock (lockObj) {
-                if (cache.TryGetValue(part, out var partCache)) {
-                    partCache.Remove(phraseHash);
+                if (cache.TryGetValue(part, out var partCache) && partCache.Remove(phraseHash, out var entry)) {
+                    Promote(entry);
+                    if (partCache.Count == 0) cache.Remove(part);
                 }
+                if (completeParts.TryGetValue(part, out var done)) done.Remove(phraseHash);
                 UpdateSlots(part, phraseHash, null, SlotState.Failed);
             }
         }
@@ -244,7 +338,9 @@ namespace OpenUtau.Core {
         /// </summary>
         public void EvictPart(UPart part) {
             lock (lockObj) {
-                cache.Remove(part);
+                if (cache.Remove(part, out var partCache)) {
+                    foreach (var entry in partCache.Values) Promote(entry);
+                }
                 completeParts.Remove(part);
                 UpdateSlots(part, null, null, SlotState.Pending);
             }
@@ -254,6 +350,8 @@ namespace OpenUtau.Core {
         public void Clear() {
             lock (lockObj) {
                 cache.Clear();
+                history.Clear();
+                historyBytes = 0;
                 completeParts.Clear();
                 sessionParts.Clear();
                 tracks.Clear();
@@ -266,40 +364,39 @@ namespace OpenUtau.Core {
         /// Called by the render pass at the moment every phrase of a part has samples.
         /// </summary>
         public void MarkPartComplete(UPart part, IEnumerable<ulong> phraseHashes) {
+            TryCompleteRender(part, phraseHashes, CancellationToken.None);
+        }
+
+        /// <summary>已取消或已不属于工程布局的渲染不能标记分片完成。</summary>
+        internal bool TryCompleteRender(UPart part, IEnumerable<ulong> phraseHashes, CancellationToken cancellation) {
             lock (lockObj) {
-                completeParts[part] = new HashSet<ulong>(phraseHashes);
+                cancellation.ThrowIfCancellationRequested();
+                HashSet<ulong> done = [.. phraseHashes];
+                if (part is UVoicePart voice && currentPhrases.TryGetValue(voice, out var current)
+                        && !done.IsSubsetOf(current)) return false;
+                completeParts[part] = done;
+                return true;
             }
         }
 
         /// <summary>
-        /// Whether the part can serve a full, correct extraction (DAW gate). When the
-        /// active session covers the part, every session slot must be Ready. Otherwise
-        /// a completion mark must exist and cover every one of the part's current
-        /// <paramref name="currentHashes"/> (content hashes, so an edited part is
-        /// incomplete until re-rendered).
+        /// 导出按工程当前乐句核对完成标记和实际缓存。未传乐句时只查询播放槽，
+        /// 旧会话仍可正常播放，但不能据此判定编辑后的分片已完整渲染。
         /// </summary>
         public bool IsPartReady(UPart part, IEnumerable<ulong> currentHashes = null) {
             lock (lockObj) {
-                if (sessionParts.TryGetValue(part, out var ps)) {
-                    foreach (var slot in ps.samples) {
-                        if (slot.State != SlotState.Ready) return false;
+                if (currentHashes != null) {
+                    if (!completeParts.TryGetValue(part, out var done)) return false;
+                    bool any = false;
+                    foreach (var hash in currentHashes) {
+                        if (!done.Contains(hash) || !TryGetCache(part, hash, out _)) return false;
+                        any = true;
                     }
-                    return true;
+                    return any;
                 }
-                if (currentHashes == null) {
-                    return false;
-                }
-                var hashes = currentHashes as ICollection<ulong> ?? currentHashes.ToList();
-                if (hashes.Count == 0) {
-                    return false;
-                }
-                if (!completeParts.TryGetValue(part, out var done)) {
-                    return false;
-                }
-                foreach (var h in hashes) {
-                    if (!done.Contains(h)) {
-                        return false;
-                    }
+                if (!sessionParts.TryGetValue(part, out var ps)) return false;
+                foreach (var slot in ps.samples) {
+                    if (slot.State != SlotState.Ready) return false;
                 }
                 return true;
             }

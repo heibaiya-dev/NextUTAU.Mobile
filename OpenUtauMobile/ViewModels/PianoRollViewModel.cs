@@ -2114,7 +2114,7 @@ public partial class PianoRollViewModel : ViewModelBase, IDisposable, ICmdSubscr
     /// <param name="point"></param>
     private void UpdateDrawingPitch(Point point)
     {
-        if (_pitchStrokePart == null || _pitchStrokeProject == null)
+        if (_pitchStrokePart == null || _pitchStrokeProject != DocManager.Inst.Project)
         {
             return;
         }
@@ -2138,14 +2138,12 @@ public partial class PianoRollViewModel : ViewModelBase, IDisposable, ICmdSubscr
         }
 
         // Debug.WriteLine($"tick={tick}, sampleTick={sampleTick}, drawingPitch={drawingPitch}, pitch={pitch}");
-        DocManager.Inst.ExecuteCmd(new SetCurveCommand(
-            _pitchStrokeProject,
+        DocManager.Inst.DrawPitchDeviation(
             _pitchStrokePart,
-            OpenUtau.Core.Format.Ustx.PITD,
             tick,
             (int)Math.Round(drawingPitch - pitch.Value),
             _lastPitch == null ? tick : _lastTick,
-            (int)Math.Round(drawingPitch - (_lastPitch ?? pitch.Value))));
+            (int)Math.Round(drawingPitch - (_lastPitch ?? pitch.Value)));
         _lastPitch = pitch;
         _lastTick = tick;
     }
@@ -2194,7 +2192,7 @@ public partial class PianoRollViewModel : ViewModelBase, IDisposable, ICmdSubscr
     /// <param name="point"></param>
     private void UpdateErasingPitch(Point point)
     {
-        if (_pitchStrokePart == null || _pitchStrokeProject == null)
+        if (_pitchStrokePart == null || _pitchStrokeProject != DocManager.Inst.Project)
         {
             return;
         }
@@ -2207,14 +2205,7 @@ public partial class PianoRollViewModel : ViewModelBase, IDisposable, ICmdSubscr
             _lastTick = tick;
             return;
         }
-        DocManager.Inst.ExecuteCmd(new SetCurveCommand(
-            _pitchStrokeProject,
-            _pitchStrokePart,
-            OpenUtau.Core.Format.Ustx.PITD,
-            tick,
-            0,
-            _lastTick,
-            0));
+        DocManager.Inst.DrawPitchDeviation(_pitchStrokePart, tick, 0, _lastTick, 0);
         _lastTick = tick;
     }
     /// <summary>

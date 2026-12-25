@@ -25,6 +25,8 @@ namespace OpenUtauMobile.Plugin.Renderers.HifiSampler {
 
         private static float[,] melFilterbank;
         private static readonly object fbLock = new object();
+        private static (int First, float[] Weights)[] sparseMelFilterbank;
+        private static readonly object sparseFbLock = new object();
 
         public static float[,] GetMelFilterbank() {
             if (melFilterbank != null) return melFilterbank;
@@ -89,12 +91,42 @@ namespace OpenUtauMobile.Plugin.Renderers.HifiSampler {
             return fb;
         }
 
+        static (int First, float[] Weights)[] GetSparseMelFilterbank() {
+            var cached = sparseMelFilterbank;
+            if (cached != null) {
+                return cached;
+            }
+            lock (sparseFbLock) {
+                if (sparseMelFilterbank != null) {
+                    return sparseMelFilterbank;
+                }
+                float[,] fb = GetMelFilterbank();
+                int bins = fb.GetLength(1);
+                var sparse = new (int First, float[] Weights)[NMels];
+                for (int m = 0; m < NMels; m++) {
+                    int first = 0;
+                    int end = bins;
+                    while (first < end && fb[m, first] == 0f) first++;
+                    while (end > first && fb[m, end - 1] == 0f) end--;
+                    var weights = new float[end - first];
+                    for (int k = 0; k < weights.Length; k++) {
+                        weights[k] = fb[m, first + k];
+                    }
+                    sparse[m] = (first, weights);
+                }
+                return sparseMelFilterbank = sparse;
+            }
+        }
+
         /// <summary>
         /// Compute mel spectrogram matching hifisampler (origin_hop_size=128, center=false + manual reflect pad).
         /// Returns [NMels, nFrames] with log compression applied.
         /// genderShift in semitones adjusts FFT size (matching wav2mel.py key_shift parameter).
         /// </summary>
         public static float[,] ComputeMelSpectrogram(float[] audio, float genderShift = 0) {
+            if (audio.Length == 0) {
+                return new float[NMels, 0];
+            }
             float factor = MathF.Pow(2f, genderShift / 12f);
             int nFftNew = (int)MathF.Round(NFft * factor);
             int winSizeNew = (int)MathF.Round(WinSize * factor);
@@ -102,14 +134,11 @@ namespace OpenUtauMobile.Plugin.Renderers.HifiSampler {
 
             int padLeft = (winSizeNew - hop) / 2;
             int padRight = (winSizeNew - hop + 1) / 2;
-            float[] padded = ReflectPad(audio, padLeft, padRight);
-
-            int nFrames = (padded.Length - winSizeNew) / hop + 1;
+            int paddedLength = padLeft + audio.Length + padRight;
+            int nFrames = (paddedLength - winSizeNew) / hop + 1;
             if (nFrames <= 0) return new float[NMels, 0];
 
             float[] window = CreateHannWindow(winSizeNew);
-
-            // Power-of-2 FFT size
             int fftSize = 1;
             while (fftSize < nFftNew) fftSize <<= 1;
 
@@ -117,58 +146,46 @@ namespace OpenUtauMobile.Plugin.Renderers.HifiSampler {
             float[] fftBuf = new float[fftSize];
             float[] re = new float[fftSize / 2 + 1];
             float[] im = new float[fftSize / 2 + 1];
-
             int specBins = nFftNew / 2 + 1;
-            float[,] spec = new float[specBins, nFrames];
+            float[] mag = new float[specBins];
+            var sparseFb = GetSparseMelFilterbank();
+            float rescale = genderShift != 0 ? (float)WinSize / winSizeNew : 1f;
+            int maxBin = genderShift != 0 ? Math.Min(specBins, NFreqs) : specBins;
+            float[,] mel = new float[NMels, nFrames];
 
             for (int fr = 0; fr < nFrames; fr++) {
                 int start = fr * hop;
                 Array.Clear(fftBuf, 0, fftSize);
-                int copyLen = Math.Min(winSizeNew, padded.Length - start);
-                for (int i = 0; i < copyLen; i++) fftBuf[i] = padded[start + i] * window[i];
+                for (int i = 0; i < winSizeNew; i++) {
+                    int p = start + i;
+                    float sample;
+                    if (p < padLeft) sample = audio[Math.Min(padLeft - p, audio.Length - 1)];
+                    else if (p < padLeft + audio.Length) sample = audio[p - padLeft];
+                    else sample = audio[Math.Max(audio.Length - 2 - (p - padLeft - audio.Length), 0)];
+                    fftBuf[i] = sample * window[i];
+                }
                 fft.Direct(fftBuf, re, im);
                 for (int k = 0; k < specBins; k++) {
-                    spec[k, fr] = MathF.Sqrt(re[k] * re[k] + im[k] * im[k]);
+                    mag[k] = MathF.Sqrt(re[k] * re[k] + im[k] * im[k]);
                 }
-            }
-
-            // If gender shift applied, resize to standard n_fft/2+1 bins
-            float[,] resizedSpec;
-            if (genderShift != 0) {
-                int stdBins = NFreqs;
-                resizedSpec = new float[stdBins, nFrames];
-                int copyBins = Math.Min(specBins, stdBins);
-                float rescale = (float)WinSize / winSizeNew;
-                for (int t = 0; t < nFrames; t++) {
-                    for (int k = 0; k < copyBins; k++) {
-                        resizedSpec[k, t] = spec[k, t] * rescale;
-                    }
-                }
-            } else {
-                resizedSpec = spec;
-            }
-
-            // mel = fb @ spec
-            var fb = GetMelFilterbank();
-            int nFreqsFinal = resizedSpec.GetLength(0);
-            float[,] mel = new float[NMels, nFrames];
-            for (int m = 0; m < NMels; m++) {
-                for (int t = 0; t < nFrames; t++) {
+                for (int m = 0; m < NMels; m++) {
+                    var (first, weights) = sparseFb[m];
+                    int count = Math.Min(weights.Length, maxBin - first);
                     float sum = 0;
-                    for (int k = 0; k < nFreqsFinal && k < fb.GetLength(1); k++) {
-                        sum += fb[m, k] * resizedSpec[k, t];
+                    for (int k = 0; k < count; k++) {
+                        float value = mag[first + k];
+                        if (genderShift != 0) value *= rescale;
+                        sum += weights[k] * value;
                     }
-                    mel[m, t] = sum;
+                    mel[m, fr] = sum;
                 }
             }
 
-            // Log compression: ln(max(x, 1e-9))  matching dynamic_range_compression_torch(x, C=1, clip_val=1e-9)
             for (int m = 0; m < NMels; m++) {
                 for (int t = 0; t < nFrames; t++) {
                     mel[m, t] = MathF.Log(MathF.Max(mel[m, t], 1e-9f));
                 }
             }
-
             return mel;
         }
 

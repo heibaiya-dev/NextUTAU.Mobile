@@ -50,12 +50,15 @@ namespace OpenUtau.Core.Format {
             string partnamePath = $"{nsPrefix}{(nsPrefix == "v3:" ? "partName" : "name")}";
             string partcommentPath = $"{nsPrefix}comment";
             string notePath = $"{nsPrefix}note";
-            string postickPath = $"{nsPrefix}{(nsPrefix == "v3:" ? "posTick" : "t")}";
-            string durtickPath = $"{nsPrefix}{(nsPrefix == "v3:" ? "durTick" : "dur")}";
-            string notenumPath = $"{nsPrefix}{(nsPrefix == "v3:" ? "noteNum" : "n")}";
-            string velocityPath = $"{nsPrefix}{(nsPrefix == "v3:" ? "velocity" : "v")}";
-            string lyricPath = $"{nsPrefix}{(nsPrefix == "v3:" ? "lyric" : "y")}";
-            string phonemePath = $"{nsPrefix}{(nsPrefix == "v3:" ? "phnms" : "p")}";
+            // These fields are direct children. Avoid compiling XPath for every note and controller.
+            bool isV3 = nsPrefix == "v3:";
+            string ns = isV3 ? vsq3NameSpace : vsq4NameSpace;
+            string tickName = isV3 ? "posTick" : "t";
+            string valueName = isV3 ? "attr" : "v";
+            string durationName = isV3 ? "durTick" : "dur";
+            string toneName = isV3 ? "noteNum" : "n";
+            string velocityName = isV3 ? "velocity" : "v";
+            string lyricName = isV3 ? "lyric" : "y";
             string playtimePath = $"{nsPrefix}playTime";
             string partstyleattrPath = $"{nsPrefix}{(nsPrefix == "v3:" ? "partStyle" : "pStyle")}/{nsPrefix}{(nsPrefix == "v3:" ? "attr" : "v")}";
             string notestyleattrPath = $"{nsPrefix}{(nsPrefix == "v3:" ? "noteStyle" : "nStyle")}/{nsPrefix}{(nsPrefix == "v3:" ? "attr" : "v")}";
@@ -110,7 +113,7 @@ namespace OpenUtau.Core.Format {
 
                     upart.name = part.SelectSingleNode(partnamePath, nsmanager).InnerText;
                     upart.comment = part.SelectSingleNode(partcommentPath, nsmanager).InnerText;
-                    upart.position = int.Parse(part.SelectSingleNode(postickPath, nsmanager).InnerText) + partPosTickShift;
+                    upart.position = int.Parse(part[tickName, ns].InnerText) + partPosTickShift;
                     upart.Duration = int.Parse(part.SelectSingleNode(playtimePath, nsmanager).InnerText);
                     upart.trackNo = utrack.TrackNo;
 
@@ -118,9 +121,9 @@ namespace OpenUtau.Core.Format {
                     var pbsList = new List<Tuple<int, int>>();
                     int? lastT = null;
                     int? lastV = null;
-                    foreach (XmlNode ctrlPt in part.SelectNodes($"{nsPrefix}{(nsPrefix == "v3:" ? "mCtrl" : "cc")}", nsmanager)) {
-                        var t = int.Parse(ctrlPt.SelectSingleNode($"{nsPrefix}{(nsPrefix == "v3:" ? "posTick" : "t")}", nsmanager).InnerText);
-                        var valNode = ctrlPt.SelectSingleNode($"{nsPrefix}{(nsPrefix == "v3:" ? "attr" : "v")}", nsmanager);
+                    foreach (XmlNode ctrlPt in part.SelectNodes(isV3 ? "v3:mCtrl" : "v4:cc", nsmanager)) {
+                        var t = int.Parse(ctrlPt[tickName, ns].InnerText);
+                        var valNode = ctrlPt[valueName, ns];
                         // type of controller
                         // D: DYN, [0,128), default: 64
                         // S: PBS, [0,24], default: 2.
@@ -152,10 +155,15 @@ namespace OpenUtau.Core.Format {
 
                     lastT = null;
                     lastV = null;
+                    // Both lists are sorted. Advance once through sensitivity changes, including those at this tick.
+                    int pbsIndex = 0;
+                    int semitone = pbsDefaultVal;
                     foreach (var pt in pitList) {
                         var t = pt.Item1;
                         var v = pt.Item2 < 0 ? pt.Item2 / 8192f : pt.Item2 / 8191f;
-                        var semitone = pbsList.FindLast(tuple => tuple.Item1 <= t)?.Item2 ?? pbsDefaultVal;
+                        while (pbsIndex < pbsList.Count && pbsList[pbsIndex].Item1 <= t) {
+                            semitone = pbsList[pbsIndex++].Item2;
+                        }
                         var pit = (int)Math.Round(v * semitone * 100);
                         if (Math.Abs(pit) > 1200) {
                             // Exceed OpenUTAU's limit. clip value
@@ -178,17 +186,17 @@ namespace OpenUtau.Core.Format {
                     foreach (XmlNode note in part.SelectNodes(notePath, nsmanager)) {
                         UNote unote = uproject.CreateNote();
 
-                        unote.position = int.Parse(note.SelectSingleNode(postickPath, nsmanager).InnerText);
-                        unote.duration = int.Parse(note.SelectSingleNode(durtickPath, nsmanager).InnerText);
-                        unote.tone = int.Parse(note.SelectSingleNode(notenumPath, nsmanager).InnerText);
-                        unote.lyric = note.SelectSingleNode(lyricPath, nsmanager).InnerText;
+                        unote.position = int.Parse(note[tickName, ns].InnerText);
+                        unote.duration = int.Parse(note[durationName, ns].InnerText);
+                        unote.tone = int.Parse(note[toneName, ns].InnerText);
+                        unote.lyric = note[lyricName, ns].InnerText;
                         if (unote.lyric == "-") {
                             unote.lyric = "+~";
                         }
 
                         unote.phonemeExpressions.Add(new UExpression(Ustx.VEL) {
                             index = 0,
-                            value = int.Parse(note.SelectSingleNode(velocityPath, nsmanager).InnerText) * 100 / 64,
+                            value = int.Parse(note[velocityName, ns].InnerText) * 100 / 64,
                         });
                         foreach (XmlNode notestyle in note.SelectNodes(notestyleattrPath, nsmanager)) {
                             if (notestyle.Attributes["id"].Value == "accent") {

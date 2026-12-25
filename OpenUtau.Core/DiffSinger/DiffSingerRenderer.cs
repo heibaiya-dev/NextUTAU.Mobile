@@ -473,7 +473,7 @@ namespace OpenUtau.Core.DiffSinger {
                 ? new DiffSingerCache(singer.acousticHash, acousticInputs)
                 : null;
             Tensor<float> mel = DiffSingerInference.Run(singer, null, acousticModel, acousticInputs, acousticCache,
-                phrase, totalFrames, cancellation.Token, static output => output.Clone());
+                phrase, totalFrames, cancellation.Token, DiffSingerInference.ReadMel);
             //mel transforms for different mel base
             if (vocoder.mel_base != singer.dsConfig.mel_base) {
                 float k;
@@ -486,13 +486,7 @@ namespace OpenUtau.Core.DiffSinger {
                     // this should never happen
                     throw new Exception("This should never happen");
                 }
-                for (int b = 0; b < mel.Dimensions[0]; ++b) {
-                    for (int t = 0; t < mel.Dimensions[1]; ++t) {
-                        for (int c = 0; c < mel.Dimensions[2]; ++c) {
-                            mel[b, t, c] *= k;
-                        }
-                    }
-                }
+                DiffSingerInference.ScaleMel(mel, k);
             }
             //vocoder
             //waveform = session.run(['waveform'], {'mel': mel, 'f0': f0})[0]

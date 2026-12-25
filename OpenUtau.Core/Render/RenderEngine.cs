@@ -140,7 +140,7 @@ namespace OpenUtau.Core.Render {
             var faders = new List<Fader>();
             // 保留可实时更新的轨道节点，效果器旁路时直接使用干声。
             var trackOutputs = new List<ISignalSource>();
-            var requests = PrepareRequests(includeMuted: !wait)
+            var requests = PrepareRequests(planner, includeMuted: !wait)
                 .Where(request => request.Intersects(startMs, endMs))
                 .ToArray();
             // Session: specs for every voice phrase plus every loaded wave part.
@@ -177,7 +177,7 @@ namespace OpenUtau.Core.Render {
             }
             var task = Task.Run(() => {
                 RenderRequests(requests, newCancellation, playing: !wait, planner);
-            });
+            }, newCancellation.Token);
             task.ContinueWith(task => {
                 if (task.IsFaulted && !wait) {
                     Log.Error(task.Exception.Flatten(), "Failed to render.");
@@ -210,7 +210,7 @@ namespace OpenUtau.Core.Render {
         public List<SlotMixSource> RenderTracks(TaskScheduler uiScheduler, ref CancellationTokenSource cancellation, MixPlanner planner) {
             var newCancellation = ReplaceRenderCancellation(ref cancellation);
             var trackMixes = new List<SlotMixSource>();
-            var requests = PrepareRequests();
+            var requests = PrepareRequests(planner);
             if (requests.Length == 0) {
                 return trackMixes;
             }
@@ -245,7 +245,7 @@ namespace OpenUtau.Core.Render {
             _ = Task.Run(async () => {
                 try {
                     await Task.Delay(200, newCancellation.Token).ConfigureAwait(false);
-                    RenderRequests(PrepareRequests(), newCancellation, false, planner);
+                    RenderRequests(PrepareRequests(planner), newCancellation, false, planner);
                 } catch (OperationCanceledException) when (newCancellation.IsCancellationRequested) {
                     // 连续编辑只处理最后一次请求，不让等待中的任务阻塞线程池。
                 } catch (Exception e) {
@@ -262,7 +262,7 @@ namespace OpenUtau.Core.Render {
             });
         }
 
-        private RenderPartRequest[] PrepareRequests(bool includeMuted = false) {
+        private RenderPartRequest[] PrepareRequests(MixPlanner planner, bool includeMuted = false) {
             UVoicePart[] parts;
             lock (project) {
                 parts = project.parts
@@ -284,6 +284,10 @@ namespace OpenUtau.Core.Render {
                     .ToArray();
             }
             foreach (var request in requests) {
+                // 没有后台构建器的宿主同步生成乐句，在选区裁剪前同步完整布局。
+                if (Pipeline.PhraseSourceBuilder.Current == null && request.part.PhonemesUpToDate) {
+                    planner.SetCurrentPhrases(request.part, request.phrases.Select(p => p.hash));
+                }
                 if (endTick != -1) {
                     request.phrases = request.phrases
                         .Where(phrase => phrase.end > startTick && (endTick == -1 || phrase.position < endTick))
@@ -343,8 +347,8 @@ namespace OpenUtau.Core.Render {
                         cached.channels == 1 && cached.pcm.Length > 0) {
                     progress.Complete(phrase.phones.Length, string.Empty);
                     DocManager.Inst.ExecuteCmd(new PhraseRenderStateNotification(request.part, phrase, true));
-                    if (++request.completedPhrases == request.phrases.Length) {
-                        planner.MarkPartComplete(request.part, request.phrases.Select(p => p.hash));
+                    if (++request.completedPhrases == request.phrases.Length &&
+                            planner.TryCompleteRender(request.part, request.phrases.Select(p => p.hash), cancellation.Token)) {
                         DocManager.Inst.ExecuteCmd(new PartRenderedNotification(request.part));
                     }
                     continue;
@@ -356,13 +360,14 @@ namespace OpenUtau.Core.Render {
                     })
                     : null;
 
+                float[] samples;
                 if (!useXsy) {
                     var task = phrase.renderer.Render(phrase, progress, request.trackNo, cancellation, true, renderEvents);
                     task.Wait();
                     if (cancellation.IsCancellationRequested) {
                         break;
                     }
-                    planner.RegisterPcm(request.part, phrase.hash, tuple.offsetMs, tuple.estimatedLengthMs, 1, task.Result.samples);
+                    samples = task.Result.samples;
                 } else {
                     string xsyKey = $"{phrase.hash:x16}|" +
                         string.Join(",", phrase.phones.Select(p => $"{p.oto2?.Set}:{p.oto2?.Alias}"));
@@ -408,8 +413,9 @@ namespace OpenUtau.Core.Render {
                         if (cancellation.IsCancellationRequested) break;
                         XsyBlendCache.Put(xsyKey, blended);
                     }
-                    planner.RegisterPcm(request.part, phrase.hash, tuple.offsetMs, tuple.estimatedLengthMs, 1, blended);
+                    samples = blended;
                 }
+                planner.PublishRenderedPcm(request.part, phrase.hash, tuple.offsetMs, tuple.estimatedLengthMs, 1, samples, cancellation.Token);
                 // Progressive waveform: coalesced to a ~10 Hz repaint rate.
                 WaveformRefresh.Request();
                 if (publishedUpdates == null) {
@@ -419,8 +425,8 @@ namespace OpenUtau.Core.Render {
                     AccumulateCoverage(coverageRanges, request.part, publishedUpdates);
                 }
                 DocManager.Inst.ExecuteCmd(new PhraseRenderStateNotification(request.part, phrase, true));
-                if (++request.completedPhrases == request.phrases.Length) {
-                    planner.MarkPartComplete(request.part, request.phrases.Select(p => p.hash));
+                if (++request.completedPhrases == request.phrases.Length &&
+                        planner.TryCompleteRender(request.part, request.phrases.Select(p => p.hash), cancellation.Token)) {
                     if (coverageRanges != null &&
                         phrase.renderer.SupportsRealCurve &&
                         coverageRanges.TryGetValue(request.part, out var ranges) &&

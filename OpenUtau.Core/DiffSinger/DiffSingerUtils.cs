@@ -211,8 +211,13 @@ namespace OpenUtau.Core.DiffSinger {
         }
 
         public static double[] SampleCurve(RenderPhrase phrase, float[] curve, double defaultValue, double frameMs, int length, int headFrames, int tailFrames, Func<double, double> convert) {
+            return SampleCurveAs(phrase, curve, defaultValue, frameMs, length, headFrames, tailFrames, convert);
+        }
+
+        /// <summary>保持双精度插值，直接写入模型要求的元素类型，不再分配中间双精度数组。</summary>
+        internal static T[] SampleCurveAs<T>(RenderPhrase phrase, float[] curve, T defaultValue, double frameMs, int length, int headFrames, int tailFrames, Func<double, T> convert) {
             const int interval = 5;
-            var result = new double[length];
+            var result = new T[length];
             if (curve == null || curve.Length == 0) {
                 Array.Fill(result, defaultValue);
                 return result;

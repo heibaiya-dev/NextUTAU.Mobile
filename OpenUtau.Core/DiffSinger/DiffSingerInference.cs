@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Threading;
 using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
@@ -35,10 +36,13 @@ namespace OpenUtau.Core.DiffSinger {
         /// <summary>缓存命中直接使用托管张量。未命中时在释放原生结果前完成拷贝及缓存写入。</summary>
         internal static T Run<T>(DiffSingerSinger singer, DsVocoder? vocoder, InferenceSession model,
                 List<NamedOnnxValue> inputs, DiffSingerCache? cache, RenderPhrase phrase,
-                int frames, CancellationToken token, Func<Tensor<float>, T> materialize) {
+                int frames, CancellationToken token, Func<Tensor<float>, bool, T> materialize) {
             token.ThrowIfCancellationRequested();
             var cached = cache?.Load();
-            if (cached != null) return materialize(cached.First().AsTensor<float>());
+            if (cached != null) {
+                token.ThrowIfCancellationRequested();
+                return materialize(cached.First().AsTensor<float>(), true);
+            }
             IDisposableReadOnlyCollection<DisposableNamedOnnxValue> outputs;
             bool recovered = false;
             lock (singer.SessionLock) {
@@ -57,7 +61,7 @@ namespace OpenUtau.Core.DiffSinger {
             }
             using (outputs) {
                 token.ThrowIfCancellationRequested();
-                T value = materialize(outputs.First().AsTensor<float>());
+                T value = materialize(outputs.First().AsTensor<float>(), false);
                 if (cache != null) {
                     cache.Save([.. outputs]);
                     phrase.AddCacheFile(cache.Filename);
@@ -134,13 +138,40 @@ namespace OpenUtau.Core.DiffSinger {
                 new ToastNotification("MainWindow", message, "errors.diffsinger.dmlmemory") { durationSec = 9 }));
         }
 
+        /// <summary>磁盘缓存每次反序列化都产生独立张量；原生输出则必须在释放前复制。</summary>
+        internal static Tensor<float> ReadMel(Tensor<float> output, bool fromCache) => fromCache ? output : output.Clone();
+
+        /// <summary>仅用于独占的托管张量。切片、非连续或外部缓冲必须按实际范围复制。</summary>
+        internal static float[] ManagedValues(Tensor<float> tensor) {
+            if (tensor is DenseTensor<float> dense && !dense.IsReversedStride &&
+                MemoryMarshal.TryGetArray((ReadOnlyMemory<float>)dense.Buffer, out var segment) &&
+                segment.Offset == 0 && segment.Array?.Length == tensor.Length) {
+                return segment.Array;
+            }
+            return [.. tensor];
+        }
+
+        /// <summary>输入是本次渲染独占的梅尔谱。连续布局直接遍历底层数据，避免逐元素多维索引。</summary>
+        internal static void ScaleMel(Tensor<float> mel, float scale) {
+            if (mel is DenseTensor<float> dense) {
+                var values = dense.Buffer.Span[..checked((int)mel.Length)];
+                for (int i = 0; i < values.Length; ++i) values[i] *= scale;
+            } else {
+                for (int i = 0; i < mel.Length; ++i) mel.SetValue(i, mel.GetValue(i) * scale);
+            }
+        }
+
         /// <summary>在原生输出有效期间检查形状并取出独立的采样数组。</summary>
-        internal static float[] ReadSamples(Tensor<float> samples) {
+        internal static float[] ReadSamples(Tensor<float> samples, bool fromCache) {
             if (!DiffSingerUtils.ValidateShape(samples, [1, -1])) {
                 throw new InvalidDataException(
                     $"The shape of vocoder output should be (1, length), but the actual shape is {DiffSingerUtils.ShapeString(samples)}");
             }
-            return samples.ToArray();
+            if (fromCache) return ManagedValues(samples);
+            if (samples is DenseTensor<float> dense && !dense.IsReversedStride) {
+                return [.. dense.Buffer.Span[..checked((int)samples.Length)]];
+            }
+            return [.. samples];
         }
     }
 }

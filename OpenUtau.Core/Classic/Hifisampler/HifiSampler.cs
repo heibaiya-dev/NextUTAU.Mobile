@@ -26,6 +26,46 @@ namespace OpenUtau.Classic.Hifisampler {
     /// pitch. Kept in the Python's order so the two can be read side by side.
     /// </summary>
     public static class HifiSampler {
+        const int SourceCacheEntries = 32;
+        static readonly long SourceCacheBytes = (OperatingSystem.IsAndroid() || OperatingSystem.IsIOS() ? 32L : 128L) << 20;
+        static readonly object SourceCacheLock = new();
+        static readonly Dictionary<(string Path, long Length, long WriteTicks), float[]> SourceCache = new();
+        static readonly Queue<(string Path, long Length, long WriteTicks)> SourceCacheOrder = new();
+        static long sourceCacheBytes;
+
+        /// <summary>同一音源的多个音素共享解码后的只读单声道 PCM，按字节预算淘汰。</summary>
+        static float[] GetSourceWave(string inputFile) {
+            var info = new FileInfo(inputFile);
+            var key = (info.FullName, info.Length, info.LastWriteTimeUtc.Ticks);
+            lock (SourceCacheLock) {
+                if (SourceCache.TryGetValue(key, out var cached)) {
+                    return cached;
+                }
+            }
+            float[] wave;
+            using (var waveStream = Wave.OpenFile(inputFile)) {
+                wave = Wave.GetMonoSamples(waveStream);
+            }
+            long bytes = (long)wave.Length * sizeof(float);
+            if (bytes <= SourceCacheBytes) {
+                lock (SourceCacheLock) {
+                    if (SourceCache.TryGetValue(key, out var cached)) {
+                        return cached;
+                    }
+                    SourceCache[key] = wave;
+                    SourceCacheOrder.Enqueue(key);
+                    sourceCacheBytes += bytes;
+                    while (SourceCache.Count > SourceCacheEntries || sourceCacheBytes > SourceCacheBytes) {
+                        var oldest = SourceCacheOrder.Dequeue();
+                        if (SourceCache.Remove(oldest, out var removed)) {
+                            sourceCacheBytes -= (long)removed.Length * sizeof(float);
+                        }
+                    }
+                }
+            }
+            return wave;
+        }
+
         public static float[] Resample(ResamplerItem item) {
             // item.modulation is unused, as in hifisampler.
             return Resample(item.inputFile, item.tone, item.velocity, item.flags, item.offset,
@@ -46,11 +86,7 @@ namespace OpenUtau.Classic.Hifisampler {
             var vocoder = HifiVocoder.Instance;
             config.Validate(vocoder.Config);
 
-            float[] wave;
-            using (var waveStream = Wave.OpenFile(inputFile)) {
-                // GetSamples resamples to 44.1 kHz, as WorldlineResampler reads its input.
-                wave = Wave.GetMonoSamples(waveStream);
-            }
+            float[] wave = GetSourceWave(inputFile);
             if (wave.Length == 0) {
                 throw new Exception($"Empty samples in {inputFile}.");
             }
@@ -60,10 +96,13 @@ namespace OpenUtau.Classic.Hifisampler {
             var timing = new HifiNoteTiming(config, melFrames, velocity, offset,
                 consonant, cutoff, length, flags.Has("e"));
             var curves = timing.SourceCurves(tension, breathiness, voicing, gender, tone, pitches, tempo, config.OriginHopSize);
+            var sourceFrames = timing.UsedSourceFrames();
+            double wavMax = HifiArray.MaxAbs(wave);
             var features = HifiFeatures.Generate(wave, curves, config,
                 x => HnsepCache.Harmonic(inputFile, x, Hnsep.Instance.Harmonic),
                 () => Worldline.SourceF0(inputFile, wave, Worldline.InitAnalysisConfig(config.SampleRate, HifiRdTension.Hop, 2048))
-                    ?? throw new Exception($"Failed to analyze the f0 of {inputFile}."));
+                    ?? throw new Exception($"Failed to analyze the f0 of {inputFile}."),
+                sourceFrames, wavMax, melFrames);
             var melRender = timing.RenderMel(features.Mel);
 
             var t = new double[melRender.Length];
@@ -80,7 +119,6 @@ namespace OpenUtau.Classic.Hifisampler {
 
             // Worldline's auto gain: the whole source's peak, and the voiced ratio of the kept frames
             // from the source f0 (its .frq when there is one), on Worldline's resampler frames.
-            double wavMax = HifiArray.MaxAbs(wave);
             double VoicedRatio() {
                 var cfg = Worldline.InitAnalysisConfig(config.SampleRate, 441, 2048);
                 var f0Src = Worldline.SourceF0(inputFile, wave, cfg);
@@ -208,6 +246,36 @@ namespace OpenUtau.Classic.Hifisampler {
                 times[i] = Math.Clamp(s, 0, tAreaOrigin[^1]);
             }
             return times;
+        }
+
+        /// <summary>本次渲染实际读取的源分析帧，供梅尔分析跳过多余的整段频谱。</summary>
+        public int[] UsedSourceFrames() {
+            var used = new SortedSet<int>();
+            // RenderMel 从首行取梅尔维数，空乐句也保留该帧。
+            if (SourceFrameCount > 0) {
+                used.Add(0);
+            }
+            if (Loop) {
+                int total = ConFrame + LoopFrames + (int)PadLoopSize;
+                for (int i = 0; i < total; i++) {
+                    int frame = i < ConFrame ? i : SourceFrame(i);
+                    if ((uint)frame < (uint)SourceFrameCount) {
+                        used.Add(frame);
+                    }
+                }
+            } else {
+                int last = tAreaOrigin.Length - 1;
+                foreach (double v in SourceTimes()) {
+                    int i = HifiInterp.Interval(tAreaOrigin, v);
+                    if ((uint)i < (uint)SourceFrameCount) {
+                        used.Add(i);
+                    }
+                    if ((uint)(i + 1) < (uint)SourceFrameCount) {
+                        used.Add(i + 1);
+                    }
+                }
+            }
+            return [.. used];
         }
 
         /// <summary>The source mel (looped when <see cref="Loop"/>), interpolated at <see cref="SourceTimes"/>.</summary>

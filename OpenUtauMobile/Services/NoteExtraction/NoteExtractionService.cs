@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using OpenUtau.Core.Analysis;
 using OpenUtau.Core.Ustx;
+using OpenUtau.Core.Util;
 
 namespace OpenUtauMobile.Services.NoteExtraction;
 
@@ -180,7 +181,7 @@ internal static class NoteExtractionService
         }
         if (curve.xs.Count > 0)
         {
-            curve.Simplify();
+            CurveSimplifier.Simplify(curve);
             if (!part.curves.Contains(curve)) part.curves.Add(curve);
         }
     }

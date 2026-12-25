@@ -24,7 +24,9 @@ namespace OpenUtauMobile.Plugin.Renderers.HifiSampler {
         const int FillFrames = 6;
         const bool LoopMode = false;
         const int MaxSourceAudioCacheEntries = 32;
+        const long MaxSourceAudioCacheBytes = 32L << 20;
         const int MaxFeatureCacheEntries = 128;
+        const long MaxFeatureCacheBytes = 8L << 20;
 
         volatile InferenceSession vocoderSession;
         InferenceSession hnsepSession;
@@ -36,9 +38,11 @@ namespace OpenUtauMobile.Plugin.Renderers.HifiSampler {
         static readonly object sourceCacheLock = new object();
         static readonly Dictionary<string, float[]> sourceAudioCache = new Dictionary<string, float[]>();
         static readonly Queue<string> sourceAudioCacheOrder = new Queue<string>();
+        static long sourceAudioCacheBytes;
         static readonly object featureCacheLock = new object();
         static readonly Dictionary<string, CachedFeatures> featureCache = new Dictionary<string, CachedFeatures>();
         static readonly Queue<string> featureCacheOrder = new Queue<string>();
+        static long featureCacheBytes;
 
         sealed class CachedFeatures {
             public float[,] MelOrigin;
@@ -166,18 +170,16 @@ namespace OpenUtauMobile.Plugin.Renderers.HifiSampler {
                 if (!File.Exists(vocoderPath)) {
                     throw new FileNotFoundException($"HifiSampler vocoder model not found at {vocoderPath}");
                 }
-                byte[] vocoderBytes = File.ReadAllBytes(vocoderPath);
 
                 string hnsepPath = Path.Combine(basePath, "hnsep.onnx");
                 serializeInferenceRuns = OperatingSystem.IsWindows()
                     && Preferences.Default.OnnxRunner == "DirectML";
                 if (File.Exists(hnsepPath)) {
-                    byte[] hnsepBytes = File.ReadAllBytes(hnsepPath);
-                    hnsepSession = Onnx.getInferenceSession(hnsepBytes, OnnxRunnerChoice.Default);
+                    hnsepSession = Onnx.getInferenceSession(hnsepPath, OnnxRunnerChoice.Default);
                 }
 
-                // Assign vocoderSession last so the fast-path null check is only true when fully initialized
-                vocoderSession = Onnx.getInferenceSession(vocoderBytes, OnnxRunnerChoice.Default);
+                // 直接按路径创建会话，避免把整个 ONNX 模型额外读进托管大对象堆。
+                vocoderSession = Onnx.getInferenceSession(vocoderPath, OnnxRunnerChoice.Default);
             }
         }
 
@@ -281,10 +283,16 @@ namespace OpenUtauMobile.Plugin.Renderers.HifiSampler {
 
                 if (canUseHnsep) {
                     float[] harmonic = ApplyHnsep(audio, false, true);
-                    float[] noise = new float[audio.Length];
-                    int len = Math.Min(audio.Length, harmonic.Length);
-                    for (int i = 0; i < len; i++) {
-                        noise[i] = audio[i] - harmonic[i];
+                    if (ReferenceEquals(harmonic, audio)) {
+                        harmonic = (float[])audio.Clone();
+                    }
+                    // 短时频谱数据已取完，复用声源切片充当噪声缓冲，避免再分配两份整段数组。
+                    int overlap = Math.Min(audio.Length, harmonic.Length);
+                    for (int i = 0; i < overlap; i++) {
+                        audio[i] -= harmonic[i];
+                    }
+                    for (int i = overlap; i < audio.Length; i++) {
+                        audio[i] = 0f;
                     }
                     if (MathF.Abs(voicing - 100f) > 0.01f) {
                         float voicedScale = voicing / 100f;
@@ -297,17 +305,20 @@ namespace OpenUtauMobile.Plugin.Renderers.HifiSampler {
                     }
                     if (MathF.Abs(breath - 100f) > 0.01f) {
                         float breathScale = breath / 100f;
-                        for (int i = 0; i < noise.Length; i++) {
-                            noise[i] *= breathScale;
+                        for (int i = 0; i < audio.Length; i++) {
+                            audio[i] *= breathScale;
                         }
                     }
-                    float[] mixed = new float[Math.Max(harmonic.Length, noise.Length)];
-                    for (int i = 0; i < mixed.Length; i++) {
-                        float harmonicSample = i < harmonic.Length ? harmonic[i] : 0;
-                        float noiseSample = i < noise.Length ? noise[i] : 0;
-                        mixed[i] = harmonicSample + noiseSample;
+                    if (harmonic.Length >= audio.Length) {
+                        for (int i = 0; i < audio.Length; i++) {
+                            harmonic[i] += audio[i];
+                        }
+                        audio = harmonic;
+                    } else {
+                        for (int i = 0; i < harmonic.Length; i++) {
+                            audio[i] += harmonic[i];
+                        }
                     }
-                    audio = mixed;
                 } else {
                     if (MathF.Abs(tension) > 0.01f) {
                         audio = HifiSamplerDsp.ApplyTensionFilter(audio, tension);
@@ -415,34 +426,28 @@ namespace OpenUtauMobile.Plugin.Renderers.HifiSampler {
             }
 
             float[] pitchMidi = BuildRenderedPitchMidi(item, newStart, vocoderFrames, thop, toneShift);
-            float[] f0 = new float[vocoderFrames];
-            for (int i = 0; i < vocoderFrames; i++) {
-                f0[i] = HifiSamplerDsp.MidiToHz(pitchMidi[i]);
-            }
 
-            // Create ONNX tensors
-            float[] melFlat = new float[vocoderFrames * HifiSamplerDsp.NMels];
-            float[] f0Flat = new float[vocoderFrames];
+            // 直接写入张量缓冲，避免先构造临时展平数组。
+            var melTensor = new DenseTensor<float>(new[] { 1, vocoderFrames, HifiSamplerDsp.NMels });
+            var f0Tensor = new DenseTensor<float>(new[] { 1, vocoderFrames });
+            var melSpan = melTensor.Buffer.Span;
+            var f0Span = f0Tensor.Buffer.Span;
             for (int t = 0; t < vocoderFrames; t++) {
-                f0Flat[t] = f0[t];
+                f0Span[t] = HifiSamplerDsp.MidiToHz(pitchMidi[t]);
+                int offset = t * HifiSamplerDsp.NMels;
                 for (int m = 0; m < HifiSamplerDsp.NMels; m++) {
-                    melFlat[t * HifiSamplerDsp.NMels + m] = melRender[m, t];
+                    melSpan[offset + m] = melRender[m, t];
                 }
             }
-
-            var melTensor = new DenseTensor<float>(melFlat, new[] { 1, vocoderFrames, HifiSamplerDsp.NMels });
-            var f0Tensor = new DenseTensor<float>(f0Flat, new[] { 1, vocoderFrames });
             var inputs = new List<NamedOnnxValue> {
                 NamedOnnxValue.CreateFromTensor("mel", melTensor),
                 NamedOnnxValue.CreateFromTensor("f0", f0Tensor),
             };
 
-            float[] render;
-            float[] vocoderOutput = RunInference(vocoderSession, vocoderRunLock, inputs);
-            int renderStart = Math.Clamp((int)Math.Round(newStart * HifiSamplerDsp.SampleRate), 0, vocoderOutput.Length);
-            int renderEnd = Math.Clamp((int)Math.Round(newEnd * HifiSamplerDsp.SampleRate), renderStart, vocoderOutput.Length);
-            render = new float[renderEnd - renderStart];
-            Array.Copy(vocoderOutput, renderStart, render, 0, render.Length);
+            float[] render = RunInferenceRange(vocoderSession, vocoderRunLock, inputs, length => {
+                int start = Math.Clamp((int)Math.Round(newStart * HifiSamplerDsp.SampleRate), 0, length);
+                return (start, Math.Clamp((int)Math.Round(newEnd * HifiSamplerDsp.SampleRate), start, length));
+            });
 
             // Post-processing: amplitude modulation (A flag)
             if (MathF.Abs(aFlag) > 0.01f) {
@@ -536,11 +541,18 @@ namespace OpenUtauMobile.Plugin.Renderers.HifiSampler {
                 if (sourceAudioCache.TryGetValue(path, out var cached)) {
                     return cached;
                 }
+                long bytes = (long)samples.Length * sizeof(float);
+                if (bytes > MaxSourceAudioCacheBytes) {
+                    return samples;
+                }
                 sourceAudioCache[path] = samples;
                 sourceAudioCacheOrder.Enqueue(path);
-                while (sourceAudioCache.Count > MaxSourceAudioCacheEntries) {
+                sourceAudioCacheBytes += bytes;
+                while (sourceAudioCache.Count > MaxSourceAudioCacheEntries || sourceAudioCacheBytes > MaxSourceAudioCacheBytes) {
                     string oldest = sourceAudioCacheOrder.Dequeue();
-                    sourceAudioCache.Remove(oldest);
+                    if (sourceAudioCache.Remove(oldest, out var removed)) {
+                        sourceAudioCacheBytes -= (long)removed.Length * sizeof(float);
+                    }
                 }
                 return samples;
             }
@@ -568,6 +580,10 @@ namespace OpenUtauMobile.Plugin.Renderers.HifiSampler {
         }
 
         static void StoreCachedFeatures(string key, float[,] melOrigin, float featureScale) {
+            long bytes = (long)melOrigin.Length * sizeof(float);
+            if (bytes > MaxFeatureCacheBytes) {
+                return;
+            }
             lock (featureCacheLock) {
                 if (featureCache.ContainsKey(key)) {
                     return;
@@ -577,9 +593,12 @@ namespace OpenUtauMobile.Plugin.Renderers.HifiSampler {
                     FeatureScale = featureScale,
                 };
                 featureCacheOrder.Enqueue(key);
-                while (featureCache.Count > MaxFeatureCacheEntries) {
+                featureCacheBytes += bytes;
+                while (featureCache.Count > MaxFeatureCacheEntries || featureCacheBytes > MaxFeatureCacheBytes) {
                     string oldest = featureCacheOrder.Dequeue();
-                    featureCache.Remove(oldest);
+                    if (featureCache.Remove(oldest, out var removed)) {
+                        featureCacheBytes -= (long)removed.MelOrigin.Length * sizeof(float);
+                    }
                 }
             }
         }
@@ -653,6 +672,34 @@ namespace OpenUtauMobile.Plugin.Renderers.HifiSampler {
                 }
             }
             return RunInference(session, inputs);
+        }
+
+        /// <summary>直接从原生张量提取最终需要的波形区间，不保留整段声码器输出副本。</summary>
+        float[] RunInferenceRange(InferenceSession session, object runLock, List<NamedOnnxValue> inputs,
+                Func<int, (int start, int end)> selectRange) {
+            if (serializeInferenceRuns) {
+                lock (runLock) {
+                    return RunInferenceRange(session, inputs, selectRange);
+                }
+            }
+            return RunInferenceRange(session, inputs, selectRange);
+        }
+
+        static float[] RunInferenceRange(InferenceSession session, List<NamedOnnxValue> inputs,
+                Func<int, (int start, int end)> selectRange) {
+            using IDisposable dmlScope = Onnx.EnterDmlScope();
+            using var results = session.Run(inputs);
+            Tensor<float> tensor = results.First().AsTensor<float>();
+            var (start, end) = selectRange(checked((int)tensor.Length));
+            var range = new float[end - start];
+            if (tensor is DenseTensor<float> dense && !dense.IsReversedStride) {
+                dense.Buffer.Span.Slice(start, range.Length).CopyTo(range);
+            } else {
+                for (int i = 0; i < range.Length; i++) {
+                    range[i] = tensor.GetValue(start + i);
+                }
+            }
+            return range;
         }
 
         static float[] RunInference(InferenceSession session, List<NamedOnnxValue> inputs) {

@@ -370,6 +370,17 @@ namespace OpenUtau.Core {
             RenderView.Inst.InvalidateAll();
         }
 
+        /// <summary>连续绘制或擦除音高偏差时仅首段保存快照，实时校验仍按原有帧节奏执行。</summary>
+        public void DrawPitchDeviation(UVoicePart part, int x, int y, int lastX, int lastY) {
+            // 回滚会清空命令；切换分片、插入其他命令或重新落笔后必须重新记录起点。
+            if (undoGroup?.Commands.LastOrDefault() is SetCurveCommand { Key: Format.Ustx.PITD } previous &&
+                    previous.Part == part) {
+                ExecuteCmd(new SetCurveCommand(previous, x, y, lastX, lastY));
+            } else {
+                ExecuteCmd(new SetCurveCommand(Project, part, Format.Ustx.PITD, x, y, lastX, lastY));
+            }
+        }
+
         public void ExecuteCmd(UCommand cmd) {
             if (CommandSink != null) {
                 CommandSink(cmd);
@@ -706,7 +717,13 @@ namespace OpenUtau.Core {
             ExecuteCmd(new PreRenderNotification());
         }
 
+        // 局部撤销依赖前一段的结果。落笔后不能切换历史，取消笔画仍可按逆序回滚。
+        private bool EditingPitchStroke => undoGroup?.Commands.Exists(command =>
+            command is MaskedCurveCommand { Key: Format.Ustx.PITO } ||
+            command is SetCurveCommand { Key: Format.Ustx.PITD }) == true;
+
         public void Undo() {
+            if (EditingPitchStroke) return;
             FlushValidation();
             if (undoQueue.Count == 0) {
                 return;
@@ -728,6 +745,7 @@ namespace OpenUtau.Core {
         }
 
         public void Redo() {
+            if (EditingPitchStroke) return;
             FlushValidation();
             if (redoQueue.Count == 0) {
                 return;

@@ -8,6 +8,7 @@ using Microsoft.ML.OnnxRuntime.Tensors;
 using NAudio.Wave;
 using NAudio.Wave.SampleProviders;
 using OpenUtau.Core.Ustx;
+using OpenUtau.Core.Util;
 using Serilog;
 
 namespace OpenUtau.Core.Analysis;
@@ -186,7 +187,7 @@ public class RmvpeResult {
             }
         }
         FlushPendingPoints(curve, pendingPoints, ref totalPoints);
-        curve.Simplify();
+        CurveSimplifier.Simplify(curve);
         if (totalPoints > 0) {
             DocManager.Inst.ExecuteCmd(new MergedSetCurveCommand(
                 project, part, Format.Ustx.PITD,

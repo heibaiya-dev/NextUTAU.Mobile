@@ -81,13 +81,15 @@ namespace OpenUtau.Core.DawIntegration {
         internal static bool TryExtractPart(UProject project, UVoicePart part, MixPlanner planner,
                 IEnumerable<(ulong hash, double startMs, double endMs)> placements, out float[] samples) {
             samples = Array.Empty<float>();
-            placements = placements.ToArray();
+            (ulong hash, double startMs, double endMs)[] requested = placements as (ulong, double, double)[] ?? [.. placements];
             // Completeness gate: a part is extractable only once every current phrase
             // has rendered pcm — the planner's IsPartReady carries that invariant.
-            if (!planner.IsPartReady(part, placements.Select(p => p.hash))) {
+            if (!planner.IsPartReady(part, requested.Select(p => p.hash))) {
                 return false;
             }
-            if (!MixPlanner.TryGetPartPlacements(planner, part, placements, out var pcmList)) {
+            // 校验后仍可能发生编辑并回收旧采样；不能导出缺少某个位置的残缺音频。
+            if (!MixPlanner.TryGetPartPlacements(planner, part, requested, out var pcmList)
+                    || pcmList.Count != requested.Length) {
                 return false;
             }
             int start = MsToInterleavedIndex(project.timeAxis.TickPosToMsPos(part.position));
