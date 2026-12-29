@@ -72,6 +72,12 @@ dotnet workload install android
 
 已有 `artifacts/native/<rid>/` 下对应架构的两个 `.so` 和原生许可时，可以使用 `-ReuseNative`。脚本的 `-Sdk`、`-Jdk`、`-Ndk`、`-DotNet` 可指定独立工具路径。原生构建方法见 [native/README.md](native/README.md)。输出位于 `output`，脚本按架构生成 APK 和 SHA-256。若改变 .NET Android JNI 注册或 AOT 选项，请先清理 Android 中间输出再重建。公开发布需换用自己的长期签名证书。
 
+### GitHub Actions
+
+[Android CI/CD](https://github.com/heibaiya-dev/NextUTAU.Mobile/actions/workflows/build-android.yml) 在合入 `main` 前检查 PR 的模拟合并结果。推送到 `main`、推送 `V` 或 `v` 加数字开头的标签，以及手动运行时，也会从源码编译原生库，分别构建、验签并保存 ARM64 和 x64 APK。Actions 里的测试包和 SHA-256 保留 7 天。测试签名随运行器变化，不能当作正式版覆盖安装。
+
+正式签名默认关闭。维护者需在 Actions Secrets 配置 `ANDROID_KEYSTORE_BASE64`、`ANDROID_KEY_ALIAS`、`ANDROID_KEYSTORE_PASSWORD` 和 `ANDROID_KEY_PASSWORD`，并将仓库变量 `ANDROID_RELEASE_SIGNING` 设为 `true`。发布前先更新 `Directory.Build.props` 的版本和递增的 `BuildNumber`，再推送新版本标签。两个架构都成功后，独立任务才会重新签名并创建 Release 草稿，核对后手动发布。不要把签名文件或密码提交到仓库。
+
 已保留独立 iOS 工程和品牌资源。iOS 需要 macOS、Xcode 与相应签名，本次未生成 IPA。Android 专用的动态渲染器与 Windows 兼容层不在 iOS 启用。
 
 许可与改动范围见 [NOTICE.txt](NOTICE.txt)、[LICENSE](LICENSE) 和 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
