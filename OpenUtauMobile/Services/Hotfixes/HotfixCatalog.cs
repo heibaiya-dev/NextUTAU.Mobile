@@ -35,7 +35,7 @@ internal sealed record SignedCatalog(HotfixCatalog Catalog, byte[] Envelope, str
 internal sealed record HotfixBody(string Id, string Action);
 
 /// <summary>移动端封闭的热更新能力集。</summary>
-internal enum HotfixAction { RecentSearch, HttpsLinks }
+internal enum HotfixAction { RecentSearch, HttpsLinks, SponsorThanks }
 
 /// <summary>预生成元数据以支持裁剪和 iOS 的静态编译。</summary>
 [JsonSerializable(typeof(HotfixCatalog))]
@@ -138,6 +138,7 @@ internal sealed record HotfixCatalog(int Schema, long Revision, DateTimeOffset P
         {
             "recent-search" when entry.Kind is "feature" or "beta" => HotfixAction.RecentSearch,
             "mobile-https-links" when entry.Kind == "fix" => HotfixAction.HttpsLinks,
+            "sponsor-thanks" when entry.Kind == "feature" && entry.Id == "Hotfix-00004" => HotfixAction.SponsorThanks,
             _ => throw new InvalidDataException("此移动版本不支持该补丁。")
         };
     }

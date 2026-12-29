@@ -20,6 +20,13 @@ internal sealed class HotfixStore(string folder, HotfixSource source)
     private readonly string manifest = Path.Combine(folder, "manifest.json");
     private readonly string floor = Path.Combine(folder, "revision");
     private readonly string preferences = Path.Combine(folder, "settings.json");
+    private readonly string sponsorThanks = Path.Combine(folder, "sponsor-thanks.shown");
+
+    /// <summary>展示记录独立于补丁缓存、清单修订和热更新开关。</summary>
+    internal bool SponsorThanksShown => File.Exists(sponsorThanks);
+
+    /// <summary>仅在致谢弹窗显示后原子写入本机标志。</summary>
+    internal void MarkSponsorThanksShown() => Replace(sponsorThanks, [1]);
 
     internal byte[] LoadSeed()
     {

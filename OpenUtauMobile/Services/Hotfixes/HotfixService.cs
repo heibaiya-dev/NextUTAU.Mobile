@@ -27,6 +27,7 @@ public sealed class HotfixService
     private bool attached;
     private bool foreground;
     private bool guideCompleted;
+    private bool sponsorThanksShown;
     private bool initializing;
     private bool watching;
 
@@ -47,6 +48,21 @@ public sealed class HotfixService
     internal long Revision => snapshot?.Catalog.Revision ?? 0;
     internal HotfixPlan Plan => Settings.Enabled && snapshot?.Catalog.IsCurrent(DateTimeOffset.UtcNow) == true
         ? snapshot.Plan : HotfixPlan.Empty;
+
+    /// <summary>等本轮检查结束再展示，避免在索引刷新期间提前使用即将撤回的缓存。</summary>
+    internal bool SponsorThanksPending => !sponsorThanksShown && CanScan && !Busy && Plan.SponsorThanks;
+
+    /// <summary>显示后先在本次进程内去重，再保存到沙箱，避免复查或视图重建时重弹。</summary>
+    internal async Task MarkSponsorThanksShownAsync()
+    {
+        if (sponsorThanksShown || store == null) return;
+        sponsorThanksShown = true;
+        try { await Task.Run(store.MarkSponsorThanksShown); }
+        catch (Exception error) when (HotfixSource.Recoverable(error))
+        {
+            Log.Warning("无法保存致谢展示记录：{Category}", error.GetType().Name);
+        }
+    }
 
     /// <summary>由 Android 主 Activity 或 iOS 应用激活事件调用，退到后台时立即中断请求。</summary>
     public static void SetForeground(bool value)
@@ -90,7 +106,8 @@ public sealed class HotfixService
             if (string.IsNullOrWhiteSpace(root)) throw new IOException("应用沙箱不可用。");
             store = new(Path.Combine(root, "NEXTUTAU", "Hotfixes"), HotfixSource.Create());
             string language = CultureInfo.InstalledUICulture.Name;
-            (Settings, device) = await Task.Run(() => (store.LoadSettings(), HotfixDevice.Create(store.LoadSeed(), language)));
+            (Settings, device, sponsorThanksShown) = await Task.Run(() =>
+                (store.LoadSettings(), HotfixDevice.Create(store.LoadSeed(), language), store.SponsorThanksShown));
             Failed = false;
         }
         catch (Exception error)

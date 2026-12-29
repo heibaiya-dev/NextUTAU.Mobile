@@ -1,0 +1,26 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:dialogs="clr-namespace:OpenUtauMobile.Controls"
+             x:Class="OpenUtauMobile.Controls.SponsorThanksPopup"
+             Classes="PopupDialogRoot">
+    <!-- 不设标题栏关闭命令，唯一操作固定在滚动区之外。 -->
+    <dialogs:DialogShell>
+        <dialogs:DialogShell.Footer>
+            <Button x:Name="Acknowledge" Classes="DialogAction DialogPrimary" dialogs:DialogShell.IsDefaultAction="True"
+                    Background="#AE3C47" Foreground="White" FontSize="16" FontWeight="SemiBold" Content="卧槽牛逼" />
+        </dialogs:DialogShell.Footer>
+        <!-- 矮屏或大字号时允许整段图文滚动，图片始终等比完整显示。 -->
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+            <StackPanel Margin="16,4,16,0" Spacing="6">
+                <Image x:Name="Portrait" Source="avares://OpenUtauMobile/Assets/sponsor-thanks.jpg"
+                       Stretch="Uniform" HorizontalAlignment="Center" Margin="0,0,0,10" />
+                <TextBlock Text="感谢吾生紫砂金主" TextAlignment="Center" TextWrapping="Wrap"
+                           FontSize="24" FontWeight="Bold" Foreground="{DynamicResource Sem.Color.OnSurface}" />
+                <TextBlock Text="没有你不会有软件的今天" TextAlignment="Center" TextWrapping="Wrap"
+                           FontSize="14" Foreground="{DynamicResource Sem.Color.OnSurfaceVariant}" />
+                <TextBlock Text="感谢金主爸爸为软件开发提供资金支持" TextAlignment="Center" TextWrapping="Wrap"
+                           FontSize="14" Foreground="{DynamicResource Sem.Color.OnSurfaceVariant}" />
+            </StackPanel>
+        </ScrollViewer>
+    </dialogs:DialogShell>
+</UserControl>

@@ -14,9 +14,10 @@ internal sealed record HotfixSettings(bool Enabled, bool Features, bool Beta)
 internal sealed record BetaRequirement(HotfixEntry Entry, bool NeedsVersion, string[] Missing);
 
 /// <summary>将已验证的文件与当前资格求交；预览只用于规划请求，永远不能打开功能。</summary>
-internal sealed record HotfixPlan(HotfixEntry[] Entries, BetaRequirement[] Blocked, bool RecentSearch, bool HttpsLinks)
+internal sealed record HotfixPlan(HotfixEntry[] Entries, BetaRequirement[] Blocked, bool RecentSearch, bool HttpsLinks,
+    bool SponsorThanks)
 {
-    internal static readonly HotfixPlan Empty = new([], [], false, false);
+    internal static readonly HotfixPlan Empty = new([], [], false, false, false);
 
     internal static HotfixPlan Select(HotfixCatalog catalog, HotfixDevice device, HotfixSettings settings,
         DateTimeOffset now, HotfixExit? exit, IReadOnlyDictionary<string, HotfixAction>? actions, bool previewRegion = false)
@@ -38,6 +39,7 @@ internal sealed record HotfixPlan(HotfixEntry[] Entries, BetaRequirement[] Block
         BetaRequirement[] blocked = [.. pending.Where(entry => entry.Kind == "beta").Select(entry =>
             new BetaRequirement(entry, NeedsVersion(entry), [.. (entry.Requires ?? []).Where(id => !active.ContainsKey(id))]))];
         bool Has(HotfixAction action) => actions != null && !previewRegion && active.Keys.Any(id => actions[id] == action);
-        return new([.. active.Values], blocked, Has(HotfixAction.RecentSearch), Has(HotfixAction.HttpsLinks));
+        return new([.. active.Values], blocked, Has(HotfixAction.RecentSearch), Has(HotfixAction.HttpsLinks),
+            Has(HotfixAction.SponsorThanks));
     }
 }

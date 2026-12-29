@@ -16,9 +16,17 @@ internal static partial class HotfixVersion
     [GeneratedRegex(@"^(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*)?\z", RegexOptions.CultureInvariant)]
     private static partial Regex PackagePattern();
 
-    internal static string Current => Normalize(typeof(HotfixVersion).Assembly
-        .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0]
-        ?? throw new InvalidDataException("未找到移动应用版本。"));
+    /// <summary>5.5 补发版仅在热更新筛选时区分修订号，保留原有显示版本。</summary>
+    internal static string Current
+    {
+        get
+        {
+            string version = Normalize(typeof(HotfixVersion).Assembly
+                .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0]
+                ?? throw new InvalidDataException("未找到移动应用版本。"));
+            return version == "26.1.0-canary.5.aurora.5.ltsc" ? "26.1.0-canary.5.aurora.5.ltsc.1" : version;
+        }
+    }
 
     internal static bool Valid(string text) => text.Length <= 120 && PackagePattern().IsMatch(text) &&
         text.Split('-', 2).Skip(1).SelectMany(label => label.Split('.'))
