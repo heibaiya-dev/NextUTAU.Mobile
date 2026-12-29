@@ -156,9 +156,13 @@ public class PhonemeEditViewModel : PopupViewModelBase, IDisposable, ICmdSubscri
         if (CurrentPhoneme?.Parent == null) return;
 
         string? newAlias = string.IsNullOrWhiteSpace(CurrentAlias) ? null : CurrentAlias.Trim();
-        UPhonemeOverride o = CurrentPhoneme.Parent.GetPhonemeOverride(CurrentPhoneme.index);
+        // 只查看或点“下一个”不应把分词结果固化成覆盖，否则换声库后仍会强制使用旧别名。
+        if (newAlias == CurrentPhoneme.phoneme) return;
+        if (CurrentPhoneme.index == 0 && Services.SingerPhonemizers.UseGeneratedVowel(
+            DocManager.Inst.Project.tracks[_part.trackNo], CurrentPhoneme.Parent, newAlias)) newAlias = null;
+        string? oldAlias = CurrentPhoneme.Parent.phonemeOverrides.FirstOrDefault(o => o.index == CurrentPhoneme.index)?.phoneme;
 
-        if (o.phoneme != newAlias)
+        if (oldAlias != newAlias)
         {
             DocManager.Inst.StartUndoGroup();
             DocManager.Inst.ExecuteCmd(new ChangePhonemeAliasCommand(_part, CurrentPhoneme.Parent, CurrentPhoneme.index, newAlias));

@@ -112,9 +112,10 @@ internal sealed class ProjectSaveCoordinator
                 Preferences.Default.RecoveryPath = string.Empty;
                 Preferences.Default.LastSaveProjectDirectory = Path.GetDirectoryName(path) ?? string.Empty;
                 // 已知目标刚刚成功写入，最近记录不再逐个同步查盘。
+                string templatePrefix = PathManager.Inst.TemplatesPath + Path.DirectorySeparatorChar;
                 var recent = Preferences.Default.RecentFiles;
                 recent.RemoveAll(file => string.IsNullOrEmpty(file) || file == path ||
-                    file.StartsWith(PathManager.Inst.TemplatesPath + Path.DirectorySeparatorChar, StringComparison.Ordinal));
+                    file.StartsWith(templatePrefix, StringComparison.Ordinal));
                 recent.Insert(0, path);
                 if (recent.Count > 16) recent.RemoveRange(16, recent.Count - 16);
             }
@@ -131,7 +132,7 @@ internal sealed class ProjectSaveCoordinator
         finally { _writer.Release(); }
     }
 
-    /// <summary>只访问独立快照；分开记录 CPU 序列化、文件写入和替换阶段。</summary>
+    /// <summary>快照直接序列化到暂存文件，写入阶段只剩缓冲区刷新和持久化。</summary>
     private static void WriteSnapshot(UProject snapshot, string path, IProgress<ProjectSaveStage>? progress)
     {
         Stopwatch phase = Stopwatch.StartNew();
@@ -139,10 +140,12 @@ internal sealed class ProjectSaveCoordinator
         ProjectSaveSnapshot.Prepare(snapshot, path);
         LogPhase("Prepare", phase);
         progress?.Report(ProjectSaveStage.Serializing);
-        string yaml = SaveSerializer.Value.Serialize(snapshot);
-        LogPhase("Serialize", phase);
-        progress?.Report(ProjectSaveStage.Writing);
-        long bytes = AtomicFileWriter.Write(path, writer => writer.Write(yaml), () =>
+        long bytes = AtomicFileWriter.Write(path, writer =>
+        {
+            SaveSerializer.Value.Serialize(writer, snapshot);
+            LogPhase("Serialize", phase);
+            progress?.Report(ProjectSaveStage.Writing);
+        }, () =>
         {
             LogPhase("Write", phase);
             progress?.Report(ProjectSaveStage.Replacing);

@@ -5,8 +5,10 @@ using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
+using NextUtau.PerformanceUI;
 using OpenUtau.App.Views;
 using OpenUtau.Core;
+using OpenUtau.Core.DiffSinger;
 using OpenUtau.Core.Util;
 using OpenUtauMobile.Controls;
 using OpenUtauMobile.Helpers;
@@ -21,7 +23,7 @@ namespace OpenUtauMobile.NextHome;
 /// <summary>桌面新手教程的移动端入口。界面重建沿用当前页，弹窗真正关闭时才取消任务。</summary>
 public sealed partial class WelcomeGuide : PopupDialogControl
 {
-    private enum Page { Welcome, Effort, Pitch, Setup, Resources }
+    private enum Page { Welcome, Effort, Pitch, Performance, Setup, Resources }
 
     /// <summary>系统返回键在教程内逐页返回，关闭按钮始终允许离开。</summary>
     private sealed class GuideState(WelcomeGuide guide) : PopupViewModelBase
@@ -35,6 +37,9 @@ public sealed partial class WelcomeGuide : PopupDialogControl
     private readonly CancellationTokenSource lifetime = new();
     private readonly DispatcherTimer animation = new() { Interval = TimeSpan.FromMilliseconds(16) };
     private readonly Stopwatch clock = new();
+    // 本次引导内保持页序不变；若应用在提交后中断，下次启动不再重复询问。
+    private readonly Page firstSetup = Preferences.Default.WelcomeGuideCompleted || PerformanceProfile.NeedsSetup
+        ? Page.Performance : Page.Setup;
     private Page page;
     private Page beforeSetup;
     private bool closed;
@@ -45,7 +50,7 @@ public sealed partial class WelcomeGuide : PopupDialogControl
         state = new(this);
         InitializeComponent();
         Shell.CloseCommand = ReactiveCommand.Create(Finish);
-        Control[] sections = [ModelLesson, PitchLesson, Setup, ResourcesPage];
+        Control[] sections = [ModelLesson, PitchLesson, PerformanceStep, Setup, ResourcesPage];
         foreach (Control section in sections)
             FluentMotion.RevealOnToggle(section, section, 0, 8, milliseconds: 200);
         LessonSlider.ValueChanged += (_, _) => UpdateEffortLesson();
@@ -95,8 +100,9 @@ public sealed partial class WelcomeGuide : PopupDialogControl
             }
             if (completed && !Preferences.Default.WelcomeGuideCompleted)
             {
-                Preferences.Default.WelcomeGuideCompleted = true;
-                await PreferencesWriter.Inst.SaveAsync();
+                // 提前关闭教程不能代替尚未看过的性能提示；关闭性能页本身则视作跳过。
+                await PreferencesWriter.Inst.SaveAsync(prefs => prefs.WelcomeGuideCompleted = true);
+                if (guide.page == Page.Performance && PerformanceProfile.NeedsSetup) PerformanceProfile.Dismiss();
             }
             if (guide.projectModelsAdded && DocManager.Inst.Project.parts.Count > 0)
             {
@@ -118,26 +124,33 @@ public sealed partial class WelcomeGuide : PopupDialogControl
     private void ShowPage(Page next)
     {
         if (closed) return;
-        if (next == Page.Setup) beforeSetup = page;
+        if (next == firstSetup && page < firstSetup) beforeSetup = page;
         page = next;
         animation.Stop();
         NextButton.IsEnabled = true;
         PageScroll.ScrollToHome();
-        const int total = 5;
-        int step = page == Page.Resources ? total : (int)page + 1;
+        int omitted = firstSetup == Page.Setup ? 1 : 0;
+        int total = (int)Page.Resources + 1 - omitted;
+        int step = (int)page + 1 - (page >= Page.Setup ? omitted : 0);
         StepBar.Maximum = total;
         StepBar.Value = step;
         StepLabel.Text = $"{step} / {total}";
         Problem.IsVisible = false;
         Intro.IsVisible = IntroText.IsVisible = page == Page.Welcome;
         Headline.IsVisible = page != Page.Welcome;
-        Headline.Text = page == Page.Welcome ? "" : Text(page + "Title");
+        Headline.Text = page switch
+        {
+            Page.Welcome => "",
+            Page.Performance => PerformanceDialog.Title,
+            _ => Text(page + "Title")
+        };
         ScoreFrame.IsVisible = page is Page.Welcome or Page.Pitch;
         Score.Height = page == Page.Welcome ? 155 : 106;
         if (page != Page.Welcome || clock.IsRunning) Score.Progress = 1;
         if (page == Page.Welcome) Score.SetExpression(64);
         ModelLesson.IsVisible = page == Page.Effort;
         PitchLesson.IsVisible = page == Page.Pitch;
+        PerformanceStep.IsVisible = page == Page.Performance;
         Setup.IsVisible = page == Page.Setup;
         ResourcesPage.IsVisible = ResourceStatus.IsVisible = page == Page.Resources;
         BackButton.IsVisible = page is not (Page.Welcome or Page.Resources);
@@ -146,13 +159,15 @@ public sealed partial class WelcomeGuide : PopupDialogControl
         Grid.SetColumnSpan(NextButton, SkipButton.IsVisible ? 1 : 2);
         SkipLabel.Text = page switch
         {
+            Page.Performance => L.S("Common.Skip"),
             Page.Setup => Text("SkipAI"),
             Page.Resources => Text("Later"),
             _ => Text("SkipLessons")
         };
         NextLabel.Text = page switch
         {
-            Page.Pitch => Text("StartSetup"),
+            Page.Pitch when firstSetup == Page.Setup => Text("StartSetup"),
+            Page.Performance => L.S("Common.Apply"),
             Page.Setup => Text("Save"),
             Page.Resources => Text("Download"),
             _ => L.S("Common.Next")
@@ -161,7 +176,14 @@ public sealed partial class WelcomeGuide : PopupDialogControl
         {
             case Page.Effort: UpdateEffortLesson(); break;
             case Page.Pitch: UpdateExpression(); break;
-            case Page.Setup: FillServices(); break;
+            case Page.Performance:
+                PerformanceHost.Child ??= PerformanceDialog.CreatePicker();
+                PerformanceHint.Text = PerformanceDialog.SettingsHint;
+                break;
+            case Page.Setup:
+                PerformanceHost.Child = null;
+                FillServices();
+                break;
             case Page.Resources: _ = CheckResourcesAsync(lifetime.Token); break;
         }
     }
@@ -188,7 +210,7 @@ public sealed partial class WelcomeGuide : PopupDialogControl
         if (testing != null) { testing.Cancel(); return; }
         if (download != null) { CancelDownload(); return; }
         if (page is Page.Welcome or Page.Resources) Finish();
-        else ShowPage(page == Page.Setup ? beforeSetup : page - 1);
+        else ShowPage(page == firstSetup ? beforeSetup : page - 1);
     }
 
     private void Skip(object? sender, RoutedEventArgs args)
@@ -196,7 +218,13 @@ public sealed partial class WelcomeGuide : PopupDialogControl
         if (closed || saving || testing != null || download != null) return;
         if (page == Page.Resources) Finish();
         else if (page == Page.Setup) ShowPage(Page.Resources);
-        else ShowPage(Page.Setup);
+        else if (page == Page.Performance)
+        {
+            try { if (PerformanceProfile.NeedsSetup) PerformanceProfile.Dismiss(); }
+            catch (Exception error) { Log.Warning(error, "无法保存性能提示状态"); }
+            ShowPage(Page.Setup);
+        }
+        else ShowPage(firstSetup);
     }
 
     private async void Next(object? sender, RoutedEventArgs args)
@@ -206,6 +234,12 @@ public sealed partial class WelcomeGuide : PopupDialogControl
         {
             if (page == Page.Resources) await DownloadAsync();
             else if (page == Page.Setup) await SaveServiceAsync();
+            else if (page == Page.Performance && PerformanceHost.Child is PerformancePicker picker)
+            {
+                PerformanceDialog.Apply(picker);
+                ShowPage(Page.Setup);
+            }
+            else if (page == Page.Pitch) ShowPage(firstSetup);
             else ShowPage(page + 1);
         }
         catch (Exception error)

@@ -25,6 +25,7 @@ public sealed class PreferencesWriter
     private PendingChange? _change;
     private PendingSave? _pending;
     private Task? _pump;
+    private TaskCompletionSource? _flushSignal;
     private long _version;
     private long _completedVersion;
     private string? _lastWrittenJson;
@@ -86,6 +87,7 @@ public sealed class PreferencesWriter
         TaskCompletionSource completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
         _waiters.Add((_version, completion));
         _pump ??= PumpAsync();
+        _flushSignal?.TrySetResult();
         return completion.Task;
     }
 
@@ -124,7 +126,10 @@ public sealed class PreferencesWriter
     /// <summary>每批只保留最新偏好快照，避免连续操作反复写入闪存。</summary>
     private async Task PumpAsync()
     {
-        await Task.Delay(200);
+        // 普通偏好仍合并 200 ms；工程保存等显式刷新只唤醒同一写入器，仍等落盘后才完成。
+        _flushSignal = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        await Task.WhenAny(_flushSignal.Task, Task.Delay(200));
+        _flushSignal = null;
         try
         {
             while (_pending is { } pending)

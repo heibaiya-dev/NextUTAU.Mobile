@@ -59,7 +59,7 @@
 
         <!-- 只滚动工程内容，不会将常用快捷操作和主导航卷出屏幕。 -->
         <Border Grid.Row="1" x:Name="LibrarySurface" Classes="librarySurface">
-            <Grid RowDefinitions="Auto,*">
+            <Grid RowDefinitions="Auto,Auto,*">
                 <StackPanel Orientation="Horizontal" Classes="heading" Spacing="10">
                     <TextBlock Classes="pageTitle" Text="{DynamicResource Home.Recent.Title}" IsVisible="{Binding !ShowingTemplates}" />
                     <Border Classes="count" IsVisible="{Binding !ShowingTemplates}">
@@ -67,7 +67,16 @@
                     </Border>
                     <TextBlock Classes="pageTitle" Text="{DynamicResource ProjectTemplates.Title}" IsVisible="{Binding ShowingTemplates}" />
                 </StackPanel>
-                <ScrollViewer Grid.Row="1" x:Name="LibraryScroll" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                <!-- 搜索只过滤最近记录的展示，不会改变偏好顺序、恢复信息或模板列表。 -->
+                <StackPanel Grid.Row="1" IsVisible="{Binding !ShowingTemplates}">
+                    <TextBox x:Name="RecentSearch" IsVisible="False" Margin="18,0,18,8" MaxLength="120"
+                             PlaceholderText="{DynamicResource Desktop.Search}" TextChanged="SearchChanged"
+                             AutomationProperties.Name="{DynamicResource Home.Recent.Title}" />
+                    <TextBlock x:Name="NoRecentMatches" IsVisible="False" Margin="18,12" TextWrapping="Wrap"
+                               Text="{DynamicResource DependencyManager.NoResults}"
+                               Foreground="{DynamicResource Sem.Color.OnSurfaceVariant}" />
+                </StackPanel>
+                <ScrollViewer Grid.Row="2" x:Name="LibraryScroll" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
                     <Grid RowDefinitions="Auto,*" Classes="library" Classes.templates="{Binding ShowingTemplates}"
                           Classes.empty="{Binding RecentProjects.Count, Converter={StaticResource CountZero}}">
                         <!-- 恢复信息可随列表滚动，过长的路径只展示文件名，避免挡住操作。 -->
@@ -93,7 +102,7 @@
                         </Border>
 
                         <!-- 最近列表来自用户偏好，日期由后台读取。移除记录与打开工程有独立的触控区域。 -->
-                        <ItemsControl Grid.Row="1" ItemsSource="{Binding RecentProjects}" IsVisible="{Binding !ShowingTemplates}">
+                        <ItemsControl x:Name="RecentItems" Grid.Row="1" IsVisible="{Binding !ShowingTemplates}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate x:DataType="vm:RecentProject">
                                     <Grid ColumnDefinitions="*,Auto" Margin="0,1">

@@ -2577,6 +2577,7 @@ Applying replaces the source of this input.</value></data>
   <data name="AudioReplacement.Loading" xml:space="preserve"><value>Loading replacement audio…</value></data>
   <data name="AudioReplacement.Success" xml:space="preserve"><value>Audio replaced</value></data>
   <data name="AudioReplacement.Unreadable" xml:space="preserve"><value>Unable to read audio file: {0}</value></data>
+  <data name="AudioReplacement.TooShort" xml:space="preserve"><value>The new audio is too short for the existing trims. The original clip was kept.</value></data>
   <data name="AudioReplacement.ProjectChanged" xml:space="preserve"><value>The project or part has changed. Select the part again to replace its audio.</value></data>
   <data name="ImportTracks.UnreadableAudio" xml:space="preserve"><value>Unreadable audio file: {0}</value></data>
   <data name="GraphSelection.Count" xml:space="preserve"><value>{0} selected</value></data>

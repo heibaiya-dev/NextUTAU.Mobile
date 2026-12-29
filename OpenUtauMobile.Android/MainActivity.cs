@@ -12,6 +12,7 @@ using Android.Views;
 using Avalonia;
 using Avalonia.Android;
 using Avalonia.Media;
+using NextUtau.PerformanceUI;
 using ReactiveUI.Avalonia;
 using OpenUtau.Audio;
 using OpenUtau.Core;
@@ -72,6 +73,7 @@ public class MainActivity : AvaloniaMainActivity
 {
     private static MainActivity? _currentActivity;
     internal static MainActivity? CurrentActivity => _currentActivity;
+    private AndroidRefreshRate? _refreshRate;
 
     internal static AppBuilder ConfigureAppBuilder(AppBuilder builder)
     {
@@ -134,6 +136,8 @@ public class MainActivity : AvaloniaMainActivity
     protected override void OnResume()
     {
         base.OnResume();
+        RootBoost.SetForeground(true);
+        _refreshRate ??= new AndroidRefreshRate(this);
         WineFoxOverlay.Resumed();
         (ServiceHub.ExternalStorageService as AndroidExternalStorageService)?.OnResumed();
     }
@@ -148,8 +152,10 @@ public class MainActivity : AvaloniaMainActivity
 
     protected override void OnDestroy()
     {
+        _refreshRate?.Dispose();
         if (ReferenceEquals(_currentActivity, this))
         {
+            if (_refreshRate != null) RootBoost.SetForeground(false);
             if (!IsChangingConfigurations) WineFoxOverlay.Shutdown();
             if (!IsChangingConfigurations && Compatibility.WindowsBridge.Runtime is { } runtime) _ = runtime.StopAsync();
             if (!IsChangingConfigurations)
@@ -160,9 +166,12 @@ public class MainActivity : AvaloniaMainActivity
         base.OnDestroy();
     }
 
-    /// <summary>离开前请求刷新合并的偏好，避免以同步磁盘等待阻塞 Android 生命周期。</summary>
+    /// <summary>退到后台立即释放窗口偏好，再异步刷新合并的偏好。</summary>
     protected override void OnPause()
     {
+        RootBoost.SetForeground(false);
+        _refreshRate?.Dispose();
+        _refreshRate = null;
         base.OnPause();
         _ = FlushPreferencesAsync();
     }
@@ -196,6 +205,7 @@ public class MainActivity : AvaloniaMainActivity
         if (hasFocus)
         {
             ServiceHub.PlatformDisplayService?.Refresh();
+            _refreshRate?.Refresh();
         }
     }
     /// <summary>

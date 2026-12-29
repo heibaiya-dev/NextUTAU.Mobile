@@ -5,6 +5,7 @@ using System.Linq;
 using System.Reactive;
 using System.Threading.Tasks;
 using DynamicData.Binding;
+using NextUtau.PerformanceUI;
 using OpenUtau.Core;
 using OpenUtau.Core.Util;
 using OpenUtauMobile.Controls;
@@ -205,6 +206,7 @@ public class HomeViewModel : NavigateViewModelBase
         RecoveryPath = string.Empty;
         Preferences.Default.RecoveryPath = string.Empty;
         Preferences.Save();
+        _ = ShowStartupAsync();
     }
 
     private static async Task<string> SelectProjectFile()
@@ -223,24 +225,46 @@ public class HomeViewModel : NavigateViewModelBase
 
         await RefreshRecentProjectsAsync();
         await RefreshTemplatesAsync();
+        await ShowStartupAsync();
+    }
 
-        if (showingStartup || Navigator.CurrentViewModel != this || HasRecovery || !Navigator.CanShowWelcome) return;
+    /// <summary>只在首页等待启动错误窗或外部工程处理结束。离开后由下次导航重新检查。</summary>
+    private async Task<bool> WaitForStartupSlotAsync()
+    {
+        while (Navigator.CurrentViewModel == this && !HasRecovery && Navigator.ActiveEditor == null)
+        {
+            if (Navigator.CanShowWelcome && !PopupService.IsOpen) return true;
+            await Task.Delay(200);
+        }
+        return false;
+    }
+
+    /// <summary>串行展示存储、公告和引导。升级用户只打开独立选择器，不在引导后重复提示。</summary>
+    private async Task ShowStartupAsync()
+    {
+        if (showingStartup || Navigator.CurrentViewModel != this || HasRecovery) return;
         showingStartup = true;
         try
         {
+            if (!await WaitForStartupSlotAsync()) return;
             await Storage.StorageAccess.OfferOnceAsync();
-            if (Navigator.CurrentViewModel != this || HasRecovery || !Navigator.CanShowWelcome) return;
+            if (!await WaitForStartupSlotAsync()) return;
             if (!Preferences.Default.CanaryV5NoticeShown)
             {
                 await OptionConfirmPopupService.ShowAsync("NEXTUTAU · CanaryV5 更新提示",
                     "将暂时移除接入野狗 API 的大模型服务，已有充值不影响，余额用完后将无法再次使用，正在与模型提供方协商", ["知道了"]);
                 Preferences.Default.CanaryV5NoticeShown = true;
                 Preferences.Save();
-                if (Navigator.CurrentViewModel != this || HasRecovery || !Navigator.CanShowWelcome) return;
+                if (!await WaitForStartupSlotAsync()) return;
             }
-            // 从系统设置返回时可能已经收到外部工程，不能再用教程挡住编辑器。
             if (!Preferences.Default.WelcomeGuideCompleted)
                 await WelcomeGuide.ShowAsync();
+            else
+                await PerformanceDialog.ShowAsync(startup: true);
+        }
+        catch (Exception error)
+        {
+            Log.Warning(error, "首页启动提示未完成，将在返回首页时重试");
         }
         finally { showingStartup = false; }
     }

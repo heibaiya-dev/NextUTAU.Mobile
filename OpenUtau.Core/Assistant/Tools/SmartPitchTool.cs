@@ -9,13 +9,15 @@ namespace OpenUtau.Core.Assistant.Tools {
             + "仅在用户明确允许时传 replace_existing。选区、note_indices 或 all=true，预览后复用返回的 seed。精确形状用 draw_pitch_curve，变换原线用 apply_pitch_formula。",
             """
             {"type":"object","properties":{
-              "style":{"type":"string","enum":["gentle","natural","strong"],"default":"natural","description":"轻柔、自然、有力。以下数值可覆盖预设"},
+              "style":{"type":"string","enum":["gentle","natural","strong"],"description":"省略沿用片段 Live 参数；可选轻柔、自然、有力。以下数值可覆盖预设"},
               "expression":{"type":"integer","minimum":0,"maximum":100,"description":"表现力，自然 64，有力 88"},
               "vibrato_1":{"type":"integer","minimum":-100,"maximum":100,"description":"长音尾颤深度，两个颤音参数都设为 -100 可关闭生成的尾颤"},
               "vibrato_2":{"type":"integer","minimum":-100,"maximum":100,"description":"尾颤后半段的同相加强量，-100 关闭加强"},
               "transition":{"type":"integer","minimum":-100,"maximum":100,"description":"换音速度，数值越大，紧邻异音的默认滑音越快。保留手调滑音。"},
-              "seed":{"type":"integer","minimum":0,"maximum":2147483647,"description":"省略则随机生成，结果会返回实际种子；相同音符、设置和种子生成相同曲线"},
-              "pitch_correction":{"type":"boolean","default":true,"description":"减小长音中段的自由漂移"},
+              "vibrato_start":{"type":"integer","minimum":0,"maximum":100,"description":"起颤位置百分比，100 关闭自动颤音"},
+              "vibrato_period":{"type":"integer","minimum":100,"maximum":240,"description":"颤音周期，毫秒"},
+              "seed":{"type":"integer","minimum":0,"maximum":2147483647,"description":"省略沿用 Live 种子；显式换种子可生成另一次演唱"},
+              "pitch_correction":{"type":"boolean","description":"减小长音中段的自由漂移"},
               "replace_existing":{"type":"boolean","default":false,"description":"包括已有手绘音高的音符，生成偏移与手绘音高叠加"},
               "dry_run":{"type":"boolean","default":false,"description":"只计算和报告，不写入"}
             },"additionalProperties":false}
@@ -38,14 +40,18 @@ namespace OpenUtau.Core.Assistant.Tools {
                 seed = parsedSeed;
             }
             var preset = ToolArgs.GetStringOrNull(arguments, "style") switch {
-                null or "natural" => SmartPitchSettings.Natural,
+                null => SmartPitch.DefaultsFor(part),
+                "natural" => SmartPitchSettings.Natural,
                 "gentle" => SmartPitchSettings.Gentle,
                 "strong" => SmartPitchSettings.Strong,
                 _ => throw new AssistantToolException("style 须为 gentle、natural 或 strong。"),
             };
             var settings = new SmartPitchSettings(Read("expression", preset.Expression, 0, 100), Read("vibrato_1", preset.Vibrato1, -100, 100),
                 Read("vibrato_2", preset.Vibrato2, -100, 100), Read("transition", preset.Transition, -100, 100), seed,
-                ToolArgs.GetBool(arguments, "pitch_correction", true), ToolArgs.GetBool(arguments, "replace_existing", false));
+                ToolArgs.GetBool(arguments, "pitch_correction", preset.PitchCorrection), ToolArgs.GetBool(arguments, "replace_existing", false)) {
+                VibratoStart = Read("vibrato_start", preset.VibratoStart, 0, 100),
+                VibratoPeriod = Read("vibrato_period", preset.VibratoPeriod, 100, 240),
+            };
             var notes = ToolContext.Targets(scope, arguments, allByDefault: false);
             bool preview = ToolArgs.GetBool(arguments, "dry_run", false);
             var job = SmartPitch.Prepare(scope.Project, part, notes, settings);

@@ -106,17 +106,27 @@ internal static class ProjectSaveSnapshot
     }
 
     /// <summary>音符表达式只保留值，避免 Clone 引用活动表达式描述符。</summary>
-    private static UNote CopyNote(UNote source) => new()
+    private static UNote CopyNote(UNote source)
     {
-        position = source.position, duration = source.duration, tone = source.tone,
-        lyric = source.lyric, pitch = source.pitch.Clone(), vibrato = source.vibrato.Clone(),
-        tuning = source.tuning, PhonemizerOverride = source.PhonemizerOverride,
-        phonemeExpressions = [.. source.phonemeExpressions.Select(value => new UExpression
+        UNote copy = new()
         {
-            abbr = value.abbr, index = value.index, value = value.value,
-        })],
-        phonemeOverrides = [.. source.phonemeOverrides.Select(value => value.Clone())],
-    };
+            position = source.position, duration = source.duration, tone = source.tone,
+            lyric = source.lyric, pitch = source.pitch.Clone(), vibrato = source.vibrato.Clone(),
+            tuning = source.tuning, PhonemizerOverride = source.PhonemizerOverride,
+        };
+        // 复用新音符自带的空列表，避免为每个音符再创建两组迭代器和列表。
+        copy.phonemeExpressions.EnsureCapacity(source.phonemeExpressions.Count);
+        foreach (UExpression value in source.phonemeExpressions)
+        {
+            copy.phonemeExpressions.Add(new UExpression { abbr = value.abbr, index = value.index, value = value.value });
+        }
+        copy.phonemeOverrides.EnsureCapacity(source.phonemeOverrides.Count);
+        foreach (UPhonemeOverride value in source.phonemeOverrides)
+        {
+            copy.phonemeOverrides.Add(value.Clone());
+        }
+        return copy;
+    }
 
     /// <summary>在后台执行原 BeforeSave 的纯数据归一化，不调用具有运行时副作用的保存入口。</summary>
     public static void Prepare(UProject copy, string path)
@@ -127,8 +137,13 @@ internal static class ProjectSaveSnapshot
             if (part is UWavePart wave)
                 wave.relativePath = System.IO.Path.GetRelativePath(System.IO.Path.GetDirectoryName(path)!, wave.FilePath);
             else if (part is UVoicePart voice)
+            {
                 foreach (UNote note in voice.notes)
+                {
+                    if (note.phonemeExpressions.Count < 2) continue;
                     note.phonemeExpressions = [.. note.phonemeExpressions.OrderBy(value => value.index).ThenBy(value => value.abbr)];
+                }
+            }
         }
         copy.voiceParts = [.. copy.parts.OfType<UVoicePart>().OrderBy(part => part.trackNo).ThenBy(part => part.position)];
         copy.waveParts = [.. copy.parts.OfType<UWavePart>().OrderBy(part => part.trackNo).ThenBy(part => part.position)];

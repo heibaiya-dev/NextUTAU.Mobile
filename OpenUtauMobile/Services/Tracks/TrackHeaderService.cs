@@ -64,11 +64,11 @@ public class TrackHeaderService : ITrackHeaderService
 
     public Task<Phonemizer?> PickPhonemizerAsync() => PickPhonemizerAsync(null);
 
-    public async Task<Phonemizer?> PickPhonemizerAsync(string? currentName, Control? anchor = null)
+    public async Task<Phonemizer?> PickPhonemizerAsync(string? currentName, Control? anchor = null, USinger? singer = null)
     {
         try
         {
-            PhonemizerPickerResult? result = await PhonemizerPickerService.PickAsync(new(CurrentName: currentName, Anchor: anchor));
+            PhonemizerPickerResult? result = await PhonemizerPickerService.PickAsync(new(CurrentName: currentName, Anchor: anchor, Singer: singer));
             if (result?.Factory is not { } factory) return null;
             Phonemizer? prepared = null;
             await TrackPreparationService.Inst.RunAsync(async loading =>

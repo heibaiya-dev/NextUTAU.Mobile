@@ -149,7 +149,7 @@ namespace OpenUtauMobile.ViewModels
                     {
                         int duration = ResolveSnapUnit();
                         if (duration <= 0) duration = DocManager.Inst.Project.resolution;
-                        UNote created = DocManager.Inst.Project.CreateNote(PointYToToneInt(point.Y), tick - EditingVoicePart.position, duration);
+                        UNote created = CreateDrawnNote(EditingVoicePart, PointYToToneInt(point.Y), tick - EditingVoicePart.position, duration);
                         DocManager.Inst.StartUndoGroup(deferValidate: true);
                         DocManager.Inst.ExecuteCmd(new AddNoteCommand(EditingVoicePart, created));
                         _desktopCreatedNote = created;

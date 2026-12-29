@@ -3,8 +3,6 @@ using System;
 using System.Reactive;
 using System.Reflection;
 using System.Threading.Tasks;
-using IconPacks.Avalonia.PhosphorIcons;
-using OpenUtau.Core;
 using OpenUtauMobile.Plugin.Abstractions;
 using OpenUtauMobile.Helpers;
 using OpenUtauMobile.Services.Dialogs;
@@ -15,10 +13,6 @@ namespace OpenUtauMobile.ViewModels;
 
 public class AboutViewModel : NavigateViewModelBase
 {
-    private enum UpdateState { Idle, Checking, UpToDate, UpdateAvailable, Error, UpdateDialog }
-
-    private UpdateState updateState;
-
     public ReactiveCommand<Unit, Unit> BackCommand { get; }
     public ReactiveCommand<Unit, Unit> OpenHomepageCommand { get; }
     public ReactiveCommand<Unit, Unit> OpenLicenseCommand { get; }
@@ -31,23 +25,6 @@ public class AboutViewModel : NavigateViewModelBase
     /// <summary>打开插件契约文档。</summary>
     public ReactiveCommand<Unit, Unit> OpenPluginContractCommand { get; }
 
-    public string? AvailableUpdate { get; private set; }
-    public bool HasAvailableUpdate => updateState is UpdateState.UpdateAvailable or UpdateState.UpdateDialog;
-    public bool IsCheckingUpdate => updateState == UpdateState.Checking;
-    public string UpdateStatusText => L.S(updateState switch
-    {
-        UpdateState.Checking => "About.Update.Checking",
-        UpdateState.UpToDate => "About.Update.UpToDate",
-        UpdateState.UpdateAvailable or UpdateState.UpdateDialog => "About.Update.Now",
-        UpdateState.Error => "About.Update.Error",
-        _ => "About.Update.Check",
-    });
-    public PackIconPhosphorIconsKind UpdateStatusIcon => updateState switch
-    {
-        UpdateState.UpToDate => PackIconPhosphorIconsKind.CheckCircle,
-        UpdateState.UpdateAvailable or UpdateState.UpdateDialog => PackIconPhosphorIconsKind.ArrowSquareOut,
-        _ => PackIconPhosphorIconsKind.ArrowsClockwise,
-    };
     public string Version { get; }
     public string CoreVersion { get; }
     public string? CoreCommit { get; }
@@ -93,56 +70,6 @@ public class AboutViewModel : NavigateViewModelBase
         BuildMachine = GetMetadata(metadata, "BuildMachine");
         SourceCommit = GetMetadata(metadata, "SourceCommit");
         ActionRunId = GetMetadata(metadata, "ActionRunId");
-    }
-
-    /// <summary>根据当前状态检查更新或打开版本详情。</summary>
-    internal async Task HandleUpdateClickAsync()
-    {
-        switch (updateState)
-        {
-            case UpdateState.Checking or UpdateState.UpdateDialog:
-                return;
-            case UpdateState.UpdateAvailable:
-                SetUpdateState(UpdateState.UpdateDialog);
-                try
-                {
-                    await OptionConfirmPopupService.ShowAsync(L.S("About.Update.Found"), AvailableUpdate!, [L.S("Common.Close")]);
-                }
-                finally
-                {
-                    SetUpdateState(UpdateState.UpdateAvailable);
-                }
-                return;
-        }
-
-        SetUpdateState(UpdateState.Checking);
-        try
-        {
-            AvailableUpdate = await CheckForUpdateAsync();
-            this.RaisePropertyChanged(nameof(AvailableUpdate));
-            SetUpdateState(AvailableUpdate is null ? UpdateState.UpToDate : UpdateState.UpdateAvailable);
-        }
-        catch (NotSupportedException error)
-        {
-            SetUpdateState(UpdateState.Error);
-            DocManager.Inst.ExecuteCmd(new ErrorMessageNotification(error));
-        }
-    }
-
-    /// <summary>应用内更新检查暂不可用。</summary>
-    private static Task<string?> CheckForUpdateAsync()
-    {
-        throw new NotSupportedException("暂不支持应用内检查更新。");
-    }
-
-    /// <summary>发布更新状态及其对应的卡片内容。</summary>
-    private void SetUpdateState(UpdateState state)
-    {
-        updateState = state;
-        this.RaisePropertyChanged(nameof(UpdateStatusText));
-        this.RaisePropertyChanged(nameof(UpdateStatusIcon));
-        this.RaisePropertyChanged(nameof(HasAvailableUpdate));
-        this.RaisePropertyChanged(nameof(IsCheckingUpdate));
     }
 
     private static string GetMetadata(AssemblyMetadataAttribute[] metadata, string key)

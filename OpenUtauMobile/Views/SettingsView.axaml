@@ -939,6 +939,17 @@
                             <StackPanel Spacing="{x:Static foundation:LayoutTokens.SpaceSM}">
                                 <TextBlock Classes="CategoryTitle" Text="{DynamicResource Settings.Nav.RenderAndPerformance}" />
 
+                                <!-- 档位独立于音质参数；在弹窗中调整，避免窄屏侧栏挤压滑条。 -->
+                                <Border Classes="SettingCard">
+                                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{x:Static foundation:LayoutTokens.SpaceM}">
+                                        <TextBlock Classes="SettingItemTitle" VerticalAlignment="Center"
+                                                   Text="{Binding PerformanceSummary}" />
+                                        <Button Grid.Column="1" Classes="tonal" MinHeight="{x:Static semantic:InteractionTokens.TouchTarget}"
+                                                Content="{DynamicResource Common.Edit}" Command="{Binding AdjustPerformanceCommand}"
+                                                AutomationProperties.Name="{Binding PerformanceSummary}" />
+                                    </Grid>
+                                </Border>
+
                                 <!-- 全局性能监视器 -->
                                 <Border Classes="SettingCard">
                                     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{x:Static foundation:LayoutTokens.SpaceM}">
@@ -993,13 +1004,13 @@
                                             <StackPanel Spacing="{x:Static foundation:LayoutTokens.SpaceXS}">
                                                 <TextBlock Text="{DynamicResource Settings.Render.AcousticSteps}"
                                                            Classes="SettingItemTitle" />
-                                                <TextBlock Classes="SettingValue">
-                                                    <Run Text="{Binding DiffSingerSteps}" />
-                                                    <Run Text=" steps" FontWeight="Normal"
-                                                         FontSize="{x:Static semantic:TypographyTokens.BodyLSize}" Foreground="{DynamicResource Sem.Color.OnSurfaceVariant}" />
-                                                </TextBlock>
+                                                <!-- 手动输入或逐步微调，让低步数仍能精确选择。 -->
+                                                <NumericUpDown Value="{Binding DiffSingerSteps, Mode=TwoWay}"
+                                                               Minimum="1" Maximum="2500" Increment="1" FormatString="0"
+                                                               ParsingNumberStyle="Integer" ClipValueToMinMax="True"
+                                                               AutomationProperties.Name="{DynamicResource Settings.Render.AcousticSteps}" />
                                             </StackPanel>
-                                            <Slider Classes="SettingSlider" Minimum="1" Maximum="100"
+                                            <Slider Classes="SettingSlider" Minimum="1" Maximum="2500"
                                                     Value="{Binding DiffSingerSteps, Mode=TwoWay}"
                                                     sliderTheme:SliderValueIndicator.ValueText="{Binding DiffSingerSteps, StringFormat='{}{0} steps'}"
                                                     AutomationProperties.Name="{DynamicResource Settings.Render.AcousticSteps}"
@@ -1019,13 +1030,12 @@
                                             <StackPanel Spacing="{x:Static foundation:LayoutTokens.SpaceXS}">
                                                 <TextBlock Text="{DynamicResource Settings.Render.VarianceSteps}"
                                                            Classes="SettingItemTitle" />
-                                                <TextBlock Classes="SettingValue">
-                                                    <Run Text="{Binding DiffSingerStepsVariance}" />
-                                                    <Run Text=" steps" FontWeight="Normal"
-                                                         FontSize="{x:Static semantic:TypographyTokens.BodyLSize}" Foreground="{DynamicResource Sem.Color.OnSurfaceVariant}" />
-                                                </TextBlock>
+                                                <NumericUpDown Value="{Binding DiffSingerStepsVariance, Mode=TwoWay}"
+                                                               Minimum="1" Maximum="2500" Increment="1" FormatString="0"
+                                                               ParsingNumberStyle="Integer" ClipValueToMinMax="True"
+                                                               AutomationProperties.Name="{DynamicResource Settings.Render.VarianceSteps}" />
                                             </StackPanel>
-                                            <Slider Classes="SettingSlider" Minimum="1" Maximum="100"
+                                            <Slider Classes="SettingSlider" Minimum="1" Maximum="2500"
                                                     Value="{Binding DiffSingerStepsVariance, Mode=TwoWay}"
                                                     sliderTheme:SliderValueIndicator.ValueText="{Binding DiffSingerStepsVariance, StringFormat='{}{0} steps'}"
                                                     AutomationProperties.Name="{DynamicResource Settings.Render.VarianceSteps}"
@@ -1045,13 +1055,12 @@
                                             <StackPanel Spacing="{x:Static foundation:LayoutTokens.SpaceXS}">
                                                 <TextBlock Text="{DynamicResource Settings.Render.PitchSteps}"
                                                            Classes="SettingItemTitle" />
-                                                <TextBlock Classes="SettingValue">
-                                                    <Run Text="{Binding DiffSingerStepsPitch}" />
-                                                    <Run Text=" steps" FontWeight="Normal"
-                                                         FontSize="{x:Static semantic:TypographyTokens.BodyLSize}" Foreground="{DynamicResource Sem.Color.OnSurfaceVariant}" />
-                                                </TextBlock>
+                                                <NumericUpDown Value="{Binding DiffSingerStepsPitch, Mode=TwoWay}"
+                                                               Minimum="1" Maximum="2500" Increment="1" FormatString="0"
+                                                               ParsingNumberStyle="Integer" ClipValueToMinMax="True"
+                                                               AutomationProperties.Name="{DynamicResource Settings.Render.PitchSteps}" />
                                             </StackPanel>
-                                            <Slider Classes="SettingSlider" Minimum="1" Maximum="100"
+                                            <Slider Classes="SettingSlider" Minimum="1" Maximum="2500"
                                                     Value="{Binding DiffSingerStepsPitch, Mode=TwoWay}"
                                                     sliderTheme:SliderValueIndicator.ValueText="{Binding DiffSingerStepsPitch, StringFormat='{}{0} steps'}"
                                                     AutomationProperties.Name="{DynamicResource Settings.Render.PitchSteps}"

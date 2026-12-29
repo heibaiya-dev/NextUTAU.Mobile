@@ -29,6 +29,7 @@ namespace OpenUtau.Core.Editing {
         private readonly bool tension, breath;
         private readonly RenderPhrase[] phrases;
         private readonly bool useRendered;
+        private readonly ClassicLivePitch.Plan? live;
         private readonly UMaskedCurve? rendered;
         private readonly bool hasManual;
         private int index;
@@ -75,6 +76,7 @@ namespace OpenUtau.Core.Editing {
             revision = DocManager.Inst.Revision;
             hasManual = snapshot.Original is { IsEmpty: false };
             var track = project.tracks[part.trackNo];
+            live = ClassicLivePitch.Capture(project, track, part);
             (tension, breath) = SingingPlan.ToneSupport(project, track);
             var bank = new SingingStore(part);
             original = [.. notes.Select(n => bank.Read(project, part, n))];
@@ -289,6 +291,7 @@ namespace OpenUtau.Core.Editing {
                         float.IsFinite(offset)) initial[i] += offset;
                     if (session.hasManual) manual[i] = reader.Sample(tick);
                 }
+                session.live?.Apply(initial, origin);
             }
 
             internal SingingPreview Draw(SingingShape shape) {

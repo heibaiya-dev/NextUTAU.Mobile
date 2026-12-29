@@ -111,6 +111,11 @@
                         <TextBlock Text="{DynamicResource Guide.Pitch2}" LineHeight="21"/>
                         <TextBlock Text="{DynamicResource Guide.Pitch3}" LineHeight="21"/>
                     </StackPanel>
+                    <!-- 选择器按需挂载；窄屏减少两侧留白，应用和跳过复用引导的固定底栏。 -->
+                    <StackPanel x:Name="PerformanceStep" IsVisible="False" Spacing="8" Margin="-8,0">
+                        <Border x:Name="PerformanceHost"/>
+                        <TextBlock x:Name="PerformanceHint" Classes="hint" Margin="8,0"/>
+                    </StackPanel>
                     <!-- 野狗 API 登录注册入口已暂时移除，只保留已配置模型的选择与测试。 -->
                     <StackPanel x:Name="Setup" IsVisible="False" Spacing="8">
                         <TextBlock Classes="hint" Text="{DynamicResource Guide.Privacy}"/>

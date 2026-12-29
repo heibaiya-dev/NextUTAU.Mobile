@@ -10,6 +10,7 @@ using OpenUtau.Core.Ustx;
 using OpenUtauMobile.Helpers;
 using OpenUtauMobile.Services;
 using OpenUtauMobile.Services.Dialogs;
+using OpenUtauMobile.Services.Projects;
 using ReactiveUI;
 using ReactiveUI.Fody.Helpers;
 using Serilog;
@@ -121,7 +122,10 @@ public class MainViewModel : ViewModelBase
             await _projectReader.WaitAsync(cancellation);
             try
             {
-                return await EditorViewModel.PrepareProjectAsync(options, cancellation);
+                UProject project = await EditorViewModel.PrepareProjectAsync(options, cancellation);
+                // 外部副本和恢复工程在准备时会清空 FilePath，仍需按本次读取的路径查找音频。
+                await Task.Run(() => ProjectAudio.RelinkMissing(project, options.Path, cancellation), cancellation);
+                return project;
             }
             finally
             {

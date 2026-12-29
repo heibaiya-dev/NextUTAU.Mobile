@@ -8,7 +8,7 @@ namespace OpenUtau.Core.Editing {
     /// <summary>区分能显示的音高、可写表情和实际会读曲线的重采样器。</summary>
     public readonly record struct PitchCapabilities(bool SupportsPitd, bool SupportsTenc,
             bool ClassicPreview, bool ModelPitch, string TensionHint) {
-        public const string ExternalHint = "当前外部重采样器不读取张力曲线。请切换到内置 Worldline、Hifisampler 或 Helios。";
+        public const string ExternalHint = "当前外部重采样器不读取张力曲线。请切换到内置 Worldline 或 Hifisampler。";
 
         /// <summary>不载入模型，不启动重采样器。Classic 的独立音素设置仍由渲染器逐个处理。</summary>
         public static PitchCapabilities For(UProject project, UTrack track) {

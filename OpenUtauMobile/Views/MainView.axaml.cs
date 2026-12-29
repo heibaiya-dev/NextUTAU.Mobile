@@ -1,6 +1,9 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.Threading;
+using OpenUtauMobile.NextHome;
+using OpenUtauMobile.Services.Hotfixes;
 using OpenUtauMobile.Controls;
 using OpenUtauMobile.Services;
 using OpenUtauMobile.Services.Dialogs;
@@ -24,6 +27,14 @@ public partial class MainView : UserControl
                 WarningOverlay.SetPresentationReady(PageHost.Content is ViewModelBase and not SplashScreenViewModel);
         };
         WarningOverlay.CenterVisibilityChanged += open => PerformanceLayer.IsVisible = !open;
+        MainDialogHost.DialogClosing += (_, args) =>
+        {
+            if (args.Session.Content is not WelcomeGuide || args.Parameter is not true) return;
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (args.Session.IsEnded && !args.IsCancelled) HotfixService.Current.CompleteGuide();
+            });
+        };
     }
 
     public MainView(Avalonia.Controls.Templates.IDataTemplate pageTemplate) : this()
@@ -44,6 +55,8 @@ public partial class MainView : UserControl
             _host.BackRequested += OnBackRequested;
         }
 
+        HotfixService.Current.Progress += ShowPatchProgress;
+        HotfixService.Current.Attach(true);
         ErrorDialogService.Register(
             async vm => { await PopupService.Show<object>(new ErrorDialogPopup(), vm); },
             () =>
@@ -55,8 +68,21 @@ public partial class MainView : UserControl
             });
     }
 
+    /// <summary>三个以上缺失文件共用一个轻量进度浮层；普通检查完全静默。</summary>
+    private void ShowPatchProgress(int done, int total)
+    {
+        HotfixOverlay.IsVisible = total >= 3;
+        if (!HotfixOverlay.IsVisible) return;
+        HotfixTitle.Text = HotfixText.Current.Syncing;
+        HotfixProgress.Maximum = total;
+        HotfixProgress.Value = done;
+        HotfixCount.Text = $"{done} / {total}";
+    }
+
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
+        HotfixService.Current.Attach(false);
+        HotfixService.Current.Progress -= ShowPatchProgress;
         _validationScheduler?.Dispose();
         _validationScheduler = null;
         if (_host != null) _host.BackRequested -= OnBackRequested;

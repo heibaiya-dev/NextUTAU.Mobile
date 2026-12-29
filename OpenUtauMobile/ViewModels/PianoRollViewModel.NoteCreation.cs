@@ -78,6 +78,15 @@ public partial class PianoRollViewModel
             .DisposeWith(_disposables);
     }
 
+    /// <summary>触屏和鼠标绘制共用当前音轨的初始歌词，不改动全局音符预设。</summary>
+    private static UNote CreateDrawnNote(UVoicePart part, int tone, int position, int duration)
+    {
+        UProject project = DocManager.Inst.Project;
+        UNote note = project.CreateNote(tone, position, duration);
+        Services.SingerPhonemizers.SetInitialLyric(project.tracks[part.trackNo], note);
+        return note;
+    }
+
     /// <summary>每次点击空白区域都直接更新占位框，无需先关闭已有占位框。</summary>
     private void ShowNoteCreationPreview(Point point)
     {
@@ -88,7 +97,7 @@ public partial class PianoRollViewModel
         if (tick < EditingVoicePart.position) return;
         int duration = ResolveSnapUnit();
         if (duration <= 0) duration = DocManager.Inst.Project.resolution;
-        _pendingNoteCreation = DocManager.Inst.Project.CreateNote(PointYToToneInt(point.Y), tick - EditingVoicePart.position, duration);
+        _pendingNoteCreation = CreateDrawnNote(EditingVoicePart, PointYToToneInt(point.Y), tick - EditingVoicePart.position, duration);
         this.RaisePropertyChanged(nameof(NoteCreationPreviewRect));
         this.RaisePropertyChanged(nameof(IsNoteCreationPreviewVisible));
         RebuildNoteToolbarActions();

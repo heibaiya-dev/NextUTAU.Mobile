@@ -93,7 +93,7 @@
         <DockPanel>
             <!-- 宽屏显示工程名和分区名，手机仅保留当前分区的文字。 -->
             <Border DockPanel.Dock="Top" Padding="4,3" Background="{DynamicResource Sem.Color.Surface}">
-                <Grid x:Name="StudioHeader" ColumnDefinitions="Auto,Auto,*,Auto,Auto">
+                <Grid x:Name="StudioHeader" ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto">
                     <Button Classes="StudioTab" Command="{Binding BackCommand}" AutomationProperties.Name="{DynamicResource Common.Back}"
                             Content="{iconPacks:PhosphorIcons ArrowLeft}" />
                     <StackPanel x:Name="StudioTitle" Grid.Column="1" Orientation="Horizontal" Spacing="9" Margin="4,0,8,0" IsVisible="False">
@@ -116,11 +116,22 @@
                             </Button>
                         </StackPanel>
                     </ScrollViewer>
-                    <Button Grid.Column="3" Classes="StudioTab" Classes.selected="{Binding AgentOpen}" Foreground="{DynamicResource Sem.Color.Primary}" ToolTip.Tip="Agent" AutomationProperties.Name="Agent"
-                            Command="{Binding StudioActionCommand}" CommandParameter="{x:Static vm:EditorMoreAction.Agent}">
-                        <StackPanel><iconPacks:PackIconPhosphorIcons Kind="Sparkle"/><TextBlock Text="Agent" IsVisible="True"/></StackPanel>
+                    <!-- 固定在工作区滚动区之外。窄屏上下排列按钮名和当前档位，避免挤掉返回与更多。 -->
+                    <Button x:Name="PerformanceScheduleButton" Grid.Column="3" Classes="StudioTab" Padding="4,0"
+                            Click="OpenPerformanceSchedule" IsEnabled="{Binding !IsLoadingProject}">
+                        <Grid ColumnDefinitions="Auto,Auto" RowDefinitions="Auto,Auto">
+                            <iconPacks:PackIconPhosphorIcons x:Name="ScheduleIcon" Kind="Cpu" Grid.RowSpan="2" Margin="3,0,6,0"
+                                                          Foreground="{DynamicResource Sem.Color.Primary}"/>
+                            <TextBlock x:Name="ScheduleTitle" Grid.Column="1" IsVisible="True" FontSize="11" HorizontalAlignment="Center"/>
+                            <TextBlock x:Name="ScheduleLevel" Grid.Column="1" Grid.Row="1" IsVisible="True" FontSize="10"
+                                       HorizontalAlignment="Center" Foreground="{DynamicResource Sem.Color.Primary}"/>
+                        </Grid>
                     </Button>
-                    <Button Grid.Column="4" Classes="StudioTab" Command="{Binding ShowMorePopupCommand}" IsEnabled="{Binding !IsLoadingProject}"
+                    <Button Grid.Column="4" Classes="StudioTab" Classes.selected="{Binding AgentOpen}" Foreground="{DynamicResource Sem.Color.Primary}" ToolTip.Tip="Agent" AutomationProperties.Name="Agent"
+                            Command="{Binding StudioActionCommand}" CommandParameter="{x:Static vm:EditorMoreAction.Agent}">
+                        <StackPanel><iconPacks:PackIconPhosphorIcons Kind="Sparkle"/><TextBlock x:Name="StudioAgentTitle" Text="Agent" IsVisible="True"/></StackPanel>
+                    </Button>
+                    <Button Grid.Column="5" Classes="StudioTab" Command="{Binding ShowMorePopupCommand}" IsEnabled="{Binding !IsLoadingProject}"
                             ToolTip.Tip="{DynamicResource Editor.More}" AutomationProperties.Name="{DynamicResource Editor.More}" Content="{iconPacks:PhosphorIcons DotsThreeVertical}" />
                 </Grid>
             </Border>

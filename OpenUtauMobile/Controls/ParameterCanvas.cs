@@ -12,6 +12,7 @@ using OpenUtau.Core.ExpressionGraph;
 using OpenUtau.Core.Render;
 using OpenUtau.Core.Ustx;
 using OpenUtauMobile.Helpers;
+using OpenUtauMobile.NextTuning;
 using OpenUtauMobile.Themes.OpenUtauMobile.Runtime;
 using OpenUtauMobile.Themes.OpenUtauMobile.Runtime.Resources;
 using OpenUtauMobile.ViewModels;
@@ -45,6 +46,14 @@ public class ParameterCanvas : Control, ICmdSubscriber
 
     public static readonly StyledProperty<bool> IsEraseModeProperty =
         AvaloniaProperty.Register<ParameterCanvas, bool>(nameof(IsEraseMode));
+
+    /// <summary>参数画布独立的锚点开关，不切换钢琴卷帘的编辑工具。</summary>
+    public static readonly StyledProperty<bool> IsAnchorModeProperty =
+        AvaloniaProperty.Register<ParameterCanvas, bool>(nameof(IsAnchorMode));
+
+    /// <summary>仅主参数为普通曲线时显示锚点入口。</summary>
+    public static readonly DirectProperty<ParameterCanvas, bool> CanEditAnchorsProperty =
+        AvaloniaProperty.RegisterDirect<ParameterCanvas, bool>(nameof(CanEditAnchors), canvas => canvas.CanEditAnchors);
 
     public static readonly DirectProperty<ParameterCanvas, bool> HasDrivenValuesProperty =
         AvaloniaProperty.RegisterDirect<ParameterCanvas, bool>(nameof(HasDrivenValues), canvas => canvas.HasDrivenValues);
@@ -107,8 +116,36 @@ public class ParameterCanvas : Control, ICmdSubscriber
         set => SetValue(IsEraseModeProperty, value);
     }
 
+    /// <summary>在绘制和擦除模式下改为编辑普通曲线的控制点。</summary>
+    public bool IsAnchorMode
+    {
+        get => GetValue(IsAnchorModeProperty);
+        set => SetValue(IsAnchorModeProperty, value);
+    }
+
+    private bool _canEditAnchors;
+
+    /// <summary>当前可见的主参数是否支持锚点编辑。</summary>
+    public bool CanEditAnchors => _canEditAnchors;
+
+    /// <summary>随分片和参数配置更新入口，离开普通曲线时恢复默认工具。</summary>
+    private void UpdateAnchorAvailability()
+    {
+        bool available = IsVisible && Part is { } part && DocManager.Inst.Project is { } project &&
+            part.trackNo >= 0 && part.trackNo < project.tracks.Count && !string.IsNullOrEmpty(PrimaryKey) &&
+            project.tracks[part.trackNo].TryGetExpDescriptor(project, PrimaryKey, out UExpressionDescriptor? descriptor) &&
+            descriptor is { type: UExpressionType.Curve } && descriptor.max > descriptor.min &&
+            Math.Ceiling(descriptor.min) <= Math.Floor(descriptor.max);
+        SetAndRaise(CanEditAnchorsProperty, ref _canEditAnchors, available);
+        if (!available && IsAnchorMode) SetCurrentValue(IsAnchorModeProperty, false);
+    }
+
     private const double TopMargin = 14.0;
     private const double BottomMargin = 6.0;
+
+    /// <summary>一次按压只修改曲线副本，保留按下位置到实际锚点的偏移。</summary>
+    private sealed record AnchorEdit(UVoicePart Part, UCurve Preview, int Index, Vector Offset, double Radius);
+    private AnchorEdit? _anchorEdit;
 
     // 绘制与触摸交互状态
     private bool _isDrawing;
@@ -162,6 +199,7 @@ public class ParameterCanvas : Control, ICmdSubscriber
     {
         base.OnAttachedToVisualTree(e);
         DocManager.Inst.AddSubscriber(this);
+        UpdateAnchorAvailability();
         _renderViewSubscription?.Dispose();
         _renderViewSubscription = RenderView.Inst.Observe(projection =>
         {
@@ -196,13 +234,17 @@ public class ParameterCanvas : Control, ICmdSubscriber
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
-        if (change.Property == PartProperty || change.Property == PrimaryKeyProperty) EndStroke();
-        if (change.Property == PartProperty ||
-            change.Property == TickWidthProperty ||
-            change.Property == TickOffsetProperty ||
-            change.Property == PrimaryKeyProperty ||
-            change.Property == SecondaryKeyProperty ||
-            change.Property == IsEraseModeProperty)
+        bool targetChanged = change.Property == PartProperty || change.Property == PrimaryKeyProperty;
+        bool viewportChanged = change.Property == TickWidthProperty || change.Property == TickOffsetProperty;
+        if (targetChanged || change.Property == IsAnchorModeProperty ||
+            (_anchorEdit != null && (viewportChanged || change.Property == BoundsProperty ||
+                change.Property == IsVisibleProperty || change.Property == IsEraseModeProperty || change.Property == SecondaryKeyProperty)))
+        {
+            EndStroke();
+        }
+        if (targetChanged || change.Property == IsVisibleProperty) UpdateAnchorAvailability();
+        if (targetChanged || viewportChanged || change.Property == IsAnchorModeProperty ||
+            change.Property == SecondaryKeyProperty || change.Property == IsEraseModeProperty)
         {
             InvalidateVisual();
         }
@@ -326,6 +368,8 @@ public class ParameterCanvas : Control, ICmdSubscriber
             {
                 RenderRealCurve(context, curve, usableHeight, isPrimary);
             }
+            // 只替换主曲线的可编辑点列；实参仍从原曲线读取。
+            if (isPrimary && _anchorEdit != null) curve = _anchorEdit.Preview;
 
             // 仅正在编辑的参数绘制默认值参考基线
             if (isPrimary)
@@ -389,19 +433,27 @@ public class ParameterCanvas : Control, ICmdSubscriber
             }
 
             // 绘制曲线末端的默认值延伸线
-            if (curve.xs[^1] >= rTick)
+            if (curve.xs[^1] < rTick)
             {
-                return;
+                double lastCurveX = Math.Clamp(
+                    (Part.position + curve.xs[^1] - TickOffset) * TickWidth,
+                    partStartX,
+                    partEndX);
+                context.DrawLine(
+                    primaryDefaultPen,
+                    new Point(lastCurveX, defaultHeight),
+                    new Point(partEndX, defaultHeight));
             }
 
-            double lastCurveX = Math.Clamp(
-                (Part.position + curve.xs[^1] - TickOffset) * TickWidth,
-                partStartX,
-                partEndX);
-            context.DrawLine(
-                primaryDefaultPen,
-                new Point(lastCurveX, defaultHeight),
-                new Point(partEndX, defaultHeight));
+            if (isPrimary && IsAnchorMode)
+            {
+                (int start, int end) = AnchorRange(Part, curve, 0, Bounds.Width);
+                IBrush center = ThemeResources.GetBrush("Sem.Color.SurfaceContainerLow");
+                for (int i = start; i < end; i++)
+                {
+                    context.DrawEllipse(center, primaryEditedPen, AnchorPoint(Part, descriptor, curve, i), 3.5, 3.5);
+                }
+            }
             return;
         }
 
@@ -651,6 +703,131 @@ public class ParameterCanvas : Control, ICmdSubscriber
         }
     }
 
+    /// <summary>二分定位当前分片与屏幕横向区间相交的点，返回左闭右开的索引范围。</summary>
+    private (int Start, int End) AnchorRange(UVoicePart part, UCurve curve, double left, double right)
+    {
+        double origin = TickOffset - part.position;
+        double first = Math.Max(0, origin + Math.Max(0, left) / TickWidth);
+        double last = Math.Min(part.duration, origin + Math.Min(Bounds.Width, right) / TickWidth);
+        if (first > last) return (0, 0);
+        int start = curve.xs.BinarySearch((int)Math.Ceiling(first));
+        int end = curve.xs.BinarySearch((int)Math.Floor(last));
+        return (start < 0 ? ~start : start, end < 0 ? ~end : end + 1);
+    }
+
+    /// <summary>绘制、命中测试和拖动光标共用主曲线的坐标映射。</summary>
+    private Point AnchorPoint(UVoicePart part, UExpressionDescriptor descriptor, UCurve curve, int index)
+    {
+        double height = Math.Max(16.0, Bounds.Height - TopMargin - BottomMargin);
+        double ratio = (curve.ys[index] - descriptor.min) / (double)(descriptor.max - descriptor.min);
+        return new Point((part.position + curve.xs[index] - TickOffset) * TickWidth, TopMargin + height * (1 - ratio));
+    }
+
+    /// <summary>按最近的分片内整数刻度定位，避免往返转换后锚点左移。</summary>
+    private int AnchorTick(UVoicePart part, double x) =>
+        (int)Math.Clamp(Math.Round(x / TickWidth + TickOffset - part.position), 0, part.duration);
+
+    /// <summary>普通曲线的锚点值必须落在参数范围内且为整数。</summary>
+    private int AnchorValue(UExpressionDescriptor descriptor, double y) =>
+        Math.Clamp((int)CalculateValueFromY(y, descriptor), (int)Math.Ceiling(descriptor.min), (int)Math.Floor(descriptor.max));
+
+    /// <summary>在触点附近选取最近的锚点；擦除未命中时不创建副本，也不回退到手绘擦除。</summary>
+    private AnchorEdit? BeginAnchorEdit(UVoicePart part, UExpressionDescriptor descriptor, Point pos, bool erase, double radius)
+    {
+        UCurve? source = part.curves.Find(curve => curve.abbr == descriptor.abbr);
+        int index = -1;
+        Vector offset = default;
+        if (source != null)
+        {
+            (int start, int end) = AnchorRange(part, source, pos.X - radius, pos.X + radius);
+            double nearest = radius * radius;
+            for (int i = start; i < end; i++)
+            {
+                Point candidate = AnchorPoint(part, descriptor, source, i);
+                Vector delta = new(candidate.X - pos.X, candidate.Y - pos.Y);
+                double distance = delta.X * delta.X + delta.Y * delta.Y;
+                if (distance > nearest) continue;
+                nearest = distance;
+                index = i;
+                offset = delta;
+            }
+        }
+        if (erase && index < 0) return null;
+
+        UCurve preview = source?.Clone() ?? new UCurve(descriptor);
+        if (erase)
+        {
+            preview.xs.RemoveAt(index);
+            preview.ys.RemoveAt(index);
+        }
+        else if (index < 0)
+        {
+            int tick = AnchorTick(part, pos.X);
+            int value = AnchorValue(descriptor, pos.Y);
+            index = preview.xs.BinarySearch(tick);
+            if (index < 0)
+            {
+                index = ~index;
+                preview.xs.Insert(index, tick);
+                preview.ys.Insert(index, value);
+            }
+            else
+            {
+                // 纵向离原点较远但落在同一刻度，只更新原点的值。
+                preview.ys[index] = value;
+            }
+        }
+        return new AnchorEdit(part, preview, index, offset, radius);
+    }
+
+    /// <summary>拖动始终基于按下时的偏移，邻点之间即便只剩一个刻度也允许纵向调整。</summary>
+    private void MoveAnchor(AnchorEdit edit, Point pos)
+    {
+        Point center = pos + edit.Offset;
+        if (_strokeErase)
+        {
+            // 擦除只接受点按，拖离原点就撤销删除预览。
+            if (_drawingPointer is { } hit)
+            {
+                Vector delta = new(center.X - hit.X, center.Y - hit.Y);
+                if (delta.Length > edit.Radius) EndStroke();
+            }
+            return;
+        }
+        UCurve curve = edit.Preview;
+        int index = edit.Index;
+        int min = index == 0 ? 0 : Math.Max(0, curve.xs[index - 1] + 1);
+        int max = index == curve.xs.Count - 1 ? edit.Part.duration : Math.Min(edit.Part.duration, curve.xs[index + 1] - 1);
+        if (min > max) return;
+        int tick = Math.Clamp(AnchorTick(edit.Part, center.X), min, max);
+        int value = AnchorValue(curve.descriptor, center.Y);
+        if (curve.xs[index] == tick && curve.ys[index] == value) return;
+        curve.xs[index] = tick;
+        curve.ys[index] = value;
+        Point point = AnchorPoint(edit.Part, curve.descriptor, curve, index);
+        _drawingPointer = point;
+        RequestMagnifierUpdate?.Invoke(point);
+        UpdateEditingTip(curve.descriptor, edit.Part.position + tick, value);
+        InvalidateVisual();
+    }
+
+    /// <summary>只有正常释放且点列发生变化才创建撤销组，整个手势仅提交一次。</summary>
+    private void CommitAnchor(AnchorEdit edit)
+    {
+        if (!IsAnchorMode || !CanEditAnchors || Part != edit.Part || PrimaryKey != edit.Preview.abbr) return;
+        UCurve? source = edit.Part.curves.Find(curve => curve.abbr == edit.Preview.abbr);
+        if (TuningCurves.Same(source, edit.Preview)) return;
+        DocManager.Inst.StartUndoGroup(deferValidate: true);
+        try
+        {
+            DocManager.Inst.ExecuteCmd(new ReplaceTuningCurveCommand(edit.Part, edit.Preview));
+        }
+        finally
+        {
+            DocManager.Inst.EndUndoGroup();
+        }
+    }
+
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         base.OnPointerPressed(e);
@@ -681,12 +858,33 @@ public class ParameterCanvas : Control, ICmdSubscriber
             return;
         }
 
+        bool erase = right || IsEraseMode;
+        if (IsAnchorMode && descriptor.type == UExpressionType.Curve)
+        {
+            e.Handled = true;
+            if (!CanEditAnchors) return;
+            double radius = e.Pointer.Type == PointerType.Mouse ? 8 : 14;
+            _anchorEdit = BeginAnchorEdit(Part, descriptor, pos, erase, radius);
+            if (_anchorEdit == null) return;
+            pos += _anchorEdit.Offset;
+        }
+
         _isDrawing = true;
         _drawingDevice = e.Pointer;
         _drawingButton = right ? MouseButton.Right : MouseButton.Left;
-        _strokeErase = right || IsEraseMode;
+        _strokeErase = erase;
         _drawingPointer = pos;
         e.Pointer.Capture(this);
+        if (!_isDrawing) return;
+        if (_anchorEdit != null)
+        {
+            _isMagnifierOpen = true;
+            RequestMagnifierOpen?.Invoke(pos);
+            UpdateEditingTip(descriptor, tick, CalculateValueFromY(pos.Y, descriptor));
+            InvalidateVisual();
+            return;
+        }
+
         // 连续绘制和擦除共享一次校验，避免每个指针采样都重建声部。
         DocManager.Inst.StartUndoGroup(deferValidate: true);
 
@@ -712,6 +910,12 @@ public class ParameterCanvas : Control, ICmdSubscriber
         base.OnPointerMoved(e);
         if (!_isDrawing || e.Pointer != _drawingDevice || Part == null || DocManager.Inst.Project == null || string.IsNullOrEmpty(PrimaryKey))
         {
+            return;
+        }
+        if (_anchorEdit != null)
+        {
+            MoveAnchor(_anchorEdit, e.GetPosition(this));
+            e.Handled = true;
             return;
         }
 
@@ -758,7 +962,8 @@ public class ParameterCanvas : Control, ICmdSubscriber
         PointerUpdateKind kind = e.GetCurrentPoint(this).Properties.PointerUpdateKind;
         if (e.Pointer.Type == PointerType.Mouse && kind != (_drawingButton == MouseButton.Right
                 ? PointerUpdateKind.RightButtonReleased : PointerUpdateKind.LeftButtonReleased)) return;
-        EndStroke();
+        if (_anchorEdit != null) MoveAnchor(_anchorEdit, e.GetPosition(this));
+        EndStroke(commitAnchor: true);
         e.Handled = true;
     }
 
@@ -768,18 +973,21 @@ public class ParameterCanvas : Control, ICmdSubscriber
         if (_drawingDevice == e.Pointer) EndStroke();
     }
 
-    private void EndStroke()
+    private void EndStroke(bool commitAnchor = false)
     {
         if (!_isDrawing) return;
         _isDrawing = false;
         _drawingPointer = null;
         IPointer? pointer = _drawingDevice;
         _drawingDevice = null;
-        DocManager.Inst.EndUndoGroup();
-        pointer?.Capture(null);
+        AnchorEdit? anchor = _anchorEdit;
+        _anchorEdit = null;
+        if (anchor == null) DocManager.Inst.EndUndoGroup();
+        if (pointer?.Captured == this) pointer.Capture(null);
         if (ViewModel != null) ViewModel.EditingTip = string.Empty;
         CloseMagnifier();
         InvalidateVisual();
+        if (commitAnchor && anchor != null) CommitAnchor(anchor);
     }
 
     private void CloseMagnifier()
@@ -810,7 +1018,9 @@ public class ParameterCanvas : Control, ICmdSubscriber
         {
             if (EffectiveErase)
             {
-                ViewModel.EditingTip = $"{descriptor.name}: Erase (Default: {descriptor.defaultValue:F0})";
+                ViewModel.EditingTip = _anchorEdit != null
+                    ? $"{descriptor.name}: {L.S("PhonemePanel.Mode.Erase")}"
+                    : $"{descriptor.name}: Erase (Default: {descriptor.defaultValue:F0})";
             }
             else
             {
@@ -969,18 +1179,23 @@ public class ParameterCanvas : Control, ICmdSubscriber
         switch (cmd)
         {
             case ConfigureExpressionsCommand:
-                EndStroke();
+            case PartCommand:
+            case TrackCommand:
+            case LoadProjectNotification:
+                if (cmd is ConfigureExpressionsCommand || _anchorEdit != null) EndStroke();
+                UpdateAnchorAvailability();
+                InvalidateVisual();
+                break;
+            case NoteCommand:
+            case SetCurveCommand:
+            case SetExpressionGraphsCommand:
+            case ExpCommand:
+                // 外部编辑或撤销可能已替换曲线，不能再用旧副本覆盖。
+                if (_anchorEdit != null) EndStroke();
                 InvalidateVisual();
                 break;
             case RealCurvesUpdatedNotification updated when updated.part == Part:
             case RealCurveCoverageNotification coverage when coverage.part == Part:
-            case NoteCommand:
-            case PartCommand:
-            case SetCurveCommand:
-            case SetExpressionGraphsCommand:
-            case TrackCommand:
-            case LoadProjectNotification:
-            case ExpCommand:
             case PhonemizedNotification:
                 InvalidateVisual();
                 break;

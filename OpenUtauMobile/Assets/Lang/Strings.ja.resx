@@ -2573,6 +2573,7 @@ Applying replaces the source of this input.</value></data>
   <data name="AudioReplacement.Loading" xml:space="preserve"><value>置き換える音声を読み込み中…</value></data>
   <data name="AudioReplacement.Success" xml:space="preserve"><value>音声を置き換えました</value></data>
   <data name="AudioReplacement.Unreadable" xml:space="preserve"><value>音声ファイルを読み込めません：{0}</value></data>
+  <data name="AudioReplacement.TooShort" xml:space="preserve"><value>新しい音声は短すぎるため、元のトリミング設定では再生部分が残りません。元のクリップを保持しました。</value></data>
   <data name="AudioReplacement.ProjectChanged" xml:space="preserve"><value>プロジェクトまたはパートが変更されました。パートを選択し直して音声を置き換えてください。</value></data>
   <data name="ImportTracks.UnreadableAudio" xml:space="preserve"><value>読み込めない音声ファイル：{0}</value></data>
   <data name="GraphSelection.Count" xml:space="preserve"><value>{0} 件選択中</value></data>

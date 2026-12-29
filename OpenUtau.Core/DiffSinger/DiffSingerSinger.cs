@@ -50,9 +50,12 @@ namespace OpenUtau.Core.DiffSinger {
         public ulong acousticHash;
         public InferenceSession acousticSession = null;
         public DsVocoder vocoder = null;
-        public DsPitch pitchPredictor = null;
+        private DsPitch? pitchPredictor;
         public DiffSingerSpeakerEmbedManager speakerEmbedManager = null;
-        public DsVariance variancePredictor = null;
+        private DsVariance? variancePredictor;
+        // 独立预测可以与声学渲染交错，不能通过更新预测器预算使声学会话也被标记为已更新。
+        internal PerformanceProfile.SessionBudget RenderBudget { get; private set; }
+        private PerformanceProfile.SessionBudget predictorBudget;
         /// <summary>
         /// Guards the lazily created native models above: building one, using one and freeing one
         /// are mutually exclusive per singer. Locking the model instances themselves cannot do
@@ -191,25 +194,25 @@ namespace OpenUtau.Core.DiffSinger {
             lock (SessionLock) {
                 if (acousticSession is null) {
                     var acousticPath = Path.Combine(Location, dsConfig.acoustic);
-                    acousticSession = DiffSingerInference.Load(acousticPath, out acousticHash);
+                    acousticSession = DiffSingerInference.Load(acousticPath, out acousticHash, budget: RenderBudget);
                 }
                 return acousticSession;
             }
         }
 
+        /// <summary>渲染入口已持有生命周期锁和 DirectML 作用域，首句准备时不在会话锁内反向取锁。</summary>
         public DsVocoder getVocoder() {
-            // DirectML session creation, Run and disposal must not overlap.
-            using var dmlScope = Onnx.EnterDmlScope();
+            System.Diagnostics.Debug.Assert(System.Threading.Monitor.IsEntered(DiffSingerRenderer.LifecycleLock));
             lock (SessionLock) {
                 if(vocoder is null) {
                     if(File.Exists(Path.Join(Location, "dsvocoder", "vocoder.yaml"))) {
                         // Voicebank bundles its own vocoder.
-                        vocoder = new DsVocoder(Path.Join(Location, "dsvocoder"));
+                        vocoder = new DsVocoder(Path.Join(Location, "dsvocoder"), RenderBudget);
                     } else if(!string.IsNullOrEmpty(dsConfig.vocoder)) {
                         // The author named a vocoder dependency; use it when installed.
                         var named = Path.Combine(PathManager.Inst.DependencyPath, dsConfig.vocoder);
                         if(File.Exists(Path.Combine(named, "vocoder.yaml"))) {
-                            vocoder = new DsVocoder(named);
+                            vocoder = new DsVocoder(named, RenderBudget);
                         } else {
                             // The named vocoder (e.g. an early "nsf_hifigan") is missing:
                             // fall back to the universal pc-nsf-hifigan so older voicebanks
@@ -218,31 +221,29 @@ namespace OpenUtau.Core.DiffSinger {
                             var pc = HifiVocoder.PackageId;
                             var pcPath = Path.Combine(PathManager.Inst.DependencyPath, pc);
                             if(File.Exists(Path.Combine(pcPath, "vocoder.yaml"))) {
-                                vocoder = new DsVocoder(pcPath);
+                                vocoder = new DsVocoder(pcPath, RenderBudget);
                             } else {
                                 throw new MissingPackageException(pc);
                             }
                         }
                     } else {
                         // No vocoder declared; keep the original "download a vocoder" hint.
-                        vocoder = new DsVocoder(Path.Combine(PathManager.Inst.DependencyPath, dsConfig.vocoder));
+                        vocoder = new DsVocoder(Path.Combine(PathManager.Inst.DependencyPath, dsConfig.vocoder), RenderBudget);
                     }
                 }
                 return vocoder;
             }
         }
 
-        public DsPitch? getPitchPredictor(){
-            // DirectML session creation, Run and disposal must not overlap.
-            using var dmlScope = Onnx.EnterDmlScope();
-            lock (SessionLock) {
-                if(pitchPredictor is null) {
-                    if(HasPitchPredictor){
-                        pitchPredictor = new DsPitch(Path.Join(Location, "dspitch"));
-                    }
-                }
-                return pitchPredictor;
+        /// <summary>调用方先进入 DirectML 作用域，再持有会话锁直到音高预测结束。</summary>
+        internal DsPitch? GetPitchPredictorLocked()
+        {
+            RefreshPredictorBudgetLocked(PerformanceProfile.CurrentBudget);
+            if (pitchPredictor == null && HasPitchPredictor)
+            {
+                pitchPredictor = new DsPitch(Path.Join(Location, "dspitch"), predictorBudget);
             }
+            return pitchPredictor;
         }
 
         public DiffSingerSpeakerEmbedManager getSpeakerEmbedManager(){
@@ -255,17 +256,15 @@ namespace OpenUtau.Core.DiffSinger {
             }
         }
 
-        public DsVariance? getVariancePredictor(){
-            // DirectML session creation, Run and disposal must not overlap.
-            using var dmlScope = Onnx.EnterDmlScope();
-            lock (SessionLock) {
-                if(variancePredictor is null) {
-                    if(HasVariancePredictor){
-                        variancePredictor = new DsVariance(Path.Join(Location, "dsvariance"));
-                    }
-                }
-                return variancePredictor;
+        /// <summary>主渲染、独立曲线预测和导出均在同一会话锁内检查预算并使用方差模型。</summary>
+        internal DsVariance? GetVariancePredictorLocked()
+        {
+            RefreshPredictorBudgetLocked(PerformanceProfile.CurrentBudget);
+            if (variancePredictor == null && HasVariancePredictor)
+            {
+                variancePredictor = new DsVariance(Path.Join(Location, "dsvariance"), predictorBudget);
             }
+            return variancePredictor;
         }
 
         public int PhonemeTokenize(string phoneme){
@@ -281,20 +280,57 @@ namespace OpenUtau.Core.DiffSinger {
             return token;
         }
 
+        /// <summary>仅未命中 WAV 的渲染线程调用。外层已持有生命周期锁和 DirectML 作用域。</summary>
+        internal PerformanceProfile.SessionBudget BeginPhrase()
+        {
+            System.Diagnostics.Debug.Assert(System.Threading.Monitor.IsEntered(DiffSingerRenderer.LifecycleLock));
+            lock (SessionLock)
+            {
+                PerformanceProfile.SessionBudget budget = PerformanceProfile.CurrentBudget;
+                if (RenderBudget != budget)
+                {
+                    ReleaseRenderSessionsLocked();
+                    RenderBudget = budget;
+                }
+                RefreshPredictorBudgetLocked(budget);
+                return budget;
+            }
+        }
+
+        /// <summary>独立预测不取生命周期锁，也不释放乐句期间仍被引用的声学模型和声码器。</summary>
+        private void RefreshPredictorBudgetLocked(PerformanceProfile.SessionBudget budget)
+        {
+            System.Diagnostics.Debug.Assert(System.Threading.Monitor.IsEntered(SessionLock));
+            if (predictorBudget == budget) return;
+            ReleasePredictorsLocked();
+            predictorBudget = budget;
+        }
+
+        private void ReleasePredictorsLocked()
+        {
+            pitchPredictor?.Dispose();
+            pitchPredictor = null;
+            variancePredictor?.Dispose();
+            variancePredictor = null;
+        }
+
+        private void ReleaseRenderSessionsLocked()
+        {
+            acousticSession?.Dispose();
+            acousticSession = null;
+            vocoder?.Dispose();
+            vocoder = null;
+        }
+
         public override void FreeMemory(){
             Log.Information($"Freeing memory for singer {Id}");
             // 与渲染入口保持相同加锁顺序。即使已经转到 CPU，也要等当前乐句释放输出张量。
             lock (DiffSingerRenderer.LifecycleLock) {
                 using var dmlScope = Onnx.EnterDmlScope();
                 lock (SessionLock) {
-                    acousticSession?.Dispose();
-                    acousticSession = null;
-                    vocoder?.Dispose();
-                    vocoder = null;
-                    pitchPredictor?.Dispose();
-                    pitchPredictor = null;
-                    variancePredictor?.Dispose();
-                    variancePredictor = null;
+                    ReleaseRenderSessionsLocked();
+                    ReleasePredictorsLocked();
+                    // 仅显式卸载沿用原有取消语义；切档不干预排队中的曲线更新。
                     DiffSingerRealCurveScheduler.CancelAll();
                 }
             }

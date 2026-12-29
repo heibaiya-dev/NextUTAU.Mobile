@@ -38,6 +38,20 @@
         <Panel x:Name="PerformanceLayer" IsHitTestVisible="False">
             <controls:PerformanceMonitorOverlay />
         </Panel>
+        <!-- 仅批量补丁下载时显示独立浮层，不占用弹窗队列，也不阻断当前工程的触摸操作。 -->
+        <Border x:Name="HotfixOverlay" IsVisible="False" IsHitTestVisible="False" Margin="16,32,16,16"
+                VerticalAlignment="Top" HorizontalAlignment="Center" MaxWidth="360" MinWidth="216"
+                Padding="18,14" CornerRadius="20" Background="{DynamicResource Sem.Color.SurfaceContainerHigh}"
+                BorderThickness="1" BorderBrush="{DynamicResource Sem.Color.OutlineVariant}">
+            <StackPanel Spacing="10">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+                    <TextBlock x:Name="HotfixTitle" FontWeight="SemiBold" TextWrapping="Wrap"
+                               Foreground="{DynamicResource Sem.Color.OnSurface}" />
+                    <TextBlock x:Name="HotfixCount" Grid.Column="1" Foreground="{DynamicResource Sem.Color.Primary}" />
+                </Grid>
+                <ProgressBar x:Name="HotfixProgress" Height="5" Minimum="0" CornerRadius="3" />
+            </StackPanel>
+        </Border>
         <!-- 提示始终位于模态弹窗和告警中心上方，仅错误详情按钮参与命中。 -->
         <controls:ToastOverlay x:Name="ToastOverlay" />
     </Panel>

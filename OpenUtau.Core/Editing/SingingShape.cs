@@ -134,11 +134,13 @@ namespace OpenUtau.Core.Editing {
     /// <summary>按片段冻结有演唱控制的音符，乐句仅遍历自身覆盖的部分。空工程不分配控制数组。</summary>
     internal sealed class SingingPlan {
         private readonly SingingShape[] shapes;
+        private readonly ClassicLivePitch.Plan? live;
         internal readonly bool TensionEnabled;
         internal readonly bool BreathEnabled;
 
-        private SingingPlan(SingingShape[] shapes, bool tension, bool breath) {
+        private SingingPlan(SingingShape[] shapes, bool tension, bool breath, ClassicLivePitch.Plan? live) {
             this.shapes = shapes;
+            this.live = live;
             TensionEnabled = tension;
             BreathEnabled = breath;
         }
@@ -152,7 +154,8 @@ namespace OpenUtau.Core.Editing {
         }
 
         internal static SingingPlan? Capture(UProject project, UTrack track, UVoicePart part) {
-            if (!SingingStore.HasControls(part)) return null;
+            var live = ClassicLivePitch.Capture(project, track, part);
+            if (!SingingStore.HasControls(part)) return live == null ? null : new([], false, false, live);
             var bank = new SingingStore(part);
             List<SingingShape> selected = [];
             int priorEnd = int.MinValue;
@@ -164,9 +167,9 @@ namespace OpenUtau.Core.Editing {
                 var shape = bank.Read(project, part, note);
                 if (!shape.IsEmpty) selected.Add(shape);
             }
-            if (selected.Count == 0) return null;
+            if (selected.Count == 0) return live == null ? null : new([], false, false, live);
             var (tension, breath) = ToneSupport(project, track);
-            return new([.. selected], tension, breath);
+            return new([.. selected], tension, breath, live);
         }
 
         private int FirstAt(int tick) {
@@ -180,11 +183,14 @@ namespace OpenUtau.Core.Editing {
         }
 
         internal bool Intersects(int origin, int length) {
+            if (live?.Intersects(origin, length) == true) return true;
             int i = FirstAt(origin);
             return i < shapes.Length && shapes[i].Start < origin + (long)length * UCurve.interval;
         }
 
         internal void ApplyPitch(float[] pitch, float[] basis, int origin) {
+            // 实时层已跳过指定版本；之后再解控制点约束，手绘 PITD 仍由渲染器最后叠加。
+            live?.Apply(pitch, origin);
             long limit = origin + (long)pitch.Length * UCurve.interval;
             int i = FirstAt(origin);
             for (; i < shapes.Length && shapes[i].Start < limit; i++)

@@ -168,11 +168,10 @@
                 <Setter Property="Margin" Value="0" />
             </Style>
         </ContainerQuery>
-        <Style Selector="Button.AboutVersion.hasUpdate TextBlock.ProductNumber">
-            <Setter Property="FontSize" Value="36" />
-        </Style>
-        <Style Selector="Button.AboutVersion.hasUpdate TextBlock.ProductBuild">
-            <Setter Property="FontSize" Value="{x:Static semantic:TypographyTokens.HeadlineMSize}" />
+        <Style Selector="Border.HotfixPanel ToggleSwitch">
+            <Setter Property="OffContent" Value="" />
+            <Setter Property="OnContent" Value="" />
+            <Setter Property="VerticalAlignment" Value="Center" />
         </Style>
     </UserControl.Styles>
 
@@ -198,8 +197,7 @@
 
         <!-- 版本主卡在宽屏跨两行，内核和插件兼容性排列在右侧。 -->
         <Grid Classes="AboutSpecs" ColumnDefinitions="1.2*,*" RowDefinitions="Auto,Auto,Auto">
-            <Button Classes="AboutCard AboutVersion" Classes.hasUpdate="{Binding HasAvailableUpdate}"
-                    Padding="0" Click="OnVersionCardClick" AutomationProperties.Name="{Binding UpdateStatusText}">
+            <Button x:Name="VersionCard" Classes="AboutCard AboutVersion" Padding="0" Click="OnVersionCardClick">
                 <Panel>
                     <!-- 版本号与构建号各自成组，更新摘要独立占用底部空间。 -->
                     <Border Classes="AboutVersionBody">
@@ -211,10 +209,8 @@
                                                    Text="{DynamicResource About.Version}" />
                                         <Grid Grid.Column="1" ColumnDefinitions="*,Auto"
                                               ColumnSpacing="{x:Static foundation:LayoutTokens.SpaceXS}">
-                                            <TextBlock Classes="AboutCaption" Text="{Binding UpdateStatusText}"
-                                                        TextAlignment="Right" />
-                                            <iconPacks:PackIconPhosphorIcons Grid.Column="1" Kind="{Binding UpdateStatusIcon}"
-                                                IsVisible="{Binding !IsCheckingUpdate}"
+                                            <TextBlock x:Name="CheckCaption" Classes="AboutCaption" TextAlignment="Right" />
+                                            <iconPacks:PackIconPhosphorIcons x:Name="CheckIcon" Grid.Column="1" Kind="ArrowsClockwise"
                                                 Width="{x:Static semantic:IconTokens.Small}" Height="{x:Static semantic:IconTokens.Small}"
                                                 VerticalAlignment="Top" Foreground="{DynamicResource Sem.Color.OnPrimary}" />
                                         </Grid>
@@ -226,16 +222,11 @@
                                     <TextBlock Classes="ProductBuild" Text="{Binding BuildNumber}" />
                                 </StackPanel>
                             </StackPanel>
-                            <StackPanel Grid.Row="1" IsVisible="{Binding HasAvailableUpdate}"
-                                        Spacing="{x:Static foundation:LayoutTokens.SpaceXS}">
-                                <Border Height="1" Opacity="0.32" Background="{DynamicResource Sem.Color.OnPrimary}" />
-                                <TextBlock Classes="AboutCaption" Text="{DynamicResource About.Update.Found}" />
-                                <TextBlock Classes="AboutValue" Text="{Binding AvailableUpdate}" />
-                            </StackPanel>
+                            <TextBlock x:Name="PatchSummary" Grid.Row="1" Classes="AboutValue" TextWrapping="Wrap" />
                         </Grid>
                     </Border>
                     <!-- 覆盖在卡片底部内边缘，显隐时不占正文行。 -->
-                    <ProgressBar IsVisible="{Binding IsCheckingUpdate}" IsIndeterminate="{Binding IsCheckingUpdate}"
+                    <ProgressBar x:Name="CheckingBar" IsVisible="False"
                                  IsHitTestVisible="False" VerticalAlignment="Bottom" Margin="24,0,24,8"
                                  Height="4" MinWidth="0" BorderThickness="0"
                                  CornerRadius="{x:Static foundation:ShapeTokens.CornerFull}"
@@ -272,6 +263,34 @@
                 </StackPanel>
             </Button>
         </Grid>
+
+        <!-- 热更新与应用包分发分离；状态、内测门槛和手动检查始终位于同一张卡片。 -->
+        <Border x:Name="HotfixPanel" Classes="HotfixPanel" IsVisible="False"
+                Background="{DynamicResource Sem.Color.SurfaceContainerLow}"
+                Padding="{x:Static foundation:LayoutTokens.InsetL}" CornerRadius="{x:Static foundation:ShapeTokens.CornerXXXL}">
+            <StackPanel Spacing="12">
+                <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="12" RowSpacing="4">
+                    <TextBlock x:Name="HotfixHeading" Classes="AboutNumber" VerticalAlignment="Center" />
+                    <ToggleSwitch x:Name="HotfixEnabled" Grid.Column="1" Click="OnPreferencesClick" />
+                    <TextBlock x:Name="FeaturesLabel" Grid.Row="1" Classes="AboutValue" VerticalAlignment="Center" />
+                    <ToggleSwitch x:Name="FeaturesEnabled" Grid.Row="1" Grid.Column="1" Click="OnPreferencesClick" />
+                    <TextBlock x:Name="BetaLabel" Grid.Row="2" Classes="AboutValue" VerticalAlignment="Center" />
+                    <ToggleSwitch x:Name="BetaEnabled" Grid.Row="2" Grid.Column="1" Click="OnPreferencesClick" />
+                </Grid>
+                <TextBlock x:Name="PatchNotice" Classes="AboutLabel" />
+                <Button x:Name="CheckButton" Classes="filled" Click="OnVersionCardClick" MinHeight="44"
+                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+                <TextBlock x:Name="PatchDetails" Classes="AboutValue" />
+                <Border Height="1" Background="{DynamicResource Sem.Color.OutlineVariant}" />
+                <!-- 复制操作只由用户点击触发；设备码不写到请求、日志或剪贴板历史之外的服务。 -->
+                <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="8" RowSpacing="4">
+                    <TextBlock x:Name="DeviceLabel" Classes="AboutLabel" VerticalAlignment="Center" />
+                    <Button x:Name="CopyButton" Grid.Column="1" Classes="text" Content="{DynamicResource Common.Copy}"
+                            Click="OnCopyClick" MinHeight="44" />
+                    <TextBlock x:Name="DeviceCode" Grid.Row="1" Grid.ColumnSpan="2" FontFamily="monospace" TextWrapping="Wrap" />
+                </Grid>
+            </StackPanel>
+        </Border>
 
         <!-- 四项构建元数据共用一张规格表，窄时逐行阅读，宽时两列对齐。 -->
         <Button Classes="AboutCard AboutBuildDetails" Click="OnCardClick"

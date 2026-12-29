@@ -18,6 +18,9 @@ public static class PopupService
     public static event Action? Opening;
     private static string MainDialogHostIdentifier => ServiceHub.DesktopWindowContext?.DialogHostIdentifier ?? "MainDialogHost";
 
+    /// <summary>自动提示不得叠在已打开的窗口或移动端主弹窗上。</summary>
+    internal static bool IsOpen => ServiceHub.DesktopWindowContext?.IsModalOpen ?? DialogHost.IsDialogOpen(MainDialogHostIdentifier);
+
     public static async Task<T?> Show<T>(ContentControl view, PopupViewModelBase vm)
         => await RunOnUiThreadAsync(() => ShowWithViewCore<T>(view, vm, MainDialogHostIdentifier));
 

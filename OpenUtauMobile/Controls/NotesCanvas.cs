@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Numerics;
 using Avalonia;
 using Avalonia.Controls;
@@ -122,16 +123,45 @@ public class NotesCanvas : Control, ICmdSubscriber
     protected override void OnDataContextChanged(EventArgs e)
     {
         base.OnDataContextChanged(e);
-        if (ViewModel != null) ViewModel.RequestInvalidateVisual -= InvalidateVisual;
-        ViewModel = DataContext as PianoRollViewModel;
-        if (ViewModel != null && TopLevel.GetTopLevel(this) != null)
-            ViewModel.RequestInvalidateVisual += InvalidateVisual;
+        BindEditor(TopLevel.GetTopLevel(this) == null ? null : DataContext as PianoRollViewModel);
+    }
+
+    /// <summary>复用现有播放通知。固定视口时进度变化也需要重绘，停止后不再刷新。</summary>
+    private void BindEditor(PianoRollViewModel? editor)
+    {
+        if (ViewModel == editor) return;
+        if (ViewModel != null)
+        {
+            ViewModel.RequestInvalidateVisual -= InvalidateVisual;
+            ViewModel.PropertyChanged -= OnPlaybackChanged;
+        }
+        _trailOrigin = null;
+        ViewModel = editor;
+        if (editor != null)
+        {
+            editor.RequestInvalidateVisual += InvalidateVisual;
+            editor.PropertyChanged += OnPlaybackChanged;
+        }
+    }
+
+    private void OnPlaybackChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(PianoRollViewModel.IsPlaying) or nameof(PianoRollViewModel.IsWaitingRender))
+        {
+            _trailOrigin = null;
+            InvalidateVisual();
+        }
+        else if (e.PropertyName == nameof(PianoRollViewModel.PlayPosTick) && ViewModel is { IsPlaying: true, IsWaitingRender: false })
+        {
+            InvalidateVisual();
+        }
     }
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         // 在绑定的UPart和视口变换属性发生变化时触发重绘
         base.OnPropertyChanged(change);
+        if (change.Property == PartProperty || change.Property == IsVisibleProperty) _trailOrigin = null;
         if (change.Property == PartProperty ||
             change.Property == TickWidthProperty ||
             change.Property == KeyHeightProperty ||
@@ -152,12 +182,7 @@ public class NotesCanvas : Control, ICmdSubscriber
             if (ReferenceEquals(projection.Part, Part) || Preferences.Default.PianoRollShowGhostNotes)
                 InvalidateVisual();
         });
-        ViewModel = DataContext as PianoRollViewModel;
-        if (ViewModel != null)
-        {
-            ViewModel.RequestInvalidateVisual -= InvalidateVisual;
-            ViewModel.RequestInvalidateVisual += InvalidateVisual;
-        }
+        BindEditor(DataContext as PianoRollViewModel);
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
@@ -169,7 +194,7 @@ public class NotesCanvas : Control, ICmdSubscriber
         DocManager.Inst.RemoveSubscriber(this);
         _renderViewSubscription?.Dispose();
         _renderViewSubscription = null;
-        if (ViewModel != null) ViewModel.RequestInvalidateVisual -= InvalidateVisual;
+        BindEditor(null);
     }
 
     #endregion
@@ -498,6 +523,55 @@ public class NotesCanvas : Control, ICmdSubscriber
 
     private readonly List<SingingTarget> _singingTargets = [];
     private float[] _pitchPreviewBuffer = [];
+    private int? _trailOrigin;
+    private double _lastTrailMs;
+    private readonly LinearGradientBrush _trailFade = new()
+    {
+        StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
+        EndPoint = new RelativePoint(1, 0, RelativeUnit.Relative),
+        GradientStops =
+        {
+            new GradientStop(Avalonia.Media.Colors.Transparent, 0),
+            new GradientStop(Color.FromArgb(54, 255, 255, 255), 0.4),
+            new GradientStop(Color.FromArgb(175, 255, 255, 255), 0.78),
+            new GradientStop(Avalonia.Media.Colors.White, 1)
+        }
+    };
+
+    /// <summary>以实际播放时间确定拖尾，使用工程绝对刻度。循环与跳转不补画未播放的部分。</summary>
+    private (int Start, int Head, double Width) PitchTrailWindow(PianoRollViewModel vm)
+    {
+        const double durationMs = 260;
+        if (!vm.IsPlaying || vm.IsWaitingRender || vm.IsPresentationSuspended || Preferences.Default.ReduceAnimations || TickWidth <= 0)
+        {
+            _trailOrigin = null;
+            return default;
+        }
+        int head = vm.PlayPosTick;
+        TimeAxis axis = DocManager.Inst.Project.timeAxis;
+        double ms = axis.TickPosToMsPos(head);
+        if (_trailOrigin == null || ms < _lastTrailMs || ms - _lastTrailMs > durationMs) _trailOrigin = head;
+        _lastTrailMs = ms;
+        int length = Math.Min(head - axis.MsPosToTickPos(ms - durationMs), (int)(180 / TickWidth));
+        int start = Math.Max(_trailOrigin.Value, head - length);
+        return start < head ? (start, head, length * TickWidth) : default;
+    }
+
+    /// <summary>拖尾只覆盖已划过的音高线；亮点位于插值后的播放头交点，休止时不显示。</summary>
+    private void DrawPitchTrail(DrawingContext context, StreamGeometry geometry, Point? tip, double x, double width)
+    {
+        using (context.PushOpacityMask(_trailFade, new Rect(x - width, 0, width, Bounds.Height)))
+        {
+            using (context.PushOpacity(0.30))
+                context.DrawGeometry(null, ThemeResources.GetPen("Sem.Color.Primary", 8), geometry);
+            context.DrawGeometry(null, ThemeResources.GetPen("Sem.Color.Primary", 2.6), geometry);
+        }
+        if (tip is not { } point) return;
+        IBrush primary = ThemeResources.GetBrush("Sem.Color.Primary");
+        using (context.PushOpacity(0.24)) context.DrawEllipse(primary, null, point, 7, 7);
+        context.DrawEllipse(primary, null, point, 4, 4);
+        context.DrawEllipse(ThemeResources.GetBrush("Sem.Color.OnPrimary"), null, point, 2.3, 2.3);
+    }
 
     /// <summary>
     /// 绘制最终音高曲线
@@ -515,12 +589,17 @@ public class NotesCanvas : Control, ICmdSubscriber
         StreamGeometry primaryGeometry = new();
         bool hasOutline = false;
         bool hasPrimary = false;
+        var trail = PitchTrailWindow(ViewModel);
+        StreamGeometry? trailGeometry = trail.Width > 0 && trail.Start < rightTick && trail.Head > leftTick ? new() : null;
+        bool hasTrail = false;
+        Point? trailTip = null;
         lock (Part)
         {
             UMaskedCurve? pito = isPitchPen ? Part.maskedCurves.Find(curve => curve.abbr == "pito") : null;
             var preview = new ClassicPitchPreview(DocManager.Inst.Project, Part);
             using StreamGeometryContext outlineContext = outlineGeometry.Open();
             using StreamGeometryContext primaryContext = primaryGeometry.Open();
+            using StreamGeometryContext? trailContext = trailGeometry?.Open();
             foreach (RenderPhrase phrase in Part.renderPhrases)
             {
                 if (phrase.position - phrase.leading > rightTick || phrase.end < leftTick)
@@ -541,6 +620,17 @@ public class NotesCanvas : Control, ICmdSubscriber
                 var samples = preview.Read(phrase, startIdx, endIdx, ref _pitchPreviewBuffer);
                 int firstTick = pitchStart + startIdx * RenderPitchSampleInterval;
                 int lastTick = pitchStart + (endIdx - 1) * RenderPitchSampleInterval;
+                // 共享已读出的实时音高样本和边界插值，每个乐句独立起笔。
+                if (trailContext != null)
+                {
+                    int start = Math.Max(phrase.position, Math.Max(firstTick, trail.Start));
+                    int end = Math.Min(lastTick, trail.Head);
+                    if (AppendSegment(trailContext, start, end))
+                    {
+                        hasTrail = true;
+                        if (end == trail.Head) trailTip = SamplePoint(end);
+                    }
+                }
                 int cursor = firstTick;
                 if (pito != null)
                 {
@@ -610,6 +700,8 @@ public class NotesCanvas : Control, ICmdSubscriber
         {
             context.DrawGeometry(null, ThemeResources.GetPen("Sem.Color.OnPrimaryContainer", 2), primaryGeometry);
         }
+        if (hasTrail && trailGeometry != null)
+            DrawPitchTrail(context, trailGeometry, trailTip, (trail.Head - TickOffset) * TickWidth, trail.Width);
     }
 
     /// <summary>
@@ -1171,6 +1263,10 @@ public class NotesCanvas : Control, ICmdSubscriber
     {
         switch (cmd)
         {
+            case SeekPlayPosTickNotification:
+                _trailOrigin = null;
+                InvalidateVisual();
+                break;
             case NoteCommand:
             case PartCommand:
             case TrackCommand:

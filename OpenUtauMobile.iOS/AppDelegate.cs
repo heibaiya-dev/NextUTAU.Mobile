@@ -18,6 +18,7 @@ using OpenUtauMobile.Helpers;
 using OpenUtauMobile.iOS.Services.Audio;
 using OpenUtauMobile.Services;
 using OpenUtauMobile.Services.Graphics;
+using OpenUtauMobile.Services.Hotfixes;
 using OpenUtauMobile.Services.Platform;
 using OpenUtauMobile.iOS.Services.Graphics;
 using OpenUtauMobile.iOS.Services.Platform;
@@ -57,6 +58,10 @@ public partial class AppDelegate : AvaloniaAppDelegate<App>
                 if (appBuilder.Instance?.TryGetFeature<IActivatableLifetime>() is { } lifetime)
                 {
                     lifetime.Activated += OnAppActivated;
+                    // 激活和挂起只驱动内置策略检查，不启动后台任务或更新应用包。
+                    lifetime.Activated += (_, _) => HotfixService.SetForeground(true);
+                    lifetime.Deactivated += (_, _) => HotfixService.SetForeground(false);
+                    HotfixService.SetForeground(UIApplication.SharedApplication.ApplicationState == UIApplicationState.Active);
                 }
             })
             .UseReactiveUI(_ =>

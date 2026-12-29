@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using OpenUtau.Core.Format;
 using OpenUtau.Core.Ustx;
+using OpenUtauMobile.Services.Projects;
 
 namespace OpenUtauMobile.Services.Tracks;
 
@@ -29,6 +30,7 @@ public static class TrackImportService
                 {
                     throw new InvalidDataException("Invalid source track index.");
                 }
+                ProjectAudio.RelinkMissing(project, path);
                 // 来源读取在后台执行，等音频加载终止后再展示确认页，避免遗漏晚到的解码失败。
                 List<UWavePart> missingAudio = [];
                 foreach (UWavePart part in project.parts.OfType<UWavePart>())

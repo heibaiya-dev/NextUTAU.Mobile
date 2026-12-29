@@ -2,7 +2,10 @@ using System;
 using System.Reactive.Disposables;
 using System.Reactive.Linq;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
+using NextUtau.PerformanceUI;
+using OpenUtau.Core.DiffSinger;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
@@ -44,6 +47,24 @@ public partial class EditorView : UserControl
     private enum Workspace { Split, Tracks, Piano, Mixer }
     private Workspace _workspace = Workspace.Split;
     private Workspace _beforeMixer = Workspace.Split;
+
+    /// <summary>只刷新已提交的档位。拖动预览时不打断编辑器布局。</summary>
+    private void RefreshPerformanceSchedule(int _)
+    {
+        ScheduleTitle.Text = PerformanceDialog.ScheduleTitle;
+        ScheduleLevel.Text = PerformanceDialog.CurrentLevel;
+        ToolTip.SetTip(PerformanceScheduleButton, PerformanceDialog.Summary);
+        AutomationProperties.SetName(PerformanceScheduleButton, PerformanceDialog.Summary);
+    }
+
+    /// <summary>共用设置页的性能弹窗，关闭后恢复编辑快捷键。</summary>
+    private async void OpenPerformanceSchedule(object? sender, RoutedEventArgs e)
+    {
+        EditorModePicker.CloseOpenPicker();
+        _input.CancelEditorInput();
+        await PerformanceDialog.ShowAsync(startup: false);
+        if (this.IsAttachedToVisualTree()) _input.QueueEditorFocusRepair();
+    }
 
     /// <summary>只改变工作区可见性，切换视图不重建工程、不清空选区。</summary>
     private void OnWorkspaceClick(object? sender, RoutedEventArgs e)
@@ -150,11 +171,14 @@ public partial class EditorView : UserControl
         PhonemeParamPanel.RequestMagnifierClose += OnMagnifierClose;
         AttachedToVisualTree += (_, _) =>
         {
+            RefreshPerformanceSchedule(PerformanceProfile.Level);
+            PerformanceProfile.Changed += RefreshPerformanceSchedule;
             if (DataContext is EditorViewModel vm) BindViewModel(vm);
             InitializeResponsiveLayout();
         };
         DetachedFromVisualTree += (_, _) =>
         {
+            PerformanceProfile.Changed -= RefreshPerformanceSchedule;
             EditorModePicker.CloseOpenPicker();
             // 临时离开页面不销毁编辑状态，但旧视图不能继续订阅编辑器或放大镜事件。
             _viewModelSubscription?.Dispose();
@@ -364,8 +388,10 @@ public partial class EditorView : UserControl
         double width = Bounds.Width;
         bool wide = _isLandscape && width >= 640;
         StudioHeader.Classes.Set("compact", width < 680);
-        StudioHeader.Classes.Set("medium", width is >= 398 and < 680);
-        StudioTitle.IsVisible = width >= 920;
+        StudioHeader.Classes.Set("medium", width is >= 460 and < 680);
+        ScheduleIcon.IsVisible = width >= 540;
+        StudioAgentTitle.IsVisible = width >= 410;
+        StudioTitle.IsVisible = width >= 980;
         BeatButton.IsVisible = wide ? width >= 760 : width >= 410;
         KeyButton.IsVisible = wide ? width >= 850 : width >= 490;
         LandscapeTransportHost.IsVisible = wide;

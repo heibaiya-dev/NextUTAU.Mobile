@@ -2,6 +2,7 @@
     xmlns="https://github.com/avaloniaui"
     xmlns:foundation="clr-namespace:OpenUtauMobile.Themes.OpenUtauMobile.Tokens.Foundation"
     xmlns:semantic="clr-namespace:OpenUtauMobile.Themes.OpenUtauMobile.Tokens.Semantic"
+    xmlns:icons="https://github.com/MahApps/IconPacks.Avalonia"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
@@ -11,7 +12,7 @@
     x:Class="OpenUtauMobile.Controls.PhonemeEditPopup"
     d:DataContext="{d:DesignInstance Type=vm:PhonemeEditViewModel, IsDesignTimeCreatable=False}"
     x:DataType="vm:PhonemeEditViewModel"
-    Classes="PopupDialogRoot DialogHeightCompact">
+    Classes="PopupDialogRoot DialogHeightList">
     <dialogs:DialogShell CloseCommand="{Binding CancelCommand}" Header="{DynamicResource PhonemeEdit.Title}">
         <dialogs:DialogShell.Footer>
             <dialogs:DialogActionRow>
@@ -29,54 +30,72 @@
                     Content="{DynamicResource Common.Confirm}" />
             </dialogs:DialogActionRow>
         </dialogs:DialogShell.Footer>
-        <DockPanel>
-            <!-- 标题栏 -->
-            <!-- 内容区域 -->
-            <Border DockPanel.Dock="Top" Classes="DialogBodyBorder">
-                <StackPanel Spacing="{x:Static foundation:LayoutTokens.SpaceSM}">
-                    <!-- 当前音素信息与恢复默认操作 -->
-                    <Grid ColumnDefinitions="*,Auto" VerticalAlignment="Center">
-                        <StackPanel
-                            Grid.Column="0"
-                            Orientation="Vertical"
-                            Spacing="{x:Static foundation:LayoutTokens.SpaceXS}">
-                            <TextBlock
-                                Text="{Binding CurrentPhonemeInfo}"
-                                FontSize="13"
-                                FontWeight="SemiBold"
-                                Foreground="{DynamicResource Sem.Color.OnSurface}" />
-                            <TextBlock
-                                Text="{Binding RawPhonemeHint}"
-                                FontSize="11"
-                                Foreground="{DynamicResource Sem.Color.OnSurfaceVariant}" />
-                        </StackPanel>
-                        <Button
-                            Grid.Column="1"
-                            Command="{Binding ResetCommand}"
-                            Classes="Secondary"
-                            FontSize="12"
-                            VerticalAlignment="Center"
-                            Content="{DynamicResource PhonemeEdit.Reset}"  Padding="8,4" />
-                    </Grid>
-                    <!-- 音素别名输入框 -->
-                    <TextBox
-                        x:Name="PhonemeAliasInput"
-                        Text="{Binding CurrentAlias}"
-                        PlaceholderText="{DynamicResource PhonemeEdit.Watermark}"
-                        CornerRadius="{x:Static foundation:ShapeTokens.CornerM}"
-                        FontSize="14"
-                        BorderThickness="1"  Padding="12,8" />
-                    <Button x:Name="ViewPhonemeError"
-                            Classes="text"
-                            IsVisible="{Binding HasError}"
-                            Command="{Binding ViewErrorCommand}"
+        <Border Classes="DialogBodyBorder">
+            <Grid RowDefinitions="Auto,*" RowSpacing="{x:Static foundation:LayoutTokens.SpaceS}">
+                <!-- 固定别名输入框；“全部”仅解除筛选，不清空草稿。 -->
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{x:Static foundation:LayoutTokens.SpaceS}">
+                    <TextBox x:Name="PhonemeAliasInput" Text="{Binding CurrentAlias, Mode=TwoWay}"
+                             PlaceholderText="{DynamicResource PhonemeEdit.Watermark}"
+                             AutomationProperties.Name="{DynamicResource Desktop.Alias}"
+                             TextInputOptions.AutoCapitalization="False"
+                             CornerRadius="{x:Static foundation:ShapeTokens.CornerM}"
+                             MinHeight="{x:Static semantic:InteractionTokens.TouchTarget}"
+                             FontSize="14" BorderThickness="1" Padding="8,8,12,8">
+                        <TextBox.InnerLeftContent>
+                            <icons:PackIconPhosphorIcons Kind="MagnifyingGlass" Margin="12,0,0,0"
+                                Width="{x:Static semantic:IconTokens.Compact}" Height="{x:Static semantic:IconTokens.Compact}"
+                                VerticalAlignment="Center" Foreground="{DynamicResource Sem.Color.OnSurfaceVariant}" />
+                        </TextBox.InnerLeftContent>
+                    </TextBox>
+                    <Button Grid.Column="1" Classes="text" Click="OnShowAll"
+                            MinWidth="{x:Static semantic:InteractionTokens.TouchTarget}"
                             MinHeight="{x:Static semantic:InteractionTokens.TouchTarget}"
-                            AutomationProperties.Name="{DynamicResource PhonemeEdit.ViewError}">
-                        <TextBlock Text="{DynamicResource PhonemeEdit.ViewError}"
-                                   TextWrapping="Wrap" LineHeight="20" LetterSpacing="0.1" />
-                    </Button>
-                </StackPanel>
-            </Border>
-        </DockPanel>
+                            Content="{DynamicResource SingerManagement.FilterAll}" />
+                </Grid>
+                <!-- 软键盘压缩可用高度时，说明与操作也可随候选滚动。 -->
+                <ScrollViewer x:Name="AliasScroll" Grid.Row="1" HorizontalScrollBarVisibility="Disabled"
+                              VerticalScrollBarVisibility="Auto">
+                    <Grid RowDefinitions="Auto,Auto" RowSpacing="{x:Static foundation:LayoutTokens.SpaceS}">
+                        <!-- 当前音素信息、错误详情和恢复默认操作 -->
+                        <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="{x:Static foundation:LayoutTokens.SpaceXS}">
+                            <StackPanel VerticalAlignment="Center" Spacing="{x:Static foundation:LayoutTokens.SpaceXS}">
+                                <TextBlock Text="{Binding CurrentPhonemeInfo}" TextWrapping="Wrap"
+                                           FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource Sem.Color.OnSurface}" />
+                                <TextBlock Text="{Binding RawPhonemeHint}" TextWrapping="Wrap"
+                                           FontSize="11" Foreground="{DynamicResource Sem.Color.OnSurfaceVariant}" />
+                            </StackPanel>
+                            <Button x:Name="ViewPhonemeError" Grid.Column="1" Classes="icon"
+                                    IsVisible="{Binding HasError}" Command="{Binding ViewErrorCommand}"
+                                    ToolTip.Tip="{DynamicResource PhonemeEdit.ViewError}"
+                                    AutomationProperties.Name="{DynamicResource PhonemeEdit.ViewError}">
+                                <icons:PackIconPhosphorIcons Kind="WarningCircle" Foreground="{DynamicResource Sem.Color.Error}"
+                                    Width="{x:Static semantic:IconTokens.Standard}" Height="{x:Static semantic:IconTokens.Standard}" />
+                            </Button>
+                            <Button Grid.Column="2" Command="{Binding ResetCommand}" Classes="Secondary"
+                                    MinHeight="{x:Static semantic:InteractionTokens.TouchTarget}"
+                                    FontSize="12" VerticalAlignment="Center" Padding="8,4"
+                                    Content="{DynamicResource PhonemeEdit.Reset}" />
+                        </Grid>
+                        <!-- 虚拟化候选行；使用按钮的点击事件，滑动浏览不写入草稿。 -->
+                        <ItemsControl x:Name="AliasItems" Grid.Row="1">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="x:String">
+                                    <Button Classes="text" Click="OnAliasClick" Padding="8,4"
+                                            HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                                            MinHeight="{x:Static semantic:InteractionTokens.TouchTarget}">
+                                        <TextBlock Text="{Binding}" TextWrapping="Wrap" Foreground="{DynamicResource Sem.Color.OnSurface}" />
+                                    </Button>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <TextBlock x:Name="AliasStatus" Grid.Row="1" TextAlignment="Center" TextWrapping="Wrap"
+                                   IsHitTestVisible="False" Foreground="{DynamicResource Sem.Color.OnSurfaceVariant}" />
+                    </Grid>
+                </ScrollViewer>
+            </Grid>
+        </Border>
     </dialogs:DialogShell>
 </UserControl>

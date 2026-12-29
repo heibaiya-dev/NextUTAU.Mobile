@@ -5,6 +5,7 @@ using System.Linq;
 using System.Reactive;
 using OpenUtau.Core.Ustx;
 using OpenUtauMobile.Helpers;
+using OpenUtauMobile.Services.Projects;
 using OpenUtauMobile.Services.Tracks;
 using ReactiveUI;
 
@@ -87,7 +88,12 @@ public sealed class ImportTracksViewModel : PopupViewModelBase
             // 这里只筛选尚未提交的来源数据；追加、表达式合并和时间设置全部由 Core 负责。
             List<UTrack> tracks = selected.Select(track => project.tracks[track.Selection.TrackIndex]).ToList();
             List<UPart> parts = project.parts.Where(part => indices.ContainsKey(part.trackNo)).ToList();
-            foreach (UPart part in parts) part.trackNo = indices[part.trackNo];
+            for (int i = 0; i < parts.Count; i++)
+            {
+                if (parts[i] is UWavePart wave)
+                    parts[i] = ProjectAudio.PrepareForImport(wave, source.Source.IsAudioMissing(wave));
+                parts[i].trackNo = indices[parts[i].trackNo];
+            }
             for (int index = 0; index < tracks.Count; index++) tracks[index].TrackNo = index;
             project.tracks = tracks;
             project.parts = parts;
@@ -176,7 +182,7 @@ public sealed class ImportTrackViewModel : ReactiveObject
         foreach (UWavePart part in parts.OfType<UWavePart>())
         {
             if (selection.Source.IsAudioMissing(part))
-                warnings.Add(string.Format(L.S("ImportTracks.MissingAudio"), part.FilePath));
+                warnings.Add(string.Format(L.S("ImportTracks.MissingAudio"), part.name));
             else if (part.Peaks is { IsCompleted: true } peaks &&
                 (!peaks.IsCompletedSuccessfully || peaks.Result == null && part.Samples == null))
                 warnings.Add(string.Format(L.S("ImportTracks.UnreadableAudio"), part.FilePath));

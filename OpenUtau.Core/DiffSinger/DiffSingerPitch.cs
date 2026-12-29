@@ -28,7 +28,10 @@ namespace OpenUtau.Core.DiffSinger
 
         public float FrameMs => frameMs;
 
-        public DsPitch(string rootPath)
+        public DsPitch(string rootPath) : this(rootPath, PerformanceProfile.CurrentBudget) { }
+
+        /// <summary>编码器和音高模型共用取用预测器时的预算。</summary>
+        internal DsPitch(string rootPath, PerformanceProfile.SessionBudget budget)
         {
             this.rootPath = rootPath;
             var dsconfigPath = Path.Combine(rootPath, "dsconfig.yaml");
@@ -69,9 +72,10 @@ namespace OpenUtau.Core.DiffSinger
             frameMs = 1000f * dsConfig.hop_size / dsConfig.sample_rate;
             //Load g2p
             g2p = LoadG2p(rootPath);
-            linguisticModel = DiffSingerInference.Load(linguisticModelPath, out linguisticHash);
+            linguisticModel = DiffSingerInference.Load(linguisticModelPath, out linguisticHash,
+                DiffSingerInference.Workload.Linguistic, budget: budget);
             try {
-                pitchModel = Onnx.getInferenceSession(pitchModelPath);
+                pitchModel = DiffSingerInference.CreateSession(pitchModelPath, DiffSingerInference.Workload.Predictor, budget: budget);
             } catch {
                 linguisticModel.Dispose();
                 throw;
@@ -288,7 +292,7 @@ namespace OpenUtau.Core.DiffSinger
             if (pitchStepsOverride.HasValue) {
                 AddPitchSamplingInputs(pitchInputs, pitchStepsOverride.Value);
             } else {
-                var steps = Preferences.Default.DiffSingerStepsPitch;
+                var steps = DiffSingerInference.SamplingSteps(Preferences.Default.DiffSingerStepsPitch);
                 AddPitchSamplingInputs(pitchInputs, steps);
             }
 

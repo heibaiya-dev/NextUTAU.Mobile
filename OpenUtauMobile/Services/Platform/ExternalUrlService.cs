@@ -1,5 +1,6 @@
 using System;
 using System.Threading.Tasks;
+using OpenUtauMobile.Services.Hotfixes;
 
 namespace OpenUtauMobile.Services.Platform;
 
@@ -19,6 +20,12 @@ public static class ExternalUrlService
             (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
         {
             return Task.FromResult(ExternalUrlLaunchResult.Failed("Only HTTP and HTTPS URLs are supported."));
+        }
+
+        // 仅在签名修复有效时收紧外链策略，不改写链接或更改用户偏好。
+        if (HotfixService.Current.Plan.HttpsLinks && (uri.Scheme != Uri.UriSchemeHttps || uri.UserInfo.Length != 0))
+        {
+            return Task.FromResult(ExternalUrlLaunchResult.Failed("Only HTTPS links without credentials are allowed."));
         }
 
         IExternalUrlLauncher? launcher = ServiceHub.ExternalUrlLauncher;

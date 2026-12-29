@@ -20,7 +20,11 @@ namespace OpenUtau.Core.DiffSinger {
         public string mel_scale => config.mel_scale;
         public bool pitch_controllable => config.pitch_controllable;
 
-        public DsVocoder(string location) {
+        public DsVocoder(string location) : this(location, PerformanceProfile.CurrentBudget) { }
+
+        /// <summary>声码器与同一乐句的声学模型共用预算。</summary>
+        internal DsVocoder(string location, PerformanceProfile.SessionBudget budget)
+        {
             string modelPath;
             try {
                 Location = location;
@@ -47,7 +51,7 @@ namespace OpenUtau.Core.DiffSinger {
                     true,
                     new string[] { Path.GetFileName(location), "https://github.com/xunmengshe/OpenUtau/wiki/Vocoders" });
             }
-            session = DiffSingerInference.Load(modelPath, out hash);
+            session = DiffSingerInference.Load(modelPath, out hash, budget: budget);
         }
 
         public float frameMs() {

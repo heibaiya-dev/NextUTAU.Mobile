@@ -144,7 +144,7 @@ namespace OpenUtau.Core.DiffSinger {
                     using var dmlScope = Onnx.EnterDmlScope();
                     // Take the reference inside SessionLock so a concurrent FreeMemory cannot dispose it first.
                     lock (singer.SessionLock) {
-                        varianceResult = singer.getVariancePredictor().Process(phrase);
+                        varianceResult = singer.GetVariancePredictorLocked()!.Process(phrase);
                     }
                     if (varianceResult.energy != null) {
                         energy = ComputeVarianceCurve(

@@ -2,7 +2,6 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using K4os.Hash.xxHash;
 using Serilog;
 using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
@@ -37,17 +36,32 @@ namespace OpenUtau.Core.DiffSinger
         public virtual string GetLangCode()=>String.Empty;//The language code of the language the phonemizer is made for
 
         private bool _singerLoaded;
+        private readonly object modelGate = new();
 
         public override void SetSinger(USinger singer) {
-            if (_singerLoaded && singer == this.singer && localDsGeneration == globalDsGeneration) return;
-            try {
-                localDsGeneration = globalDsGeneration;
-                _singerLoaded = _executeSetSinger(singer);
-                SetupYamlWatcher(rootPath);
-            } catch {
-                _singerLoaded = false;
-                throw;
+            lock (modelGate) {
+                if (_singerLoaded && singer == this.singer && localDsGeneration == globalDsGeneration) return;
+                try {
+                    ReleaseModels();
+                    localDsGeneration = globalDsGeneration;
+                    _singerLoaded = _executeSetSinger(singer);
+                    SetupYamlWatcher(rootPath);
+                } catch {
+                    _singerLoaded = false;
+                    ReleaseModels();
+                    throw;
+                }
             }
+        }
+
+        /// <summary>仅在本音素器没有推理时调用。换库和第二个模型加载失败都要回收已创建的 CPU 会话。</summary>
+        private void ReleaseModels() {
+            var linguistic = linguisticModel;
+            var duration = durationModel;
+            linguisticModel = durationModel = null!;
+            speakerEmbedManager = null!;
+            try { duration?.Dispose(); }
+            finally { linguistic?.Dispose(); }
         }
 
         private void SetupYamlWatcher(string directory) {
@@ -129,18 +143,16 @@ namespace OpenUtau.Core.DiffSinger
             //Load models
             var linguisticModelPath = Path.Join(rootPath, dsConfig.linguistic);
             try {
-                var linguisticModelBytes = File.ReadAllBytes(linguisticModelPath);
-                linguisticHash = XXH64.DigestOf(linguisticModelBytes);
-                linguisticModel = new InferenceSession(linguisticModelBytes);
+                linguisticModel = DiffSingerInference.Load(linguisticModelPath, out linguisticHash,
+                    DiffSingerInference.Workload.Linguistic, cpuOnly: true);
             } catch (Exception e) {
                 Log.Error(e, $"failed to load linguistic model from {linguisticModelPath}");
                 throw new Exception($"Failed to load {linguisticModelPath}", e);
             }
             var durationModelPath = Path.Join(rootPath, dsConfig.dur);
             try {
-                var durationModelBytes = File.ReadAllBytes(durationModelPath);
-                durationHash = XXH64.DigestOf(durationModelBytes);
-                durationModel = new InferenceSession(durationModelBytes);
+                durationModel = DiffSingerInference.Load(durationModelPath, out durationHash,
+                    DiffSingerInference.Workload.Predictor, cpuOnly: true);
             } catch (Exception e) {
                 Log.Error(e, $"failed to load duration model from {durationModelPath}");
                 throw new Exception($"Failed to load {durationModelPath}", e);
@@ -365,6 +377,14 @@ namespace OpenUtau.Core.DiffSinger
         /// then aligns the predicted durations to the note grid.
         /// </summary>
         protected override void ProcessPart(Note[][] phrase) {
+            lock (modelGate) {
+                if (!_singerLoaded) throw new InvalidOperationException("DiffSinger phonemizer models are not loaded.");
+                ProcessLoadedPart(phrase);
+            }
+        }
+
+        /// <summary>整个乐句使用同一对模型，原生输出释放后才允许换库。</summary>
+        private void ProcessLoadedPart(Note[][] phrase) {
             float padding = 500f;//Padding time for consonants at the beginning of a sentence, ms
             float frameMs = dsConfig.frameMs();
             var startMs = timeAxis.TickPosToMsPos(phrase[0][0].position) - padding;

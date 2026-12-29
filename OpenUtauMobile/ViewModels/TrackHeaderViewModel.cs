@@ -189,7 +189,7 @@ public class TrackHeaderViewModel : ViewModelBase, IDisposable
     private void ApplySinger(UProject project, USinger singer, Phonemizer? phonemizer, string renderer)
     {
         Stopwatch commit = Stopwatch.StartNew();
-        DocManager.Inst.StartUndoGroup("切换歌手");
+        DocManager.Inst.StartUndoGroup("切换歌手", deferValidate: true);
         try
         {
             Log.Information("正在为轨道 {TrackName} 选择歌手 {SingerName}", TrackName, singer.Name);
@@ -198,6 +198,7 @@ public class TrackHeaderViewModel : ViewModelBase, IDisposable
             // 切音素器
             if (phonemizer != null)
                 DocManager.Inst.ExecuteCmd(new TrackChangePhonemizerCommand(project, _track, phonemizer));
+            SingerPhonemizers.RepairOverrides(project, _track);
 
             // 切渲染器
             if (!singer.Found) // 默认渲染器
@@ -232,18 +233,29 @@ public class TrackHeaderViewModel : ViewModelBase, IDisposable
     {
         if (DocManager.Inst.HasOpenUndoGroup) return;
         TrackPreparationOwner owner = new(DocManager.Inst.Project, _track);
-        Phonemizer? phonemizer = await TrackHeaderService.Inst.PickPhonemizerAsync(_track.Phonemizer?.Id, anchor);
+        Phonemizer? phonemizer = await TrackHeaderService.Inst.PickPhonemizerAsync(_track.Phonemizer?.Id, anchor, _track.Singer);
         if (!_disposed && owner.IsCurrent && phonemizer != null) SetPhonemizer(phonemizer);
     }
 
     public void SetPhonemizer(Phonemizer phonemizer)
     {
-        if (!DocManager.Inst.Project.tracks.Contains(_track) || DocManager.Inst.HasOpenUndoGroup || _track.Phonemizer?.Id == phonemizer.Id) return;
+        UProject project = DocManager.Inst.Project;
+        if (!project.tracks.Contains(_track) || DocManager.Inst.HasOpenUndoGroup || _track.Phonemizer?.Id == phonemizer.Id ||
+            !SingerPhonemizers.Supports(_track.Singer, phonemizer.GetType())) return;
         Log.Information("正在为轨道 {TrackName} 选择音素器 {PhonemizerName}", TrackName, phonemizer.Name);
 
-        DocManager.Inst.StartUndoGroup("切换音素器");
-        DocManager.Inst.ExecuteCmd(new TrackChangePhonemizerCommand(DocManager.Inst.Project, _track, phonemizer));
-        DocManager.Inst.EndUndoGroup();
+        DocManager.Inst.StartUndoGroup("切换音素器", deferValidate: true);
+        try
+        {
+            DocManager.Inst.ExecuteCmd(new TrackChangePhonemizerCommand(project, _track, phonemizer));
+            SingerPhonemizers.RepairOverrides(project, _track);
+        }
+        catch
+        {
+            DocManager.Inst.RollBackUndoGroup();
+            throw;
+        }
+        finally { if (DocManager.Inst.HasOpenUndoGroup) DocManager.Inst.EndUndoGroup(); }
         string? name = phonemizer.Id;
         if (string.IsNullOrEmpty(name))
         {

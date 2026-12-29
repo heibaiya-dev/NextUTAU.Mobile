@@ -12,8 +12,10 @@ using Avalonia;
 using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.Threading;
+using NextUtau.PerformanceUI;
 using OpenUtau.Audio;
 using OpenUtau.Core;
+using OpenUtau.Core.DiffSinger;
 using OpenUtau.Core.Ustx;
 using OpenUtau.Core.Util;
 using OpenUtauMobile.Audio;
@@ -612,6 +614,12 @@ public partial class SettingsViewModel : NavigateViewModelBase, IDisposable
     [Reactive] public bool RememberVsqx { get; set; }
 
     // ── Render & Performance ────────────────────────────────────────
+    /// <summary>设置页只显示已生效的档位，不跟随弹窗中的拖动草稿。</summary>
+    public string PerformanceSummary => PerformanceDialog.Summary;
+
+    /// <summary>重新打开性能选择器，取消时保留原档位。</summary>
+    public ReactiveCommand<Unit, Unit> AdjustPerformanceCommand { get; }
+
     /// <summary>是否显示全局性能监视悬浮层。</summary>
     [Reactive]
     public bool PerformanceMonitorEnabled { get; set; }
@@ -744,6 +752,12 @@ public partial class SettingsViewModel : NavigateViewModelBase, IDisposable
         BackCommand = ReactiveCommand.Create(() => Navigator.NavigateBack(this));
         ToggleNavCommand = ReactiveCommand.Create(OnToggleNav);
         SelectCategoryCommand = ReactiveCommand.Create<SettingsCategory>(OnSelectCategory);
+        AdjustPerformanceCommand = ReactiveCommand.CreateFromTask(async () =>
+        {
+            if (disposed) return;
+            await PerformanceDialog.ShowAsync(startup: false);
+            if (!disposed) this.RaisePropertyChanged(nameof(PerformanceSummary));
+        });
     }
 
     /// <summary>页面显示后启动一次初始化；重复挂载复用任务，返回不等待后台探测。</summary>
@@ -935,6 +949,7 @@ public partial class SettingsViewModel : NavigateViewModelBase, IDisposable
                 Preferences.Default.Language = opt.Code;
                 Preferences.Save();
                 this.RaisePropertyChanged(nameof(MergePhrasesIntervalText));
+                this.RaisePropertyChanged(nameof(PerformanceSummary));
             })
             .DisposeWith(_disposables);
     }
@@ -1444,6 +1459,37 @@ public partial class SettingsViewModel : NavigateViewModelBase, IDisposable
             .DisposeWith(_disposables);
     }
 
+    private DispatcherTimer? _varianceRefresh;
+
+    /// <summary>只重建接入方差预测的乐句快照，不重跑音素器，也不清理磁盘缓存。</summary>
+    private void RefreshVariancePhrases()
+    {
+        if (_varianceRefresh?.IsEnabled != true) return;
+        _varianceRefresh.Stop();
+        if (DocManager.Inst.Project is not { } project) return;
+        bool changed = false;
+        lock (project)
+        {
+            foreach (UVoicePart part in project.parts.OfType<UVoicePart>())
+            {
+                // 仍在等待音素的分片会在结果返回时自行读取新设置。
+                if (!part.PhonemesUpToDate) continue;
+                UTrack track = project.tracks[part.trackNo];
+                if (track.RendererSettings.Renderer is not DiffSingerRenderer || !DiffSingerRenderer.UsesVariance(track.Singer)) continue;
+                part.Validate(new ValidateOptions
+                {
+                    Part = part, SkipTiming = true, SkipPhonemizer = true, SkipPhoneme = true
+                }, project, track);
+                changed = true;
+            }
+        }
+        // 播放中的槽位仍按原乐句键等待采样，不用新键的预渲染取消旧任务。
+        if (changed && !PlaybackManager.Inst.PlayingMaster && !PlaybackManager.Inst.StartingToPlay)
+        {
+            DocManager.Inst.ExecuteCmd(new PreRenderNotification());
+        }
+    }
+
     /// <summary>初始化渲染性能设置及变更订阅。</summary>
     private void InitializeRenderingSettings()
     {
@@ -1510,6 +1556,14 @@ public partial class SettingsViewModel : NavigateViewModelBase, IDisposable
             {
                 Preferences.Default.DiffSingerStepsVariance = value;
                 Preferences.Save();
+                // 连续拖动只刷新最后一次，离开设置页时立即提交仍在等待的刷新。
+                if (_varianceRefresh == null)
+                {
+                    _varianceRefresh = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+                    _varianceRefresh.Tick += (_, _) => RefreshVariancePhrases();
+                }
+                _varianceRefresh.Stop();
+                _varianceRefresh.Start();
             })
             .DisposeWith(_disposables);
         this.WhenAnyValue(x => x.DiffSingerStepsPitch)
@@ -1901,6 +1955,7 @@ public partial class SettingsViewModel : NavigateViewModelBase, IDisposable
         disposed = true;
         ++_cacheSizeRefreshVersion;
         _disposables.Dispose();
+        RefreshVariancePhrases();
         GC.SuppressFinalize(this);
     }
 

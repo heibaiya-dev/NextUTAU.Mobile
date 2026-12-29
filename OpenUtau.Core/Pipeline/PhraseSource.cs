@@ -517,7 +517,7 @@ namespace OpenUtau.Core.Pipeline {
                     .Where(d => d.type is UExpressionType.Numerical or UExpressionType.Options)
                     .ToList();
                 MaskedCurves = part.maskedCurves
-                    .Where(c => !Editing.PitchTakes.IsVersion(c) && !Editing.SingingStore.Owns(c))
+                    .Where(c => !Editing.PitchTakes.IsVersion(c) && !Editing.SingingStore.Owns(c) && !Editing.ClassicLivePitch.IsControl(c))
                     .GroupBy(c => c.abbr)
                     .ToDictionary(g => g.Key, g => g.First().runs.Select(r => r.Clone()).ToArray());
                 DrivablePhonemeExpressions = graphExpressions

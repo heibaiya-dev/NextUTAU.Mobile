@@ -64,6 +64,7 @@ public sealed class PhonemizerPickerViewModel : PopupViewModelBase, IDisposable
             ? NotePhonemizerResolver.Resolve(request.CurrentName)
             : PhonemizerFactory.Get(request.CurrentName ?? string.Empty);
         Groups = [.. factories
+            .Where(factory => SingerPhonemizers.Supports(request.Singer, factory.type))
             .GroupBy(factory => factory.language ?? string.Empty, StringComparer.OrdinalIgnoreCase)
             .OrderBy(group => group.Key, StringComparer.OrdinalIgnoreCase)
             .Select(group => new PhonemizerLanguageItem(LanguageLabel(group.Key),

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Specialized;
 using System.Linq;
 using System.Reflection;
 using Avalonia;
@@ -7,6 +8,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using OpenUtauMobile.Services.Dialogs;
+using OpenUtauMobile.Services.Hotfixes;
 using OpenUtauMobile.ViewModels;
 using OpenUtauMobile.Views.Tokens;
 
@@ -73,8 +75,57 @@ public partial class HomeView : UserControl
         if (DataContext is HomeViewModel vm) await vm.OpenTemplatesAsync();
     }
 
+    private HomeViewModel? recentOwner;
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        HotfixService.Current.Changed += RefreshRecentSearch;
+        DataContextChanged += OnOwnerChanged;
+        OnOwnerChanged(this, EventArgs.Empty);
+    }
+
+    private void OnOwnerChanged(object? sender, EventArgs e)
+    {
+        if (recentOwner != null) recentOwner.RecentProjects.CollectionChanged -= OnRecentChanged;
+        recentOwner = DataContext as HomeViewModel;
+        if (recentOwner != null) recentOwner.RecentProjects.CollectionChanged += OnRecentChanged;
+        RefreshRecentSearch();
+    }
+
+    private void OnRecentChanged(object? sender, NotifyCollectionChangedEventArgs e) => RefreshRecentSearch();
+
+    private void SearchChanged(object? sender, TextChangedEventArgs e)
+    {
+        RefreshRecentSearch();
+        LibraryScroll.Offset = default;
+    }
+
+    /// <summary>只筛选路径的展示副本。撤回补丁时清空查询，立即恢复原始可观察列表。</summary>
+    private void RefreshRecentSearch()
+    {
+        bool enabled = HotfixService.Current.Plan.RecentSearch && recentOwner?.RecentProjects.Count > 0;
+        RecentSearch.IsVisible = enabled;
+        if (!enabled && !string.IsNullOrEmpty(RecentSearch.Text)) RecentSearch.Clear();
+        string query = RecentSearch.Text?.Trim() ?? string.Empty;
+        NoRecentMatches.IsVisible = false;
+        if (!enabled || query.Length == 0)
+        {
+            RecentItems.ItemsSource = recentOwner?.RecentProjects;
+            return;
+        }
+        RecentProject[] matches = [.. recentOwner!.RecentProjects.Where(item =>
+            item.Path.Contains(query, StringComparison.OrdinalIgnoreCase))];
+        RecentItems.ItemsSource = matches;
+        NoRecentMatches.IsVisible = matches.Length == 0;
+    }
+
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
+        HotfixService.Current.Changed -= RefreshRecentSearch;
+        DataContextChanged -= OnOwnerChanged;
+        if (recentOwner != null) recentOwner.RecentProjects.CollectionChanged -= OnRecentChanged;
+        recentOwner = null;
         CancelNewProjectHold();
         base.OnDetachedFromVisualTree(e);
     }

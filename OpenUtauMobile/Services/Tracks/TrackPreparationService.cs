@@ -65,7 +65,7 @@ public sealed class TrackPreparationService : ReactiveObject
         Stopwatch watch = Stopwatch.StartNew();
         Phonemizer? result = await Task.Run(() =>
         {
-            Phonemizer? prepared = TryCreate(remembered) ?? TryCreate(singer.DefaultPhonemizer);
+            Phonemizer? prepared = SingerPhonemizers.Prepare(singer, remembered);
             if (singer.Found)
             {
                 string renderer = ExternalSingerPluginService.GetDefaultRenderer(singer);
@@ -73,20 +73,8 @@ public sealed class TrackPreparationService : ReactiveObject
             }
             return prepared;
         });
-        Log.Information("轨道准备 Phonemizer：{Milliseconds:F2} ms", watch.Elapsed.TotalMilliseconds);
+        Log.Information("轨道准备 Phonemizer：{Milliseconds:F2} ms，{Phonemizer}", watch.Elapsed.TotalMilliseconds, result?.Id);
         return result;
-    }
-
-    /// <summary>兼容原有默认音素器回退，但记录构造失败。</summary>
-    private static Phonemizer? TryCreate(string? identifier)
-    {
-        if (string.IsNullOrWhiteSpace(identifier)) return null;
-        try { return PhonemizerFactory.Get(identifier)?.Create(); }
-        catch (Exception error)
-        {
-            Log.Error(error, "无法准备音素器 {Phonemizer}", identifier);
-            return null;
-        }
     }
 }
 

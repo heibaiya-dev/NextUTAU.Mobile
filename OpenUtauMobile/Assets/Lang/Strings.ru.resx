@@ -2532,6 +2532,7 @@ Applying replaces the source of this input.</value></data>
   <data name="AudioReplacement.Loading" xml:space="preserve"><value>Загрузка нового аудио…</value></data>
   <data name="AudioReplacement.Success" xml:space="preserve"><value>Аудио заменено</value></data>
   <data name="AudioReplacement.Unreadable" xml:space="preserve"><value>Не удалось прочитать аудиофайл: {0}</value></data>
+  <data name="AudioReplacement.TooShort" xml:space="preserve"><value>Новая запись слишком короткая для текущей обрезки. Исходный фрагмент сохранён без изменений.</value></data>
   <data name="AudioReplacement.ProjectChanged" xml:space="preserve"><value>Проект или фрагмент изменился. Выберите фрагмент заново, чтобы заменить аудио.</value></data>
   <data name="ImportTracks.UnreadableAudio" xml:space="preserve"><value>Не удаётся прочитать аудиофайл: {0}</value></data>
   <data name="GraphSelection.Count" xml:space="preserve"><value>Выбрано: {0}</value></data>

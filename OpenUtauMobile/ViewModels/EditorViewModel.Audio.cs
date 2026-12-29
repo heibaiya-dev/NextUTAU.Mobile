@@ -7,6 +7,7 @@ using OpenUtau.Core.Pipeline;
 using OpenUtau.Core.Ustx;
 using OpenUtauMobile.Helpers;
 using OpenUtauMobile.Services.Dialogs;
+using OpenUtauMobile.Services.Projects;
 using OpenUtauMobile.Storage;
 using Serilog;
 
@@ -39,21 +40,21 @@ public partial class EditorViewModel
                     signature.barPosition, signature.beatPerBar, signature.beatUnit)).ToList()
             };
             timing.timeAxis.BuildSegments(timing);
-            UWavePart replacement = new()
-            {
-                FilePath = file,
-                position = source.position,
-                trackNo = source.trackNo
-            };
+            UWavePart replacement = ProjectAudio.CreateReplacement(source, file);
             await LoadingPopupService.RunAsync(L.S("AudioReplacement.Loading"), _ => Task.Run(async () =>
             {
                 replacement.Load(timing);
-                if (await replacement.Peaks == null || replacement.Samples == null)
+                if (await replacement.Peaks == null || replacement.Samples is not { Length: > 0 })
                     throw new InvalidDataException(string.Format(L.S("AudioReplacement.Unreadable"), file));
             }));
 
             if (_disposed) return;
             EnsureAudioReplacementCurrent(project, source, revision);
+            if (replacement.Duration <= 0)
+            {
+                ToastService.Enqueue(L.S("AudioReplacement.TooShort"));
+                return;
+            }
             PlaybackManager.Inst.StopPlayback();
             DocManager.Inst.StartUndoGroup("Editor.Action.ReplaceAudio");
             try

@@ -2790,7 +2790,7 @@ public partial class PianoRollViewModel : ViewModelBase, IDisposable, ICmdSubscr
                 if (cancellation.IsCancellationRequested || EditingVoicePart != part || !viewModel.Editor.MatchesCurrentSelection(DocManager.Inst.Project, part, SelectedNotes)) break;
                 PhonemizerPickerResult? result = await PhonemizerPickerService.PickAsync(new(
                     AllowTrackDefault: true, CurrentName: field.PhonemizerValue, TrackDefaultLabel: field.TrackDefaultLabel,
-                    CancellationToken: cancellation.Token));
+                    CancellationToken: cancellation.Token, Singer: DocManager.Inst.Project.tracks[part.trackNo].Singer));
                 if (cancellation.IsCancellationRequested || EditingVoicePart != part || !viewModel.Editor.MatchesCurrentSelection(DocManager.Inst.Project, part, SelectedNotes)) break;
                 if (result != null) field.SetPhonemizer(result);
             }

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+        android:width="108dp" android:height="108dp"
+        android:viewportWidth="1080" android:viewportHeight="1080">
+    <group android:pivotX="540" android:pivotY="540" android:scaleX="0.53" android:scaleY="0.53">
+        <path android:fillColor="#FFFFFF" android:fillType="evenOdd"
+              android:pathData="M45 360 122.4 90H211.8L289.2 360H199.2L167.1 247.5 135 360Z M315 90H405V360H315Z M450 90H630L953.39 898.474A210 210 0 0 1 809.185 987.962L630 540V720A270 270 0 1 1 450 465.442Z M450 720A90 90 0 1 0 270 720A90 90 0 1 0 450 720Z M810 92.154A210 210 0 0 1 990 300V780A210 210 0 0 1 988.388 805.97L810 360Z"/>
+    </group>
+</vector>

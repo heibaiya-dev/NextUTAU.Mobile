@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:c="clr-namespace:OpenUtauMobile.Controls"
+             xmlns:tokens="clr-namespace:OpenUtauMobile.Controls.Tokens"
              xmlns:vm="clr-namespace:OpenUtauMobile.ViewModels"
              xmlns:local="clr-namespace:OpenUtauMobile"
              xmlns:tools="clr-namespace:OpenUtauMobile.Tools"
@@ -55,14 +56,23 @@
                 SecondaryKey="{Binding SecondaryExpressionKey}"
                 IsEraseMode="{Binding IsParameterEraseMode}" />
 
-            <!-- 模式入口属于表情面板，悬浮在完整画布的右上角。 -->
-            <c:PhonemePanelModeSwitcher
-                ZIndex="10"
-                HorizontalAlignment="Right"
-                VerticalAlignment="Top"
-                Margin="0,4,8,0"
-                ShowEraseMode="{Binding !UseDesktopMouseInput}"
-                CurrentMode="{Binding PhonemePanelMode, Mode=TwoWay}" />
+            <!-- 主曲线的锚点开关与模式入口并排悬浮，绘制和擦除共用同一开关。 -->
+            <StackPanel ZIndex="10" Orientation="Horizontal" Spacing="4"
+                        HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,4,8,0">
+                <ToggleButton IsVisible="{Binding #ParameterCurveCanvas.CanEditAnchors}"
+                              IsChecked="{Binding #ParameterCurveCanvas.IsAnchorMode, Mode=TwoWay}"
+                              Height="{x:Static tokens:EditModeSwitcherTokens.ButtonSize}" Padding="6,0"
+                              AutomationProperties.Name="{DynamicResource PianoRoll.Anchor}">
+                    <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                        <icons:PackIconPhosphorIcons Kind="Cursor" Width="16" Height="16" VerticalAlignment="Center" />
+                        <TextBlock Text="{DynamicResource PianoRoll.Anchor}" VerticalAlignment="Center"
+                                   FontSize="{x:Static semantic:TypographyTokens.LabelMSize}" />
+                    </StackPanel>
+                </ToggleButton>
+                <c:PhonemePanelModeSwitcher
+                    ShowEraseMode="{Binding !UseDesktopMouseInput}"
+                    CurrentMode="{Binding PhonemePanelMode, Mode=TwoWay}" />
+            </StackPanel>
         </Panel>
         <!-- 提示浮于画布底部，命中测试穿透到下方曲线。 -->
         <StackPanel Grid.Column="1" VerticalAlignment="Bottom" IsHitTestVisible="False"

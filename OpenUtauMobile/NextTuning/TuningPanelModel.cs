@@ -34,19 +34,24 @@ public sealed class TuningParameter(string label, int min, int max, int initial)
 }
 
 /// <summary>同一面板内可选的调音方式。</summary>
-public enum TuningMode { Pitch, Whisper, Vibrato, Portamento, FineTune, Ramp, Tension, Retake, Singing }
+public enum TuningMode { Pitch, Whisper, Vibrato, Portamento, FineTune, Ramp, Tension, Retake, Singing, LivePitch }
+
+/// <summary>只有明确确认才返回 Live 请求。单独切换开关时不重写已保存的参数。</summary>
+internal sealed record LivePitchChange(bool Enabled, SmartPitchSettings? Settings);
 
 /// <summary>每个工具独立保留自己的滑杆、覆盖选项、可用状态和表情描述符。</summary>
 public sealed record TuningOption(TuningMode Mode, string Title, Icon Icon, string Hint, TuningParameter[] Parameters,
     string Toggle = "", string Unavailable = "", UExpressionDescriptor? Descriptor = null)
 {
     public bool IsPitch => Mode == TuningMode.Pitch;
+    public bool IsLivePitch => Mode == TuningMode.LivePitch;
     public bool IsSinging => Mode == TuningMode.Singing;
-    public bool IsOther => !IsPitch && !IsRetake;
+    public bool IsOther => !IsPitch && !IsRetake && !IsLivePitch;
     public bool IsRetake => Mode == TuningMode.Retake;
-    public bool HasPreview => Mode is TuningMode.Pitch or TuningMode.Tension;
-    public string PreviewLabel => IsPitch ? Text("音高偏移预览", "Pitch deviation preview") : Text("张力曲线预览", "Tension preview");
-    public string NextLabel => IsPitch ? Text("预览下一个音符", "Preview next note") : Text("预览下一句", "Preview next phrase");
+    public bool IsTension => Mode == TuningMode.Tension;
+    public bool HasPreview => IsPitch || IsTension || IsLivePitch;
+    public string PreviewLabel => IsTension ? Text("张力曲线预览", "Tension preview") : Text("音高偏移预览", "Pitch deviation preview");
+    public string NextLabel => IsTension ? Text("预览下一句", "Preview next phrase") : Text("预览下一个音符", "Preview next note");
     public bool Available => Unavailable.Length == 0;
     public bool HasToggle => Toggle.Length > 0;
 }
@@ -67,11 +72,24 @@ public sealed class TuningPanelModel : PopupViewModelBase
     private TuningOption _selected;
     private CancellationTokenSource? _active;
     private SmartPitch.Job? _previewJob;
+    private SmartPitch.Job? _livePreviewJob;
     private SmartTension? _tensionJob;
     private int _previewIndex;
     private bool _settingPreset;
+    private readonly bool _initialLiveEnabled;
+    private readonly SmartPitchSettings _initialLiveSettings;
 
-    public string Title => Text("智能调音", "Smart tuning");
+    public string Title => EditingLivePitch ? LiveSettingsLabel : Text("智能调音", "Smart tuning");
+    public string LiveSettingsLabel => Text("自动音高设置", "Auto pitch settings");
+    public string LiveOffLabel => Text("自动音高：关", "Auto pitch: off");
+    public string LiveScope => string.IsNullOrWhiteSpace(_part.name) ? ConfirmLabel : Text($"整个片段 · {_part.name}", $"Entire part · {_part.name}");
+    public string ApplyLiveLabel => !LiveEnabled && _initialLiveEnabled ? Text("关闭 Live", "Disable Live") :
+        LiveEnabled && !_initialLiveEnabled ? Text("开启 Live", "Enable Live") : Text("应用 Live", "Apply Live");
+    public bool ShowParameters => Selected.IsLivePitch ? EditingLivePitch : Selected.Available;
+    [Reactive] public bool LiveEnabled { get; set; }
+    [Reactive] public bool LiveCorrection { get; set; }
+    [Reactive] public bool LiveChanged { get; private set; }
+    [Reactive] public bool EditingLivePitch { get; private set; }
     public string Scope { get; }
     public bool WholePart { get; }
     public string ConfirmLabel => Text("应用到整个片段", "Apply to the entire part");
@@ -115,8 +133,9 @@ public sealed class TuningPanelModel : PopupViewModelBase
         get => _selected;
         set
         {
-            if (value == null || value == _selected) return;
+            if (value == null || value == _selected || EditingLivePitch || LiveChanged) return;
             this.RaiseAndSetIfChanged(ref _selected, value);
+            this.RaisePropertyChanged(nameof(ShowParameters));
             Toggle = false;
             Error = string.Empty;
             if (value.IsSinging && value.Available && Singing == null)
@@ -141,9 +160,10 @@ public sealed class TuningPanelModel : PopupViewModelBase
     [Reactive] public bool Busy { get; private set; }
     [Reactive] public double ProgressValue { get; private set; }
     [Reactive] public string Error { get; private set; } = string.Empty;
-    [Reactive] public string Seed { get; set; } = SmartPitch.NewSeed().ToString(CultureInfo.InvariantCulture);
+    [Reactive] public string Seed { get; set; }
 
     public ReactiveCommand<Unit, Unit> ApplyCommand { get; }
+    public ReactiveCommand<Unit, Unit> ApplyLiveCommand { get; }
     public ReactiveCommand<Unit, Unit> SwitchCommand { get; }
     public ReactiveCommand<Unit, Unit> UseSelectionCommand { get; }
     public ReactiveCommand<Unit, Unit> DeleteCommand { get; }
@@ -156,8 +176,11 @@ public sealed class TuningPanelModel : PopupViewModelBase
     public ReactiveCommand<Unit, Unit> NextCommand { get; }
 
     internal TuningPanelModel(PianoRollViewModel editor, UProject project, UVoicePart part, UTrack track,
-        UNote[] notes, bool wholePart, DsConfig? config)
+        UNote[] notes, bool wholePart, DsConfig? config, bool liveEnabled, SmartPitchSettings? liveSettings)
     {
+        _initialLiveEnabled = LiveEnabled = liveEnabled;
+        _initialLiveSettings = liveSettings ?? SmartPitchSettings.Natural;
+        LiveCorrection = _initialLiveSettings.PitchCorrection;
         _editor = editor;
         _project = project;
         _part = part;
@@ -181,14 +204,15 @@ public sealed class TuningPanelModel : PopupViewModelBase
             ? Text($"未选中音符 · 全片段 {notes.Length} 个音符", $"No selection · all {notes.Length} notes")
             : Text($"仅处理选中的 {notes.Length} 个音符", $"Selection only · {notes.Length} notes");
         UExpressionDescriptor? pitch = Supported(Expr.PITD);
-        var defaults = SmartPitchSettings.Natural;
+        var defaults = SmartPitch.DefaultsFor(part);
+        Seed = defaults.Seed.GetValueOrDefault().ToString(CultureInfo.InvariantCulture);
+        Correction = defaults.PitchCorrection;
         Options.Add(new(TuningMode.Pitch, Text("智能音高线", "Smart pitch"), Icon.WaveSine,
-            Text("新版本保留手绘音高和选区外的演唱。连续同音共享起伏，只有长音会加尾颤。两个尾颤滑杆都调到 −100 可关闭尾颤。",
-                "New takes keep hand-drawn pitch and notes outside the selection. Repeated notes share a contour. Set both vibrato sliders to −100 to turn off long-note vibrato."),
-            [new(Text("表现力 (%)", "Expression (%)"), 0, 100, defaults.Expression),
-             new(Text("尾颤深度", "Tail vibrato"), -100, 100, defaults.Vibrato1),
-             new(Text("尾颤加强", "Tail boost"), -100, 100, defaults.Vibrato2),
-             new(Text("换音速度", "Transition speed"), -100, 100, defaults.Transition)],
+            liveEnabled ? Text("已带入 Live 参数。生成新版本不会修改 Live 设置或手绘音高。",
+                "Using Live settings. Creating a take leaves Live settings and hand-drawn pitch intact.") :
+            Text("新版本保留手绘音高和选区外的演唱。持音有足够空间时自动起颤，两个颤音滑杆都调到 −100 可关闭。",
+                "New takes keep hand-drawn pitch and notes outside the selection. Vibrato needs room for a full cycle. Set both vibrato sliders to −100 to turn it off."),
+            PitchParameters(defaults),
             Text("包含手绘音高的音符", "Include notes with hand-drawn pitch"),
             pitch == null ? Text("当前渲染器不支持 PITD，请检查音轨设置。", "PITD unavailable. Check your track settings.") :
             notes.Sum(n => Math.Max(0L, n.duration)) > 500_000 ? Text("音符总时长过长，请分批生成。", "Select a shorter passage.") : "", pitch));
@@ -209,7 +233,7 @@ public sealed class TuningPanelModel : PopupViewModelBase
              new(Text("收尾放松 (%)", "Relaxation (%)"), 0, 100, natural.Release)],
             Text("覆盖已有张力曲线", "Replace existing tension curves"),
             PitchCapabilities.UsesExternalResampler(track) ? Text(PitchCapabilities.ExternalHint,
-                "This external resampler ignores tension. Choose Worldline, Hifisampler or Helios.") :
+                "This external resampler ignores tension. Choose Worldline or Hifisampler.") :
             tension == null ? Text("请先选择支持张力（TENC）的音源和渲染器。", "Choose a singer and renderer that support TENC.") :
             notes.Sum(n => Math.Max(0L, n.duration)) > 500_000 ? Text("音符总时长过长，请分批生成。", "Select a shorter passage.") : "", tension));
 
@@ -264,6 +288,14 @@ public sealed class TuningPanelModel : PopupViewModelBase
             Options[0] = Options[0] with { Unavailable = Text("可切换已存版本。重录时每次最多选择 1024 个音符。",
                 "Saved takes are available. Select up to 1,024 notes to retake.") };
         }
+        // Live 独立于选区、版本和生成上限。必须主动选中智能音高线才会准备一次性预览。
+        if (liveSettings != null)
+        {
+            Options.Insert(0, new(TuningMode.LivePitch, "UTAU Live", Icon.WaveSine,
+                Text("确认后整段生效，不生成新版本。当前音高版本优先，手绘音高会保留。钢琴卷帘显示最终音高。",
+                    "Confirm to update the entire part without creating a take. The active take has priority. Hand-drawn edits are kept. The piano roll shows the final pitch."),
+                PitchParameters(liveSettings)));
+        }
         _selected = Options[0];
         GentleCommand = ReactiveCommand.Create(() => SetPreset(SmartPitchSettings.Gentle, SmartTensionSettings.Gentle));
         NaturalCommand = ReactiveCommand.Create(() => SetPreset(SmartPitchSettings.Natural, SmartTensionSettings.Natural));
@@ -273,10 +305,19 @@ public sealed class TuningPanelModel : PopupViewModelBase
             _previewIndex++;
             RefreshPreview();
         });
-        foreach (var parameter in Options.Where(o => o.HasPreview).SelectMany(o => o.Parameters))
-            parameter.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(TuningParameter.Value)) RefreshPreview(); };
+        foreach (TuningParameter parameter in Options.Where(o => o.HasPreview).SelectMany(o => o.Parameters))
+        {
+            parameter.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName != nameof(TuningParameter.Value)) return;
+                if (Selected.IsLivePitch) RefreshLiveDraft();
+                else RefreshPreview();
+            };
+        }
         PropertyChanged += (_, e) =>
         {
+            if (e.PropertyName == nameof(LiveEnabled)) this.RaisePropertyChanged(nameof(ApplyLiveLabel));
+            if (e.PropertyName is nameof(LiveEnabled) or nameof(LiveCorrection)) RefreshLiveDraft();
             if (e.PropertyName is nameof(Toggle) or nameof(Selected)) _previewIndex = 0;
             if (e.PropertyName is nameof(Seed) or nameof(Correction) or nameof(Toggle) or nameof(Selected)) RefreshPreview();
         };
@@ -287,36 +328,116 @@ public sealed class TuningPanelModel : PopupViewModelBase
         {
             if (Selected.HasPreview) SetPreset(SmartPitchSettings.Natural, SmartTensionSettings.Natural);
             else foreach (TuningParameter parameter in Selected.Parameters) parameter.Reset();
+            if (Selected.IsLivePitch)
+            {
+                LiveCorrection = SmartPitchSettings.Natural.PitchCorrection;
+                return;
+            }
             Toggle = false;
             Correction = true;
             Error = string.Empty;
         });
+        ApplyLiveCommand = ReactiveCommand.Create(() =>
+        {
+            if (Busy || !Selected.IsLivePitch || !LiveChanged) return;
+            RaiseClose(new LivePitchChange(LiveEnabled, EditingLivePitch && LiveEnabled ? ReadVoice() : null));
+        }, this.WhenAnyValue(m => m.LiveChanged, m => m.Busy, (changed, busy) => changed && !busy));
         ApplyCommand = ReactiveCommand.CreateFromTask(ApplyAsync,
             this.WhenAnyValue(m => m.Selected, m => m.Confirmed, m => m.Busy, m => m.SingingChanged,
-                (option, confirmed, busy, changed) => option.Available && confirmed && !busy && (!option.IsSinging || changed)));
+                (option, confirmed, busy, changed) => !option.IsLivePitch && option.Available && confirmed && !busy && (!option.IsSinging || changed)));
     }
 
     private UExpressionDescriptor? Supported(string key) => SelectionTuning.Supported(_project, _track, key, _config);
+
+    /// <summary>进入同一弹窗内的整段设置页，沿用固定页脚，不嵌套弹窗。</summary>
+    internal void OpenLiveSettings()
+    {
+        if (Busy || !Selected.IsLivePitch || !LiveEnabled) return;
+        try
+        {
+            _livePreviewJob = ClassicLivePitch.PreparePreview(_project, _part);
+        }
+        catch (ArgumentException error)
+        {
+            Error = Text(error.Message, "Check your part and pitch settings.");
+        }
+        EditingLivePitch = true;
+        this.RaisePropertyChanged(nameof(Title));
+        this.RaisePropertyChanged(nameof(ShowParameters));
+        RefreshLiveDraft();
+    }
+
+    /// <summary>智能音高与 Live 共用参数顺序，各自保留独立的编辑草稿。</summary>
+    private static TuningParameter[] PitchParameters(SmartPitchSettings settings) =>
+        [new(Text("演唱力度 (%)", "Expression (%)"), 0, 100, settings.Expression),
+         new(Text("颤音深度", "Vibrato depth"), -100, 100, settings.Vibrato1),
+         new(Text("尾颤加强", "Tail boost"), -100, 100, settings.Vibrato2),
+         new(Text("起颤时机 (%) · 0 音头，100 关闭", "Vibrato start (%) · 0 at onset, 100 off"), 0, 100, settings.VibratoStart),
+         new(Text("颤音周期 (ms)", "Vibrato period (ms)"), 100, 240, settings.VibratoPeriod),
+         new(Text("换音速度", "Transition speed"), -100, 100, settings.Transition)];
+
+    /// <summary>读取本页的演唱参数，只有生成独立版本时才另外读取种子和手绘保护。</summary>
+    private SmartPitchSettings ReadVoice()
+    {
+        TuningParameter[] p = Selected.Parameters;
+        return _initialLiveSettings with
+        {
+            Expression = p[0].Number,
+            Vibrato1 = p[1].Number,
+            Vibrato2 = p[2].Number,
+            VibratoStart = p[3].Number,
+            VibratoPeriod = p[4].Number,
+            Transition = p[5].Number,
+            PitchCorrection = Selected.IsLivePitch ? LiveCorrection : Correction,
+        };
+    }
+
+    /// <summary>拖动只更新 Live 草稿和预设标记，不触发选区音高预览或生成。</summary>
+    private void RefreshLiveDraft()
+    {
+        if (_settingPreset || !Selected.IsLivePitch) return;
+        SmartPitchSettings settings = EditingLivePitch ? ReadVoice() : _initialLiveSettings;
+        LiveChanged = LiveEnabled != _initialLiveEnabled || LiveEnabled && settings != _initialLiveSettings;
+        if (EditingLivePitch) RefreshPreview();
+    }
+
+    /// <summary>预设高亮只比较声音参数，不改动任一工具的实际草稿。</summary>
+    private void UpdatePitchPreset(SmartPitchSettings? settings)
+    {
+        SmartPitchSettings? voice = settings == null ? null : settings with { Seed = null, ReplaceExisting = false };
+        Gentle = voice == SmartPitchSettings.Gentle;
+        Natural = voice == SmartPitchSettings.Natural;
+        Strong = voice == SmartPitchSettings.Strong;
+    }
 
     /// <summary>只调整声音参数，保留种子和覆盖选项。</summary>
     private void SetPreset(SmartPitchSettings preset, SmartTensionSettings tension)
     {
         if (!Selected.HasPreview || Busy) return;
         _settingPreset = true;
-        var p = Selected.Parameters;
-        p[0].Value = Selected.IsPitch ? preset.Expression : tension.Strength;
-        p[1].Value = Selected.IsPitch ? preset.Vibrato1 : tension.Bias;
-        p[2].Value = Selected.IsPitch ? preset.Vibrato2 : tension.Attack;
-        p[3].Value = Selected.IsPitch ? preset.Transition : tension.Release;
+        TuningParameter[] p = Selected.Parameters;
+        bool isTension = Selected.Mode == TuningMode.Tension;
+        p[0].Value = isTension ? tension.Strength : preset.Expression;
+        p[1].Value = isTension ? tension.Bias : preset.Vibrato1;
+        p[2].Value = isTension ? tension.Attack : preset.Vibrato2;
+        if (isTension) p[3].Value = tension.Release;
+        else
+        {
+            p[3].Value = preset.VibratoStart;
+            p[4].Value = preset.VibratoPeriod;
+            p[5].Value = preset.Transition;
+            if (Selected.IsLivePitch) LiveCorrection = preset.PitchCorrection;
+            else Correction = preset.PitchCorrection;
+        }
         _settingPreset = false;
-        RefreshPreview();
+        if (Selected.IsLivePitch) RefreshLiveDraft();
+        else RefreshPreview();
     }
 
     private SmartPitchSettings? ReadPitch()
     {
-        if (!int.TryParse(Seed?.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int seed)) return null;
-        var p = Options[0].Parameters;
-        return new SmartPitchSettings(p[0].Number, p[1].Number, p[2].Number, p[3].Number, seed, Correction, Toggle);
+        if (!Selected.IsPitch || !int.TryParse(Seed?.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int seed)) return null;
+        return ReadVoice() with { Seed = seed, ReplaceExisting = Toggle };
     }
 
     private SmartTensionSettings ReadTension()
@@ -366,11 +487,10 @@ public sealed class TuningPanelModel : PopupViewModelBase
             }
             return;
         }
-        var settings = ReadPitch();
-        var voice = settings == null ? null : settings with { Seed = null, PitchCorrection = true, ReplaceExisting = false };
-        Gentle = voice == SmartPitchSettings.Gentle;
-        Natural = voice == SmartPitchSettings.Natural;
-        Strong = voice == SmartPitchSettings.Strong;
+        bool live = Selected.IsLivePitch;
+        if (live && !EditingLivePitch) return;
+        SmartPitchSettings? settings = live ? ReadVoice() with { ReplaceExisting = true } : ReadPitch();
+        UpdatePitchPreset(settings);
         if (settings == null)
         {
             Preview = null;
@@ -379,27 +499,28 @@ public sealed class TuningPanelModel : PopupViewModelBase
             PreviewPeak = string.Empty;
             return;
         }
-        _previewJob ??= SmartPitch.Prepare(_project, _part, _notes, settings);
-        PlaybackHint = _previewJob.PlaybackHint switch
+        SmartPitch.Job? job = live ? _livePreviewJob : _previewJob ??= SmartPitch.Prepare(_project, _part, _notes, settings);
+        PlaybackHint = job?.PlaybackHint switch
         {
             PitchPlaybackHint.Disconnected => Text("音高输出未接入 PITD，请检查表情图。", "Connect PITD to the pitch output to hear changes."),
             PitchPlaybackHint.Override => Text("此范围含 PITO，播放时可能优先使用覆盖音高。", "PITO may override PITD in this range."),
             _ => string.Empty
         };
-        int count = _previewJob.PreviewCount(settings.ReplaceExisting);
+        int count = job?.PreviewCount(settings.ReplaceExisting) ?? 0;
         CanCycle = count > 1;
         if (_previewIndex >= count) _previewIndex = 0;
-        Preview = _previewJob.Preview(settings, _previewIndex);
+        Preview = job?.Preview(settings, _previewIndex);
         if (Preview is not { } preview)
         {
-            PreviewNote = _previewJob.PreviewCount(true) > 0
+            PreviewNote = live ? Text("没有可预览的音符，已选版本优先。", "No notes to preview. Active takes have priority.") : job?.PreviewCount(true) > 0
                 ? Text("勾选包含手绘音高的音符即可预览。手绘 PITD 会保留。", "Include hand-drawn notes to preview. PITD is preserved.")
                 : Text("请检查音符是否重叠或超出片段。", "Check for overlaps or notes outside the part.");
             PreviewPeak = string.Empty;
             return;
         }
         int index = preview.NoteIndex + 1;
-        PreviewNote = preview.Excerpt ? Text($"第 {index} 个音符 · 起音", $"Note {index} · Attack")
+        PreviewNote = live ? Text($"第 {index} 个音符 · Live", $"Note {index} · Live")
+            : preview.Excerpt ? Text($"第 {index} 个音符 · 起音", $"Note {index} · Attack")
             : Text($"第 {index} 个音符 · PITD", $"Note {index} · PITD");
         PreviewPeak = Text($"峰值 {preview.PeakCents} 音分", $"Peak {preview.PeakCents} cents");
     }
@@ -439,7 +560,7 @@ public sealed class TuningPanelModel : PopupViewModelBase
 
     private async Task ApplyAsync()
     {
-        if (Busy || !Confirmed || !Selected.Available) return;
+        if (Busy || Selected.IsLivePitch || !Confirmed || !Selected.Available) return;
         using CancellationTokenSource cancel = new();
         _active = cancel;
         Error = string.Empty;

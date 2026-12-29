@@ -1,0 +1,144 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace OpenUtauMobile.Services.Hotfixes;
+
+/// <summary>仅接受二次散列的设备目标；空白名单不放行，黑名单优先。</summary>
+internal sealed record HotfixAudience(string[]? Allow = null, string[]? Deny = null)
+{
+    internal bool Includes(string target) => Deny?.Contains(target) != true && Allow?.Contains(target) != false;
+
+    internal void Validate()
+    {
+        if ((Allow ?? []).Concat(Deny ?? []).Any(hash => !HotfixCatalog.IsHash(hash)))
+            throw new InvalidDataException("设备名单只能包含目标散列。");
+    }
+}
+
+/// <summary>清单中的大小和散列绑定下发的原始文件。</summary>
+internal sealed record HotfixBundle(int Size, string Sha256);
+
+/// <summary>签名索引不接受内联指令、安装包或自定义地址。</summary>
+internal sealed record HotfixEntry(string Id, string Title, string Kind, string From, string Rid, HotfixBundle Bundle,
+    string? MinVersion = null, string[]? Requires = null, HotfixAudience? Devices = null, HotfixRollout? Rollout = null);
+
+/// <summary>用已签名正文而不是外层 JSON 空白和签名值识别同一修订。</summary>
+internal sealed record SignedCatalog(HotfixCatalog Catalog, byte[] Envelope, string Digest, int Source);
+
+/// <summary>包体只有标识和预置动作名，不存在反射、脚本或可执行载荷入口。</summary>
+internal sealed record HotfixBody(string Id, string Action);
+
+/// <summary>移动端封闭的热更新能力集。</summary>
+internal enum HotfixAction { RecentSearch, HttpsLinks }
+
+/// <summary>预生成元数据以支持裁剪和 iOS 的静态编译。</summary>
+[JsonSerializable(typeof(HotfixCatalog))]
+[JsonSerializable(typeof(HotfixBody))]
+[JsonSerializable(typeof(HotfixSettings))]
+internal partial class HotfixJson : JsonSerializerContext;
+
+/// <summary>与发布器共用签名协议；每次从网络或缓存读取都校验原始正文。</summary>
+internal sealed record HotfixCatalog(int Schema, long Revision, DateTimeOffset PublishedAt, DateTimeOffset ExpiresAt,
+    HotfixEntry[] Patches, HotfixAudience? Devices = null)
+{
+    internal const string PublicKey = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEQrE1dWFuX6e44fRgkJ1BqLU08VEz0YjyN+bT4tweJdV2/P4U/uujTIIduC3tgQTyahsYdrj3uUrBXF8B4uI1Ng==";
+    internal const int MaxBytes = 128 * 1024;
+    internal const int BundleLimit = 16 * 1024;
+    internal static readonly HotfixJson Json = new(new JsonSerializerOptions
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        RespectNullableAnnotations = true,
+        RespectRequiredConstructorParameters = true,
+        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+        AllowDuplicateProperties = false,
+        MaxDepth = 10
+    });
+
+    internal bool IsCurrent(DateTimeOffset now) => PublishedAt <= now.AddMinutes(5) && now < ExpiresAt;
+
+    /// <summary>直接取 catalog 值在输入中的字节区间，不重排或重新编码 JSON。</summary>
+    internal static SignedCatalog Verify(byte[] envelope, string publicKey, int source = 0)
+    {
+        if (envelope.Length is 0 or > MaxBytes) throw new InvalidDataException("清单大小无效。");
+        Utf8JsonReader reader = new(envelope, new JsonReaderOptions { MaxDepth = 10 });
+        if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject) throw new JsonException();
+        ReadOnlySpan<byte> raw = default;
+        byte[]? signature = null;
+        while (reader.Read() && reader.TokenType == JsonTokenType.PropertyName)
+        {
+            string? name = reader.GetString();
+            if (!reader.Read()) throw new JsonException();
+            if (name == "catalog" && raw.IsEmpty && reader.TokenType == JsonTokenType.StartObject)
+            {
+                int start = (int)reader.TokenStartIndex;
+                reader.Skip();
+                raw = envelope.AsSpan(start, (int)reader.BytesConsumed - start);
+            }
+            else if (name == "signature" && signature == null && reader.TokenType == JsonTokenType.String &&
+                reader.TryGetBytesFromBase64(out byte[]? bytes) && bytes.Length == 64)
+            {
+                signature = bytes;
+            }
+            else throw new JsonException();
+        }
+        if (reader.TokenType != JsonTokenType.EndObject || reader.Read() || raw.IsEmpty || signature == null)
+            throw new InvalidDataException("缺少完整的签名清单。");
+        using ECDsa verifier = ECDsa.Create();
+        verifier.ImportSubjectPublicKeyInfo(Convert.FromBase64String(publicKey), out _);
+        if (!verifier.VerifyData(raw, signature, HashAlgorithmName.SHA256, DSASignatureFormat.IeeeP1363FixedFieldConcatenation))
+            throw new InvalidDataException("签名无效。");
+        HotfixCatalog catalog = JsonSerializer.Deserialize(raw, Json.HotfixCatalog) ?? throw new JsonException();
+        catalog.Validate();
+        return new(catalog, envelope, Convert.ToHexStringLower(SHA256.HashData(raw)), source);
+    }
+
+    internal static bool IsHash(string? value) => value is { Length: 64 } && value.All(char.IsAsciiHexDigitLower);
+
+    private static bool ValidId(string? id) => id is { Length: > 7 and <= 71 } && id.StartsWith("Hotfix-", StringComparison.Ordinal) &&
+        id.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');
+
+    private void Validate()
+    {
+        if (Schema != 1 || Revision < 1 || ExpiresAt <= PublishedAt || ExpiresAt - PublishedAt > TimeSpan.FromDays(366) ||
+            Patches.Length > 128) throw new InvalidDataException("清单版本、有效期或数量无效。");
+        Devices?.Validate();
+        HashSet<string> ids = new(StringComparer.OrdinalIgnoreCase);
+        foreach (HotfixEntry entry in Patches)
+        {
+            if (entry == null || !ValidId(entry.Id) || !ids.Add(entry.Id) ||
+                entry.Rid.Length is 0 or > 120 || !char.IsAsciiLetterOrDigit(entry.Rid[0]) ||
+                entry.Rid.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('-' or '_' or '.')) ||
+                string.IsNullOrWhiteSpace(entry.Title) || entry.Title.Length > 120 || entry.Title.Any(char.IsControl) ||
+                entry.Kind is not ("fix" or "feature" or "beta") || entry.Bundle.Size is <= 0 or > BundleLimit ||
+                !IsHash(entry.Bundle.Sha256) || (entry.From != "any" && !HotfixVersion.Valid(entry.From)) ||
+                (entry.MinVersion != null && !HotfixVersion.Valid(entry.MinVersion)) ||
+                (entry.Kind == "beta" && entry.MinVersion == null && entry.Requires is not { Length: > 0 }) ||
+                entry.Requires is { Length: > 32 } || entry.Requires?.Any(id => !ValidId(id) || id == entry.Id) == true)
+                throw new InvalidDataException("补丁条目无效。");
+            entry.Devices?.Validate();
+            entry.Rollout?.Validate();
+        }
+    }
+
+    /// <summary>先验证文件再解析；桌面安装包、未知动作和额外字段均不执行。</summary>
+    internal static HotfixAction ReadAction(HotfixEntry entry, byte[] bytes)
+    {
+        if (bytes.Length != entry.Bundle.Size || bytes.Length > BundleLimit ||
+            Convert.ToHexStringLower(SHA256.HashData(bytes)) != entry.Bundle.Sha256)
+            throw new InvalidDataException("补丁完整性校验失败。");
+        HotfixBody body = JsonSerializer.Deserialize(bytes, Json.HotfixBody) ?? throw new JsonException();
+        if (body.Id != entry.Id) throw new InvalidDataException("补丁标识不匹配。");
+        return body.Action switch
+        {
+            "recent-search" when entry.Kind is "feature" or "beta" => HotfixAction.RecentSearch,
+            "mobile-https-links" when entry.Kind == "fix" => HotfixAction.HttpsLinks,
+            _ => throw new InvalidDataException("此移动版本不支持该补丁。")
+        };
+    }
+}

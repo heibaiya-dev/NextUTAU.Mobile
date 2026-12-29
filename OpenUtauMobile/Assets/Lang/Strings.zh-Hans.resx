@@ -2577,6 +2577,7 @@
   <data name="AudioReplacement.Loading" xml:space="preserve"><value>正在加载替换音频……</value></data>
   <data name="AudioReplacement.Success" xml:space="preserve"><value>音频已替换</value></data>
   <data name="AudioReplacement.Unreadable" xml:space="preserve"><value>无法读取音频文件：{0}</value></data>
+  <data name="AudioReplacement.TooShort" xml:space="preserve"><value>新音频太短，按原设置裁切后没有可播放的内容。已保留原片段。</value></data>
   <data name="AudioReplacement.ProjectChanged" xml:space="preserve"><value>工程或分片已改变，请重新选择分片后替换。</value></data>
   <data name="ImportTracks.UnreadableAudio" xml:space="preserve"><value>音频文件不可读：{0}</value></data>
   <data name="GraphSelection.Count" xml:space="preserve"><value>已选 {0} 项</value></data>

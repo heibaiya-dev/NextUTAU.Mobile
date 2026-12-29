@@ -2225,6 +2225,12 @@ public partial class EditorViewModel : NavigateViewModelBase, ICmdSubscriber, ID
             List<UMaskedCurve> result = [];
             foreach (UMaskedCurve curve in curves)
             {
+                // Live 开关和参数属于整个片段，两侧各保留一份，不按切点裁剪或平移。
+                if (OpenUtau.Core.Editing.ClassicLivePitch.IsControl(curve))
+                {
+                    result.Add(curve.Clone());
+                    continue;
+                }
                 UMaskedCurve split = new(curve.abbr);
                 foreach (UMaskedRun run in curve.runs)
                 {

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Threading;
 using Serilog;
 using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
@@ -40,7 +41,10 @@ namespace OpenUtau.Core.DiffSinger{
 
         public float FrameMs => frameMs;
 
-        public DsVariance(string rootPath)
+        public DsVariance(string rootPath) : this(rootPath, PerformanceProfile.CurrentBudget) { }
+
+        /// <summary>编码器和方差模型共用取用预测器时的预算。</summary>
+        internal DsVariance(string rootPath, PerformanceProfile.SessionBudget budget)
         {
             this.rootPath = rootPath;
             var dsconfigPath = Path.Combine(rootPath, "dsconfig.yaml");
@@ -81,9 +85,11 @@ namespace OpenUtau.Core.DiffSinger{
             frameMs = 1000f * dsConfig.hop_size / dsConfig.sample_rate;
             //Load g2p
             g2p = LoadG2p(rootPath);
-            linguisticModel = DiffSingerInference.Load(linguisticModelPath, out linguisticHash);
+            linguisticModel = DiffSingerInference.Load(linguisticModelPath, out linguisticHash,
+                DiffSingerInference.Workload.Linguistic, budget: budget);
             try {
-                varianceModel = DiffSingerInference.Load(varianceModelPath, out varianceHash);
+                varianceModel = DiffSingerInference.Load(varianceModelPath, out varianceHash,
+                    DiffSingerInference.Workload.Predictor, budget: budget);
             } catch {
                 linguisticModel.Dispose();
                 throw;
@@ -122,7 +128,12 @@ namespace OpenUtau.Core.DiffSinger{
             return token;
         }
 
-        public VarianceResult Process(RenderPhrase phrase){
+        public VarianceResult Process(RenderPhrase phrase) =>
+            Process(phrase, DiffSingerRenderer.VarianceSteps(phrase), CancellationToken.None);
+
+        /// <summary>渲染使用生成 WAV 键时确定的步数，避免推理过程中再次读取可变偏好。</summary>
+        internal VarianceResult Process(RenderPhrase phrase, int steps, CancellationToken token) {
+            token.ThrowIfCancellationRequested();
             int headFrames = DiffSingerUtils.headFrames;
             int tailFrames = DiffSingerUtils.tailFrames;
             if (dsConfig.predict_dur) {
@@ -175,7 +186,9 @@ namespace OpenUtau.Core.DiffSinger{
                 : null;
             var linguisticOutputs = linguisticCache?.Load();
             // 下游模型会直接读取编码器张量，直到本次预测结束再释放原生输出。
-            using var nativeLinguistic = linguisticOutputs == null ? linguisticModel.Run(linguisticInputs) : null;
+            using var nativeLinguistic = linguisticOutputs == null
+                ? DiffSingerInference.RunModel(linguisticModel, linguisticInputs, token) : null;
+            token.ThrowIfCancellationRequested();
             if (linguisticOutputs is null) {
                 linguisticOutputs = [.. nativeLinguistic!];
                 linguisticCache?.Save(linguisticOutputs);
@@ -245,7 +258,6 @@ namespace OpenUtau.Core.DiffSinger{
             AddVarianceInput(NamedOnnxValue.CreateFromTensor("retake",
                 new DenseTensor<bool>(retake, new int[] { retake.Length }, false)
                 .Reshape(new int[] { 1, totalFrames, numVariances })));
-            var steps = Preferences.Default.DiffSingerStepsVariance;
             if (dsConfig.useContinuousAcceleration) {
                 AddVarianceInput(NamedOnnxValue.CreateFromTensor("steps",
                     new DenseTensor<long>(new long[] { steps }, new int[] { 1 }, false)));
@@ -339,7 +351,8 @@ namespace OpenUtau.Core.DiffSinger{
                         .Reshape(new[] { 1, totalFrames, numVariances }));
             }
             Onnx.VerifyInputNames(varianceModel, varianceInputs);
-            using var varianceOutputs = varianceModel.Run(varianceInputs);
+            using var varianceOutputs = DiffSingerInference.RunModel(varianceModel, varianceInputs, token);
+            token.ThrowIfCancellationRequested();
             Tensor<float>? energy_pred = dsConfig.predict_energy
                 ? varianceOutputs
                     .Where(o => o.Name == "energy_pred")

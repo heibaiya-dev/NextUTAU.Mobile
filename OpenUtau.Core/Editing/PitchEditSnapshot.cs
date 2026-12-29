@@ -19,7 +19,12 @@ namespace OpenUtau.Core.Editing {
     internal sealed class PitchEditSnapshot {
         internal readonly record struct Note(UNote Source, int Start, int End, double Tone, bool Vibrato,
                 bool Selected, bool Overlaps, bool Extender, bool StandardBend, float BendEndMs) {
-            // 只加速原生的对称 80 ms 滑音。自由滑音、自定时长、多点和其他形状保留原来的走向。
+            /// <summary>冻结音高生成所需的数值，实时和手动生成共用同一套弯音与延音判定。</summary>
+            internal static Note Capture(UNote note, bool selected, bool overlaps) => new(note,
+                note.position, note.End, note.AdjustedTone, note.vibrato is { length: > 0 }, selected, overlaps,
+                note.lyric?.StartsWith('+') == true, IsStandardBend(note), BendEnd(note));
+
+            // 只调整原生的对称 80 ms 滑音。自由滑音、自定时长、多点和其他形状保留原来的走向。
             internal static bool IsStandardBend(UNote note) => note.pitch is {
                 snapFirst: true, data: [{ X: -40, shape: PitchPointShape.io }, { X: 40, Y: 0 }]
             };
@@ -56,11 +61,33 @@ namespace OpenUtau.Core.Editing {
         internal readonly UExpressionDescriptor Descriptor;
         internal readonly UCurve? Original;
         private readonly UMaskedCurve? activeVersion;
+        private readonly UMaskedCurve? liveControl;
+        internal bool LiveEnabled => liveControl?.abbr == ClassicLivePitch.Key;
         private readonly UMaskedCurve[]? singingControls;
         internal readonly UMaskedCurve? VersionBasis;
         internal UVoicePart Part => part;
         internal readonly TimeAxis Axis;
         internal readonly Note[] Notes;
+        internal readonly Dictionary<int, Articulation>? Articulations;
+
+        /// <summary>音节的实际发声位置和交叉淡化后的辅音时长。只使用已验证的音素，不解析语言或别名。</summary>
+        internal readonly record struct Articulation(int OffsetTicks, double LeadMs);
+
+        internal static Dictionary<int, Articulation> CaptureArticulations(UVoicePart part) {
+            Dictionary<int, Articulation> result = [];
+            if (!part.PhonemesUpToDate) return result;
+            foreach (var phone in part.phonemes) {
+                if (phone is not { Error: false, Parent: { } note, Duration: > 0 }) continue;
+                int offset = phone.position - note.position;
+                // VC 可能提前到上一拍。取离谱面起点最近的本字音素，排除远端收尾音。
+                if (Math.Abs((long)offset) > note.duration * .45 ||
+                        result.TryGetValue(note.position, out var old) && Math.Abs(old.OffsetTicks) <= Math.Abs(offset)) continue;
+                double lead = phone.preutter - phone.overlap;
+                if (double.IsFinite(lead)) result[note.position] = new(offset, Math.Clamp(lead, 0, 140));
+            }
+            return result;
+        }
+
         readonly string key;
         internal readonly bool DrivenByGraph;
         internal readonly bool UsesBend;
@@ -73,7 +100,8 @@ namespace OpenUtau.Core.Editing {
 
         internal PitchEditSnapshot(UProject project, UVoicePart part, IReadOnlyCollection<UNote>? selection,
                 bool readOnly = false, (int Start, int End)? range = null, string key = Expr.PITD,
-                bool captureVersion = false) {
+                bool captureVersion = false, bool captureArticulations = false) {
+            if (captureArticulations) Articulations = CaptureArticulations(part);
             this.project = project;
             this.part = part;
             this.key = key;
@@ -113,9 +141,7 @@ namespace OpenUtau.Core.Editing {
                 var note = ordered[i];
                 bool chosen = selected?.Contains(note) == true;
                 bool overlaps = previousEnd > note.position || i + 1 < Notes.Length && ordered[i + 1].position < note.End;
-                Notes[i] = new Note(note, note.position, note.End, note.AdjustedTone,
-                    note.vibrato is { length: > 0 }, chosen, overlaps, note.lyric?.StartsWith('+') == true,
-                    Note.IsStandardBend(note), Note.BendEnd(note));
+                Notes[i] = Note.Capture(note, chosen, overlaps);
                 previousEnd = Math.Max(previousEnd, note.End);
                 if (!chosen) continue;
                 count++;
@@ -126,6 +152,7 @@ namespace OpenUtau.Core.Editing {
             Original = part.curves.Find(curve => curve.abbr == key)?.Clone();
             if (key == Expr.PITD) {
                 activeVersion = PitchTakes.Active(part);
+                liveControl = part.maskedCurves.Find(ClassicLivePitch.IsControl);
                 if (SingingStore.HasControls(part)) singingControls = SingingStore.Snapshot(part);
                 if ((!readOnly || captureVersion) && selection != null) VersionBasis = activeVersion?.Clone();
             }
@@ -207,7 +234,8 @@ namespace OpenUtau.Core.Editing {
         /// <summary>对比后台任务启动时的目标、节奏和曲线。只读结果也不能来自已经切走的工程。</summary>
         internal bool IsCurrent(bool writable) {
             var before = part.curves.Find(c => c.abbr == key);
-            if (key == Expr.PITD && !ReferenceEquals(activeVersion, PitchTakes.Active(part))) return false;
+            if (key == Expr.PITD && (!ReferenceEquals(activeVersion, PitchTakes.Active(part)) ||
+                    !ReferenceEquals(liveControl, part.maskedCurves.Find(ClassicLivePitch.IsControl)))) return false;
             if (key == Expr.PITD && (singingControls != null
                     ? !singingControls.SequenceEqual(part.maskedCurves.Where(SingingStore.Owns))
                     : SingingStore.HasControls(part))) return false;
@@ -225,6 +253,7 @@ namespace OpenUtau.Core.Editing {
             var graph = ExpressionGraphProgram.ForTrack(project, track);
             if (key == Expr.PITD && UsesBend != (graph?.DrivesPitch != true || graph.PitchReadsBend)) return false;
             if (DrivenByGraph != (graph?.DrivesCurve(key) == true)) return false;
+            if (Articulations != null && !Articulations.SequenceEqual(CaptureArticulations(part))) return false;
             var live = ToolContext.OrderedNotes(part);
             for (int i = 0; i < Notes.Length; i++) if (!Notes[i].IsCurrent(live[i])) return false;
             return true;

@@ -19,7 +19,8 @@ public sealed record PhonemizerPickerRequest(
     string? CurrentName = null,
     string? TrackDefaultLabel = null,
     Control? Anchor = null,
-    CancellationToken CancellationToken = default);
+    CancellationToken CancellationToken = default,
+    USinger? Singer = null);
 
 // 返回 null 表示取消；Factory 为 null 的结果表示明确恢复轨道继承。
 public sealed record PhonemizerPickerResult(PhonemizerFactory? Factory);
@@ -87,6 +88,7 @@ public static class NotePhonemizerResolver
                 changed = true;
             }
         }
+        changed |= SingerPhonemizers.Normalize(project);
         if (changed) project.Saved = false;
         return changed;
     }

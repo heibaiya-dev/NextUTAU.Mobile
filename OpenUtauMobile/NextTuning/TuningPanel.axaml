@@ -29,6 +29,22 @@
             <Setter Property="Foreground" Value="{DynamicResource Sem.Color.OnPrimary}" />
             <Setter Property="FontWeight" Value="SemiBold" />
         </Style>
+        <!-- 从开关右侧展开，不改变开关位置，也不在窄屏上逐帧重新排版文字。 -->
+        <Style Selector="Border.LiveReveal">
+            <Setter Property="RenderTransformOrigin" Value="0%,50%" />
+            <Setter Property="RenderTransform" Value="scaleX(0)" />
+            <Setter Property="Opacity" Value="0" />
+            <Setter Property="Transitions">
+                <Transitions>
+                    <TransformOperationsTransition Property="RenderTransform" Duration="{x:Static foundation:MotionTokens.DurationMedium}" Easing="CubicEaseOut" />
+                    <DoubleTransition Property="Opacity" Duration="{x:Static foundation:MotionTokens.DurationShort}" />
+                </Transitions>
+            </Setter>
+        </Style>
+        <Style Selector="Border.LiveReveal.open">
+            <Setter Property="RenderTransform" Value="scaleX(1)" />
+            <Setter Property="Opacity" Value="1" />
+        </Style>
     </UserControl.Styles>
     <!-- 应用和取消始终可见；生成任务不得阻塞取消或系统返回。 -->
     <dialogs:DialogShell Header="{Binding Title}" CloseCommand="{Binding CloseCommand}">
@@ -39,7 +55,12 @@
                            IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                 <dialogs:DialogActionRow>
                     <Button Classes="DialogAction" Content="{DynamicResource Common.Cancel}" Command="{Binding CloseCommand}" />
-                    <Button Classes="DialogAction DialogPrimary" Command="{Binding ApplyCommand}">
+                    <!-- Live 未改动时禁用确认，不回退成生成版本或选区重录。 -->
+                    <Button x:Name="ApplyLivePitch" Classes="DialogAction DialogPrimary" IsVisible="{Binding Selected.IsLivePitch}"
+                            Command="{Binding ApplyLiveCommand}">
+                        <TextBlock Text="{Binding ApplyLiveLabel}" TextWrapping="Wrap" />
+                    </Button>
+                    <Button Classes="DialogAction DialogPrimary" IsVisible="{Binding !Selected.IsLivePitch}" Command="{Binding ApplyCommand}">
                         <Panel>
                             <TextBlock IsVisible="{Binding Selected.IsOther}" Text="{DynamicResource Common.Apply}" />
                             <TextBlock IsVisible="{Binding Selected.IsPitch}" Text="{Binding NewTakeLabel}" />
@@ -50,7 +71,7 @@
             </StackPanel>
         </dialogs:DialogShell.Footer>
         <!-- 将小屏横向模式下可能溢出的设置整体滚动，保留面板固定页脚。 -->
-        <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+        <ScrollViewer x:Name="TuningBody" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
             <Border Classes="DialogBodyBorder">
                 <StackPanel IsEnabled="{Binding !Busy}" Spacing="{x:Static foundation:LayoutTokens.SpaceS}">
                     <!-- 无选区时要求主动勾选，防止按下应用即覆盖整个片段。 -->
@@ -58,16 +79,20 @@
                         <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{x:Static foundation:LayoutTokens.SpaceS}">
                             <icons:PackIconPhosphorIcons Kind="SelectionAll" VerticalAlignment="Center"
                                                         Foreground="{DynamicResource Sem.Color.OnPrimaryContainer}" />
-                            <TextBlock Grid.Column="1" Text="{Binding Scope}" TextWrapping="Wrap" VerticalAlignment="Center"
-                                       Foreground="{DynamicResource Sem.Color.OnPrimaryContainer}" />
+                            <TextBlock Grid.Column="1" IsVisible="{Binding !Selected.IsLivePitch}" Text="{Binding Scope}"
+                                       TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{DynamicResource Sem.Color.OnPrimaryContainer}" />
+                            <TextBlock Grid.Column="1" IsVisible="{Binding Selected.IsLivePitch}" Text="{Binding LiveScope}"
+                                       TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{DynamicResource Sem.Color.OnPrimaryContainer}" />
                         </Grid>
                     </Border>
-                    <CheckBox IsVisible="{Binding WholePart}" IsChecked="{Binding Confirmed, Mode=TwoWay}">
-                        <TextBlock Text="{Binding ConfirmLabel}" TextWrapping="Wrap" />
-                    </CheckBox>
+                    <Panel IsVisible="{Binding WholePart}">
+                        <CheckBox IsVisible="{Binding !Selected.IsLivePitch}" IsChecked="{Binding Confirmed, Mode=TwoWay}">
+                            <TextBlock Text="{Binding ConfirmLabel}" TextWrapping="Wrap" />
+                        </CheckBox>
+                    </Panel>
                     <!-- 一个选择器承载工具和当前可写的各条表情曲线，不需要横向滚动标签。 -->
                     <ComboBox ItemsSource="{Binding Options}" SelectedItem="{Binding Selected, Mode=TwoWay}"
-                              AutomationProperties.Name="{Binding Title}">
+                              IsEnabled="{Binding !LiveChanged}" IsVisible="{Binding !EditingLivePitch}" AutomationProperties.Name="{Binding Title}">
                         <ComboBox.ItemTemplate>
                             <DataTemplate x:DataType="local:TuningOption">
                                 <StackPanel Orientation="Horizontal" Spacing="{x:Static foundation:LayoutTokens.SpaceS}">
@@ -77,7 +102,25 @@
                             </DataTemplate>
                         </ComboBox.ItemTemplate>
                     </ComboBox>
-                    <TextBlock Text="{Binding Selected.Hint}" Classes="Hint" />
+                    <!-- 设置页沿用同一弹窗和作用范围。开关左对齐，右侧按钮可换行，收起后不可触摸或聚焦。 -->
+                    <StackPanel IsVisible="{Binding !EditingLivePitch}" Spacing="{x:Static foundation:LayoutTokens.SpaceS}">
+                        <Border x:Name="LivePitchSection" IsVisible="{Binding Selected.IsLivePitch}"
+                                Background="{DynamicResource Sem.Color.SurfaceContainerLow}" CornerRadius="12" Padding="12,8">
+                            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="4">
+                                <ToggleSwitch x:Name="LivePitchSwitch" MinHeight="44" OnContent="" OffContent=""
+                                              IsChecked="{Binding LiveEnabled, Mode=TwoWay}" AutomationProperties.Name="{Binding Selected.Title}" />
+                                <TextBlock Grid.Column="1" Classes="Hint" VerticalAlignment="Center" IsVisible="{Binding !LiveEnabled}"
+                                           Text="{Binding LiveOffLabel}" />
+                                <Border Grid.Column="1" Classes="LiveReveal" Classes.open="{Binding LiveEnabled}"
+                                        IsEnabled="{Binding LiveEnabled}" IsHitTestVisible="{Binding LiveEnabled}">
+                                    <Button x:Name="LivePitchSettings" Classes="tonal PitchPreset" AutomationProperties.Name="{Binding LiveSettingsLabel}">
+                                        <TextBlock Text="{Binding LiveSettingsLabel}" TextWrapping="Wrap" TextAlignment="Center" />
+                                    </Button>
+                                </Border>
+                            </Grid>
+                        </Border>
+                        <TextBlock Text="{Binding Selected.Hint}" Classes="Hint" />
+                    </StackPanel>
                     <!-- 分开整段切换与选区合并，手指滚动列表时不改变正在播放的版本。 -->
                     <StackPanel IsVisible="{Binding Selected.IsPitch}">
                         <StackPanel IsVisible="{Binding HasVersions}" Spacing="6">
@@ -95,7 +138,7 @@
                     <TextBlock Text="{Binding Selected.Unavailable}" IsVisible="{Binding !Selected.Available}"
                                TextWrapping="Wrap" Foreground="{DynamicResource Sem.Color.Error}" />
                     <!-- 同一套触摸滑杆展示当前工具的真实参数、取值与单位。 -->
-                    <StackPanel IsVisible="{Binding Selected.Available}" Spacing="{x:Static foundation:LayoutTokens.SpaceXS}">
+                    <StackPanel IsVisible="{Binding ShowParameters}" Spacing="{x:Static foundation:LayoutTokens.SpaceXS}">
                         <!-- 拖动只更新草稿，关闭面板不写工程，确认后与其它调音工具共用一次撤销。 -->
                         <local:SingingEditor IsVisible="{Binding Selected.IsSinging}" Session="{Binding Singing}" />
                         <!-- 重录维度与片段范围分开选择，发起模型请求前展示发送内容。 -->
@@ -110,29 +153,29 @@
                                        IsVisible="{Binding PlaybackHint, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                             <Border Background="{DynamicResource Sem.Color.SurfaceContainerLow}" CornerRadius="12" Padding="12,10">
                                 <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6" RowSpacing="5">
-                                    <TextBlock Text="{Binding PreviewNote}" Classes="Hint" FontSize="12" VerticalAlignment="Center" />
+                                    <TextBlock Text="{Binding PreviewNote}" Classes="Hint" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center" />
                                     <TextBlock Grid.Column="1" Text="{Binding PreviewPeak}" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"
                                                Foreground="{DynamicResource Sem.Color.Primary}" />
                                     <Button Grid.Column="2" Classes="icon tonal" IsVisible="{Binding CanCycle}" Command="{Binding NextCommand}"
                                             MinHeight="44" MinWidth="44" ToolTip.Tip="{Binding Selected.NextLabel}" AutomationProperties.Name="{Binding Selected.NextLabel}">
                                         <icons:PackIconPhosphorIcons Kind="CaretRight" />
                                     </Button>
-                                    <local:PitchPreviewPlot Grid.Row="1" Grid.ColumnSpan="3" Height="66" Preview="{Binding Preview}" IsTension="{Binding !Selected.IsPitch}"
+                                    <local:PitchPreviewPlot Grid.Row="1" Grid.ColumnSpan="3" Height="66" Preview="{Binding Preview}" IsTension="{Binding Selected.IsTension}"
                                                             IsVisible="{Binding Preview, Converter={x:Static ObjectConverters.IsNotNull}}"
                                                             GridInk="{DynamicResource Sem.Color.OutlineVariant}" Ink="{DynamicResource Sem.Color.Primary}"
                                                             AutomationProperties.Name="{Binding Selected.PreviewLabel}" />
                                 </Grid>
                             </Border>
-                            <!-- 每个预设保留当前种子、补正和覆盖选项。 -->
-                            <Grid ColumnDefinitions="*,*,*" ColumnSpacing="6">
-                                <Button Classes="tonal PitchPreset" Classes.current="{Binding Gentle}"
-                                        Content="{Binding GentleLabel}" Command="{Binding GentleCommand}" />
-                                <Button Grid.Column="1" Classes="tonal PitchPreset" Classes.current="{Binding Natural}"
-                                        Content="{Binding NaturalLabel}" Command="{Binding NaturalCommand}" />
-                                <Button Grid.Column="2" Classes="tonal PitchPreset" Classes.current="{Binding Strong}"
-                                        Content="{Binding StrongLabel}" Command="{Binding StrongCommand}" />
-                            </Grid>
                         </StackPanel>
+                        <!-- Live 只显示实时层预览，不提供随机种子或覆盖选项。 -->
+                        <Grid IsVisible="{Binding Selected.HasPreview}" ColumnDefinitions="*,*,*" ColumnSpacing="6" Margin="0,0,0,8">
+                            <Button Classes="tonal PitchPreset" Classes.current="{Binding Gentle}"
+                                    Content="{Binding GentleLabel}" Command="{Binding GentleCommand}" />
+                            <Button Grid.Column="1" Classes="tonal PitchPreset" Classes.current="{Binding Natural}"
+                                    Content="{Binding NaturalLabel}" Command="{Binding NaturalCommand}" />
+                            <Button Grid.Column="2" Classes="tonal PitchPreset" Classes.current="{Binding Strong}"
+                                    Content="{Binding StrongLabel}" Command="{Binding StrongCommand}" />
+                        </Grid>
                         <ItemsControl ItemsSource="{Binding Selected.Parameters}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate x:DataType="local:TuningParameter">
@@ -158,6 +201,9 @@
                                 <icons:PackIconPhosphorIcons Kind="Shuffle" />
                             </Button>
                         </Grid>
+                        <CheckBox IsVisible="{Binding EditingLivePitch}" IsChecked="{Binding LiveCorrection, Mode=TwoWay}">
+                            <TextBlock Text="{Binding CorrectionLabel}" TextWrapping="Wrap" />
+                        </CheckBox>
                         <CheckBox IsVisible="{Binding Selected.IsPitch}" IsChecked="{Binding Correction, Mode=TwoWay}">
                             <TextBlock Text="{Binding CorrectionLabel}" TextWrapping="Wrap" />
                         </CheckBox>
