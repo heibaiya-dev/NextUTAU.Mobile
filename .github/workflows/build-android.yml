@@ -1,0 +1,109 @@
+name: Android CI/CD
+
+on:
+  pull_request:
+    branches: [main]
+  merge_group:
+  push:
+    branches: [main]
+    tags: ['V[0-9]*', 'v[0-9]*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  AVALONIA_TELEMETRY_OPTOUT: '1'
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_NOLOGO: '1'
+
+jobs:
+  build:
+    name: Android APK (${{ matrix.arch }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [arm64, x64]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '10.0.4xx'
+          workloads: android
+      - name: Select preinstalled NDK
+        run: |
+          ndk=$(tr -d '\r\n' < native/android-ndk-version.txt)
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$ndk" >> "$GITHUB_ENV"
+          echo "BuildTimestamp=$(date -u +%FT%TZ)" >> "$GITHUB_ENV"
+      - name: Compile native libraries and publish Release APK
+        shell: pwsh
+        env:
+          SourceCommit: ${{ github.sha }}
+          ActionRunId: ${{ github.run_id }}
+          BuildMachine: GitHub Actions
+        run: ./build-android.ps1 -Arch ${{ matrix.arch }}
+      - name: Verify APK signature
+        run: '"$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose output/NextUTAU-Mobile-android-${{ matrix.arch }}.apk'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: NextUTAU-android-${{ matrix.arch }}-test
+          path: output/NextUTAU-Mobile-android-${{ matrix.arch }}.apk*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  # 只有显式启用后，版本标签才使用正式证书。签名任务不检出或运行仓库代码。
+  draft:
+    name: Sign APKs and draft release
+    if: github.event_name == 'push' && github.ref_type == 'tag' && vars.ANDROID_RELEASE_SIGNING == 'true'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: NextUTAU-android-*-test
+          merge-multiple: true
+          path: apks
+      - name: Sign both architectures with the release key
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          umask 077
+          store="$RUNNER_TEMP/release.keystore"
+          trap 'rm -f "$store"' EXIT
+          printf '%s' "$KEYSTORE" | base64 --decode > "$store"
+          signer="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          mkdir release
+          for arch in arm64 x64; do
+            apk="NextUTAU-Mobile-android-$arch.apk"
+            "$signer" sign --ks "$store" --ks-key-alias "$KEY_ALIAS" \
+              --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD \
+              --out "release/$apk" "apks/$apk"
+            "$signer" verify --verbose "release/$apk"
+          done
+          (cd release && sha256sum *.apk > SHA256SUMS.txt)
+      - name: Create draft for an existing tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --verify-tag --draft --generate-notes \
+            --title "NextUTAU Mobile $GITHUB_REF_NAME" release/*.apk release/SHA256SUMS.txt
