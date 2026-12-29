@@ -31,15 +31,12 @@ internal sealed record HotfixEntry(string Id, string Title, string Kind, string 
 /// <summary>用已签名正文而不是外层 JSON 空白和签名值识别同一修订。</summary>
 internal sealed record SignedCatalog(HotfixCatalog Catalog, byte[] Envelope, string Digest, int Source);
 
-/// <summary>包体只有标识和预置动作名，不存在反射、脚本或可执行载荷入口。</summary>
-internal sealed record HotfixBody(string Id, string Action);
-
-/// <summary>移动端封闭的热更新能力集。</summary>
-internal enum HotfixAction { RecentSearch, HttpsLinks }
+/// <summary>扩展参数只放在受摘要保护的包体里，旧客户端仍能解析签名索引。</summary>
+internal sealed record HotfixAction(string Id, string Action, AndroidPackage? AndroidPackage = null, HotfixLayout? Layout = null);
 
 /// <summary>预生成元数据以支持裁剪和 iOS 的静态编译。</summary>
 [JsonSerializable(typeof(HotfixCatalog))]
-[JsonSerializable(typeof(HotfixBody))]
+[JsonSerializable(typeof(HotfixAction))]
 [JsonSerializable(typeof(HotfixSettings))]
 internal partial class HotfixJson : JsonSerializerContext;
 
@@ -100,7 +97,7 @@ internal sealed record HotfixCatalog(int Schema, long Revision, DateTimeOffset P
 
     internal static bool IsHash(string? value) => value is { Length: 64 } && value.All(char.IsAsciiHexDigitLower);
 
-    private static bool ValidId(string? id) => id is { Length: > 7 and <= 71 } && id.StartsWith("Hotfix-", StringComparison.Ordinal) &&
+    internal static bool ValidId(string? id) => id is { Length: > 7 and <= 71 } && id.StartsWith("Hotfix-", StringComparison.Ordinal) &&
         id.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');
 
     private void Validate()
@@ -132,13 +129,27 @@ internal sealed record HotfixCatalog(int Schema, long Revision, DateTimeOffset P
         if (bytes.Length != entry.Bundle.Size || bytes.Length > BundleLimit ||
             Convert.ToHexStringLower(SHA256.HashData(bytes)) != entry.Bundle.Sha256)
             throw new InvalidDataException("补丁完整性校验失败。");
-        HotfixBody body = JsonSerializer.Deserialize(bytes, Json.HotfixBody) ?? throw new JsonException();
+        HotfixAction body = JsonSerializer.Deserialize(bytes, Json.HotfixAction) ?? throw new JsonException();
         if (body.Id != entry.Id) throw new InvalidDataException("补丁标识不匹配。");
-        return body.Action switch
+        bool newProtocol = entry.MinVersion != null && HotfixVersion.Compare(entry.MinVersion, HotfixVersion.UpgradeBaseline) >= 0;
+        bool mobileOnly = entry.Rid switch
         {
-            "recent-search" when entry.Kind is "feature" or "beta" => HotfixAction.RecentSearch,
-            "mobile-https-links" when entry.Kind == "fix" => HotfixAction.HttpsLinks,
-            _ => throw new InvalidDataException("此移动版本不支持该补丁。")
+            "any" => entry.Rollout?.Systems is { Length: > 0 } systems && systems.All(s => s is "android" or "ios"),
+            "android-arm" or "android-arm64" or "android-x86" or "android-x64" => entry.Rollout?.Systems?.Contains("android") != false,
+            "ios-arm64" or "iossimulator-arm64" or "iossimulator-x64" => entry.Rollout?.Systems?.Contains("ios") != false,
+            _ => false
         };
+        bool valid = (body.Action, body.AndroidPackage, body.Layout) switch
+        {
+            ("recent-search", null, null) => entry.Kind is "feature" or "beta",
+            ("mobile-https-links", null, null) => entry.Kind == "fix" && mobileOnly,
+            ("sponsor-thanks", null, null) => entry.Kind == "feature" && entry.Id == "Hotfix-00004",
+            ("mobile-layout", null, { Valid: true }) => newProtocol && mobileOnly && entry.Kind is "feature" or "beta" &&
+                entry.Rollout?.Systems?.All(s => s is "android" or "ios") != false,
+            ("android-package", { Valid: true }, null) => newProtocol && entry.Rid is "android-arm64" or "android-x64" &&
+                entry.Rollout?.Systems is null or ["android"],
+            _ => false
+        };
+        return valid ? body : throw new InvalidDataException("补丁动作、目标或参数不受支持。");
     }
 }

@@ -1029,13 +1029,13 @@
     <value>Подяки</value>
   </data>
   <data name="About.Credits.Desc" xml:space="preserve">
-    <value>Сторонні бібліотеки та учасники</value>
+    <value>Учасники проєкту NextUTAU Mobile</value>
   </data>
   <data name="About.Contribute" xml:space="preserve">
-    <value>Допоможіть покращити OpenUtau Mobile</value>
+    <value>Допоможіть покращити NextUTAU Mobile</value>
   </data>
   <data name="About.Contribute.Desc" xml:space="preserve">
-    <value>Повідомити про помилку | Запропонувати функцію | Зробити внесок у код</value>
+    <value>Повідомити про помилку або запропонувати функцію</value>
   </data>
   <data name="About.Toast.LicenseNotImpl" xml:space="preserve">
     <value>Сторінку ліцензії ще не реалізовано</value>

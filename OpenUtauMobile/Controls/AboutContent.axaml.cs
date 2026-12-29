@@ -31,6 +31,7 @@ namespace OpenUtauMobile.Controls
         protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
         {
             HotfixService.Current.Changed -= RefreshHotfixes;
+            updateTransfer?.Cancel();
             base.OnDetachedFromVisualTree(e);
         }
 
@@ -75,6 +76,7 @@ namespace OpenUtauMobile.Controls
                 if (blocked.Missing.Length > 0) details.Add($"{labels.Requires}: {string.Join(", ", blocked.Missing)}");
             }
             PatchDetails.Text = string.Join('\n', details);
+            RefreshAppUpdate(service);
         }
 
         private void OnVersionCardClick(object? sender, RoutedEventArgs e) => HotfixService.Current.CheckNow();

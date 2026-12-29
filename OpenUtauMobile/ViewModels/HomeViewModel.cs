@@ -30,6 +30,7 @@ public class HomeViewModel : NavigateViewModelBase
     public ReactiveCommand<Unit, Unit> OpenCommand { get; set; }
     public ReactiveCommand<Unit, Unit> SingersCommand { get; set; }
     public ReactiveCommand<Unit, Unit> OptionsCommand { get; set; }
+    public ReactiveCommand<Unit, Unit> ShowAppUpdateCommand { get; }
     public ReactiveCommand<string, Unit> OpenRecentCommand { get; set; }
     public ReactiveCommand<string, Unit> RemoveRecentCommand { get; set; }
     public ReactiveCommand<Unit, Unit> OpenRecoveryCommand { get; set; }
@@ -73,6 +74,7 @@ public class HomeViewModel : NavigateViewModelBase
         OpenCommand = ReactiveCommand.CreateFromTask(OpenAsync);
         SingersCommand = ReactiveCommand.Create(Singers);
         OptionsCommand = ReactiveCommand.Create(Options);
+        ShowAppUpdateCommand = ReactiveCommand.Create(() => Navigator.Navigate(new AboutViewModel(Navigator)));
         OpenRecentCommand = ReactiveCommand.CreateFromTask<string>(OpenRecent);
         RemoveRecentCommand = ReactiveCommand.Create<string>(RemoveRecent);
         OpenRecoveryCommand = ReactiveCommand.CreateFromTask(OpenRecoveryAsync);

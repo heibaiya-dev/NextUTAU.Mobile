@@ -1106,13 +1106,13 @@
     <value>Credits</value>
   </data>
   <data name="About.Credits.Desc" xml:space="preserve">
-    <value>External libraries and contributors</value>
+    <value>NextUTAU Mobile contributors</value>
   </data>
   <data name="About.Contribute" xml:space="preserve">
-    <value>Help improve OpenUtau Mobile</value>
+    <value>Help improve NextUTAU Mobile</value>
   </data>
   <data name="About.Contribute.Desc" xml:space="preserve">
-    <value>Report Bugs | Feature Requests | Contribute Code</value>
+    <value>Report bugs or request features</value>
   </data>
   <data name="About.Toast.LicenseNotImpl" xml:space="preserve">
     <value>License page not implemented yet</value>

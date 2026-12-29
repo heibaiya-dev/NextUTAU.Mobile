@@ -13,6 +13,10 @@ namespace OpenUtauMobile.ViewModels;
 
 public class AboutViewModel : NavigateViewModelBase
 {
+    /// <summary>项目主页显示的地址，也是项目相关链接的统一来源。</summary>
+    public const string ProjectAddress = "github.com/heibaiya-dev/NextUTAU.Mobile";
+    private const string ProjectUrl = "https://" + ProjectAddress;
+
     public ReactiveCommand<Unit, Unit> BackCommand { get; }
     public ReactiveCommand<Unit, Unit> OpenHomepageCommand { get; }
     public ReactiveCommand<Unit, Unit> OpenLicenseCommand { get; }
@@ -40,17 +44,17 @@ public class AboutViewModel : NavigateViewModelBase
     {
         BackCommand = ReactiveCommand.Create(OnBack);
         OpenHomepageCommand = ReactiveCommand.CreateFromTask(
-            () => OpenUrlAsync("https://github.com/vocoder712/OpenUtauMobile"));
+            () => OpenUrlAsync(ProjectUrl));
         OpenLicenseCommand = ReactiveCommand.CreateFromTask(
-            () => OpenUrlAsync("https://github.com/vocoder712/OpenUtauMobile/blob/dev/LICENSE"));
+            () => OpenUrlAsync($"{ProjectUrl}/blob/main/LICENSE"));
         OpenCreditsCommand = ReactiveCommand.CreateFromTask(
-            () => OpenUrlAsync("https://github.com/vocoder712/OpenUtauMobile/graphs/contributors?all=1"));
+            () => OpenUrlAsync($"{ProjectUrl}/graphs/contributors?all=1"));
         OpenFeedbackCommand = ReactiveCommand.CreateFromTask(
-                () => OpenUrlAsync("https://github.com/vocoder712/OpenUtauMobile/blob/dev/CONTRIBUTING.md"));
+            () => OpenUrlAsync($"{ProjectUrl}/issues"));
         OpenCoreSourceCommand = ReactiveCommand.CreateFromTask(
             () => OpenUrlAsync("https://github.com/openutau/OpenUtau/tree/master/OpenUtau.Core"));
         OpenPluginContractCommand = ReactiveCommand.CreateFromTask(
-            () => OpenUrlAsync("https://github.com/vocoder712/OpenUtauMobile/blob/dev/OpenUtauMobile.Plugin.Abstractions/README.md"));
+            () => OpenUrlAsync($"{ProjectUrl}/blob/main/OpenUtauMobile.Plugin.Abstractions/README.md"));
 
         // 使用 typeof(...).Assembly 替代 GetEntryAssembly()，
         // 因为在 Android 等平台上 GetEntryAssembly() 可能无法正确识别入口程序集

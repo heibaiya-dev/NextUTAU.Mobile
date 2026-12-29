@@ -1106,13 +1106,13 @@
     <value>致谢</value>
   </data>
   <data name="About.Credits.Desc" xml:space="preserve">
-    <value>引用的外部库与贡献者</value>
+    <value>NextUTAU Mobile 贡献者</value>
   </data>
   <data name="About.Contribute" xml:space="preserve">
-    <value>参与上游 OpenUtau Mobile 开发</value>
+    <value>帮助改进 NextUTAU Mobile</value>
   </data>
   <data name="About.Contribute.Desc" xml:space="preserve">
-    <value>反馈 Bug | 功能建议 | 贡献代码</value>
+    <value>报告问题或提出功能建议</value>
   </data>
   <data name="About.Toast.LicenseNotImpl" xml:space="preserve">
     <value>许可证页面尚未实现</value>

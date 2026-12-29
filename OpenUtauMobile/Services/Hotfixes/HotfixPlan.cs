@@ -14,9 +14,10 @@ internal sealed record HotfixSettings(bool Enabled, bool Features, bool Beta)
 internal sealed record BetaRequirement(HotfixEntry Entry, bool NeedsVersion, string[] Missing);
 
 /// <summary>将已验证的文件与当前资格求交；预览只用于规划请求，永远不能打开功能。</summary>
-internal sealed record HotfixPlan(HotfixEntry[] Entries, BetaRequirement[] Blocked, bool RecentSearch, bool HttpsLinks)
+internal sealed record HotfixPlan(HotfixEntry[] Entries, BetaRequirement[] Blocked, bool RecentSearch, bool HttpsLinks,
+    bool SponsorThanks, HotfixLayout? Layout = null, AndroidOffer? Update = null)
 {
-    internal static readonly HotfixPlan Empty = new([], [], false, false);
+    internal static readonly HotfixPlan Empty = new([], [], false, false, false);
 
     internal static HotfixPlan Select(HotfixCatalog catalog, HotfixDevice device, HotfixSettings settings,
         DateTimeOffset now, HotfixExit? exit, IReadOnlyDictionary<string, HotfixAction>? actions, bool previewRegion = false)
@@ -28,16 +29,28 @@ internal sealed record HotfixPlan(HotfixEntry[] Entries, BetaRequirement[] Block
             (entry.Kind == "fix" || (entry.Kind == "feature" && settings.Features) || (entry.Kind == "beta" && settings.Beta)) &&
             entry.Devices?.Includes(device.Target) != false && entry.Rollout?.Matches(device, entry.Id, exit, previewRegion) != false)];
         Dictionary<string, HotfixEntry> active = [];
-        // 重复消解无序依赖，循环、未选功能、下载失败和非本平台条目均不能充当前置条件。
+        AndroidOffer? update = null;
+        // 完整安装包未安装时不能满足前置依赖；预览只有索引，仅用于计算请求范围。
         while (pending.RemoveAll(entry =>
         {
             if (NeedsVersion(entry) || entry.Requires?.All(active.ContainsKey) == false) return false;
-            if (actions == null || actions.ContainsKey(entry.Id)) active.Add(entry.Id, entry);
+            if (actions == null) active.Add(entry.Id, entry);
+            else if (actions.TryGetValue(entry.Id, out HotfixAction? body))
+            {
+                if (body.AndroidPackage is not { } apk) active.Add(entry.Id, entry);
+                else if (!previewRegion && device.System == "android" && apk.VersionCode > (update?.Package.VersionCode ?? 0))
+                    update = new(entry.Id, entry.Title, apk);
+            }
             return true;
         }) > 0) { }
         BetaRequirement[] blocked = [.. pending.Where(entry => entry.Kind == "beta").Select(entry =>
             new BetaRequirement(entry, NeedsVersion(entry), [.. (entry.Requires ?? []).Where(id => !active.ContainsKey(id))]))];
-        bool Has(HotfixAction action) => actions != null && !previewRegion && active.Keys.Any(id => actions[id] == action);
-        return new([.. active.Values], blocked, Has(HotfixAction.RecentSearch), Has(HotfixAction.HttpsLinks));
+        if (actions == null || previewRegion) return new([.. active.Values], blocked, false, false, false);
+        bool Has(string action) => active.Keys.Any(id => actions[id].Action == action);
+        // 以签名清单的顺序为准，依赖遍历顺序不影响灰度覆盖。
+        HotfixLayout? layout = catalog.Patches.Where(entry => active.ContainsKey(entry.Id))
+            .Select(entry => actions[entry.Id].Layout).LastOrDefault(value => value != null);
+        return new([.. active.Values], blocked, Has("recent-search"), Has("mobile-https-links"),
+            Has("sponsor-thanks"), layout, update);
     }
 }

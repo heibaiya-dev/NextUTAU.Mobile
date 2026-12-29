@@ -1106,13 +1106,13 @@
     <value>クレジット</value>
   </data>
   <data name="About.Credits.Desc" xml:space="preserve">
-    <value>使用した外部ライブラリと貢献者</value>
+    <value>NextUTAU Mobile の貢献者</value>
   </data>
   <data name="About.Contribute" xml:space="preserve">
-    <value>OpenUtau Mobile をより良くする</value>
+    <value>NextUTAU Mobile をより良くする</value>
   </data>
   <data name="About.Contribute.Desc" xml:space="preserve">
-    <value>バグ報告 | 機能提案 | コード貢献</value>
+    <value>不具合の報告や機能の提案</value>
   </data>
   <data name="About.Toast.LicenseNotImpl" xml:space="preserve">
     <value>ライセンスページは未実装です</value>

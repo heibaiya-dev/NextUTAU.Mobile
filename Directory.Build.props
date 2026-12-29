@@ -4,7 +4,7 @@
         <!-- OpenUtau.Core 及附加插件版本号 -->
         <CoreVersion>0.1.577.11-alpha-08222cb7c48c</CoreVersion>
         <!-- Android 版本名与桌面端一致，程序集和 NuGet 版本保留三段数字。 -->
-        <BuildNumber Condition="'$(BuildNumber)' == ''">62</BuildNumber>
+        <BuildNumber Condition="'$(BuildNumber)' == ''">65</BuildNumber>
         <Version Condition="'$(Version)' == ''">26.1.0-Aurora-CanaryV5.5-LTSC</Version>
         <InformationalVersion Condition="'$(Version)' == '26.1.0-Aurora-CanaryV5.5-LTSC'">26.1-Aurora-CanaryV5.5-LTSC</InformationalVersion>
         <InformationalVersion Condition="'$(InformationalVersion)' == ''">$(Version)</InformationalVersion>

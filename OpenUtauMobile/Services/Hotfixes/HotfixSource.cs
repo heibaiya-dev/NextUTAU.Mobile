@@ -13,7 +13,7 @@ namespace OpenUtauMobile.Services.Hotfixes;
 /// <summary>专用匿名连接；请求的地址全部内置，索引只提供经过校验的补丁标识。</summary>
 internal sealed class HotfixSource(HttpClient client, string publicKey = HotfixCatalog.PublicKey)
 {
-    private const string Repository = "heibaiya-dev/NEXTUTAU-Hotfix";
+    internal const string Repository = "heibaiya-dev/NEXTUTAU-Hotfix";
     private const string Raw = "https://raw.githubusercontent.com/" + Repository + "/main/";
     private static readonly string[] Roots = [Raw, "https://cdn.jsdelivr.net/gh/" + Repository + "@main/",
         "https://ghfast.top/" + Raw, "https://gh-proxy.com/" + Raw, "https://ghproxy.net/" + Raw];

@@ -18,7 +18,7 @@ using Object = Java.Lang.Object;
 namespace OpenUtauMobile.Android.Services.Storage;
 
 /// <summary>
-/// 通过 Android SAF 暴露当前应用的完整凭据加密数据目录。
+/// 通过 Android SAF 提供凭据加密数据目录，排除安装包专用缓存。
 /// </summary>
 [ContentProvider(
     ["${applicationId}.documents"],
@@ -55,7 +55,9 @@ public sealed class OpenUtauDocumentsProvider : DocumentsProvider
     ];
 
     private string? dataRoot;
+    private string? updateRoot;
 
+    private string UpdateRoot => updateRoot ??= AppUpdateFileProvider.DirectoryPath;
     private string Authority => $"{Context?.PackageName}.documents";
 
     private string DataRoot
@@ -376,7 +378,7 @@ public sealed class OpenUtauDocumentsProvider : DocumentsProvider
             ? DocumentsContract.Document.MimeTypeDir
             : GetMimeType(document.LexicalPath);
         DocumentContractFlags flags;
-        if (document.IsRoot)
+        if (document.IsRoot || IsWithinRoot(UpdateRoot, document.CanonicalPath))
         {
             flags = DocumentContractFlags.DirSupportsCreate;
         }
@@ -454,6 +456,11 @@ public sealed class OpenUtauDocumentsProvider : DocumentsProvider
         {
             throw new FileNotFoundException("不能修改文档提供器根节点。");
         }
+        // 不允许整体移动、复制或删除缓存父目录来绕过更新目录的访问限制。
+        if (IsWithinRoot(UpdateRoot, document.CanonicalPath))
+        {
+            throw new FileNotFoundException("不能整体操作安装包缓存的上级目录。");
+        }
         return document;
     }
 
@@ -504,6 +511,11 @@ public sealed class OpenUtauDocumentsProvider : DocumentsProvider
         if (!IsWithinRoot(canonicalPath, DataRoot, allowEqual: true))
         {
             throw new FileNotFoundException("符号链接目标超出应用 dataDir。");
+        }
+        if (IsWithinRoot(fullPath, UpdateRoot, allowEqual: true) ||
+            IsWithinRoot(canonicalPath, UpdateRoot, allowEqual: true))
+        {
+            throw new FileNotFoundException("文档树不提供安装包缓存。");
         }
         if (requireExists && !File.Exists(fullPath) && !Directory.Exists(fullPath))
         {

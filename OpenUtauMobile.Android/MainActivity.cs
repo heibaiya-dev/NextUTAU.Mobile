@@ -20,6 +20,7 @@ using OpenUtauMobile.Android.Services.Audio;
 using OpenUtauMobile.Helpers;
 using OpenUtauMobile.Services;
 using OpenUtauMobile.Services.Graphics;
+using OpenUtauMobile.Services.Hotfixes;
 using OpenUtauMobile.Android.Services.Graphics;
 using OpenUtauMobile.Android.Services.Platform;
 using OpenUtauMobile.Android.Services.Performance;
@@ -73,6 +74,8 @@ public class MainActivity : AvaloniaMainActivity
 {
     private static MainActivity? _currentActivity;
     internal static MainActivity? CurrentActivity => _currentActivity;
+    /// <summary>仅允许当前处于前台的宿主发起系统安装或授权请求。</summary>
+    internal bool IsForegroundActivity { get; private set; }
     private AndroidRefreshRate? _refreshRate;
 
     internal static AppBuilder ConfigureAppBuilder(AppBuilder builder)
@@ -89,6 +92,7 @@ public class MainActivity : AvaloniaMainActivity
         Compatibility.WindowsBridge.Runtime = new BoxedWineRuntime();
         ServiceHub.PlatformExitApplication = () => CurrentActivity?.FinishAffinity();
         ServiceHub.ExternalUrlLauncher = new AndroidExternalUrlLauncher(() => CurrentActivity);
+        MobileUpdatePlatform.Installer = new AndroidAppUpdateInstaller();
         ServiceHub.ExternalStorageService =
             new AndroidExternalStorageService(() => CurrentActivity); // 设置外部存储服务
         // 未授权全部文件时，仍可用系统文档选择器交换应用目录内的工程。
@@ -136,6 +140,7 @@ public class MainActivity : AvaloniaMainActivity
     protected override void OnResume()
     {
         base.OnResume();
+        IsForegroundActivity = true;
         RootBoost.SetForeground(true);
         _refreshRate ??= new AndroidRefreshRate(this);
         WineFoxOverlay.Resumed();
@@ -169,6 +174,7 @@ public class MainActivity : AvaloniaMainActivity
     /// <summary>退到后台立即释放窗口偏好，再异步刷新合并的偏好。</summary>
     protected override void OnPause()
     {
+        IsForegroundActivity = false;
         RootBoost.SetForeground(false);
         _refreshRate?.Dispose();
         _refreshRate = null;

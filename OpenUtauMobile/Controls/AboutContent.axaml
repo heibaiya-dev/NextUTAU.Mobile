@@ -264,7 +264,7 @@
             </Button>
         </Grid>
 
-        <!-- 热更新与应用包分发分离；状态、内测门槛和手动检查始终位于同一张卡片。 -->
+        <!-- 预置补丁即时生效，完整安装包必须由用户单独确认。 -->
         <Border x:Name="HotfixPanel" Classes="HotfixPanel" IsVisible="False"
                 Background="{DynamicResource Sem.Color.SurfaceContainerLow}"
                 Padding="{x:Static foundation:LayoutTokens.InsetL}" CornerRadius="{x:Static foundation:ShapeTokens.CornerXXXL}">
@@ -280,6 +280,18 @@
                 <TextBlock x:Name="PatchNotice" Classes="AboutLabel" />
                 <Button x:Name="CheckButton" Classes="filled" Click="OnVersionCardClick" MinHeight="44"
                         HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+                <!-- 仅在有更高、符合当前渠道与架构的 Android 整包时出现。 -->
+                <Border x:Name="AppUpdatePanel" IsVisible="False" Padding="14" CornerRadius="16"
+                        Background="{DynamicResource Sem.Color.SurfaceContainerHigh}">
+                    <StackPanel Spacing="8">
+                        <TextBlock x:Name="AppUpdateTitle" FontSize="17" FontWeight="SemiBold" TextWrapping="Wrap" />
+                        <TextBlock x:Name="AppUpdateVersion" Classes="AboutValue" TextWrapping="Wrap" />
+                        <ProgressBar x:Name="AppUpdateProgress" Minimum="0" Maximum="100" IsVisible="False" />
+                        <TextBlock x:Name="AppUpdateStatus" Classes="AboutLabel" TextWrapping="Wrap" />
+                        <Button x:Name="AppUpdateButton" Classes="filled" Click="OnAppUpdateClick" MinHeight="44"
+                                HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+                    </StackPanel>
+                </Border>
                 <TextBlock x:Name="PatchDetails" Classes="AboutValue" />
                 <Border Height="1" Background="{DynamicResource Sem.Color.OutlineVariant}" />
                 <!-- 复制操作只由用户点击触发；设备码不写到请求、日志或剪贴板历史之外的服务。 -->
@@ -331,7 +343,7 @@
                         <TextBlock Classes="AboutValue" Text="{DynamicResource About.ProjectHome}" />
                         <TextBlock FontSize="{x:Static semantic:TypographyTokens.BodyMSize}"
                                    Foreground="{DynamicResource Sem.Color.OnSurfaceVariant}"
-                                   TextTrimming="CharacterEllipsis" Text="github.com/vocoder712/OpenUtauMobile" />
+                                   TextTrimming="CharacterEllipsis" Text="{x:Static vm:AboutViewModel.ProjectAddress}" />
                     </StackPanel>
                     <iconPacks:PackIconPhosphorIcons Grid.Column="2" Kind="ArrowSquareOut" />
                 </Grid>

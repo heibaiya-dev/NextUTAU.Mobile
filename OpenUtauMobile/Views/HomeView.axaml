@@ -20,18 +20,25 @@
         <conv:CountNonZeroToBoolConverter x:Key="CountNonZero" />
     </UserControl.Resources>
 
-    <!-- 竖屏从上到下依次为快捷操作、工程库、底部导航；宽屏把操作和导航留在同一侧栏。 -->
-    <Grid x:Name="Root" Classes="workspace" RowDefinitions="Auto,*,Auto" MaxWidth="1260">
+    <!-- 底栏模式收起第二列；侧栏模式把工程库移到第二列，空出的底行自动收起。 -->
+    <Grid x:Name="Root" Classes="workspace" ColumnDefinitions="*,0" RowDefinitions="Auto,*,Auto" MaxWidth="1260">
         <StackPanel Classes="shortcuts">
             <!-- 品牌区保留原来的三击彩蛋，选项按钮在两种布局中始终可见。 -->
-            <Grid Classes="brand" ColumnDefinitions="*,Auto">
+            <Grid Classes="brand" ColumnDefinitions="*,Auto,Auto">
                 <Viewbox Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Left">
                     <StackPanel Orientation="Horizontal" Spacing="10" PointerPressed="BrandPointerPressed">
                         <Image Classes="logo" Source="avares://OpenUtauMobile/Assets/nextutau.png" />
                         <TextBlock Classes="product" Text="NextUTAU Mobile" VerticalAlignment="Center" />
                     </StackPanel>
                 </Viewbox>
-                <Button Grid.Column="1" Classes="icon" Command="{Binding OptionsCommand}"
+                <!-- 有符合条件的整包时才提供直达入口，不自动弹窗或启动下载。 -->
+                <Button x:Name="AppUpdate" Grid.Column="1" Classes="icon" IsVisible="False"
+                        Command="{Binding ShowAppUpdateCommand}" ToolTip.Tip="{DynamicResource About.Update.Found}"
+                        AutomationProperties.Name="{DynamicResource About.Update.Found}"
+                        Foreground="{DynamicResource Sem.Color.OnPrimary}" Background="{DynamicResource Sem.Color.Primary}">
+                    <icons:PackIconPhosphorIcons Kind="ArrowsClockwise" Width="22" Height="22" />
+                </Button>
+                <Button Grid.Column="2" Classes="icon" Command="{Binding OptionsCommand}"
                         ToolTip.Tip="{DynamicResource Home.Action.Options}"
                         AutomationProperties.Name="{DynamicResource Home.Action.Options}">
                     <icons:PackIconPhosphorIcons Kind="GearSix" Width="23" Height="23" />
@@ -39,7 +46,7 @@
             </Grid>
             <!-- 新建仍支持 default.ustx 和长按打开模板；两个常用入口不横向滚动。 -->
             <UniformGrid x:Name="Actions" Rows="1" Columns="2">
-                <Button x:Name="NewProjectButton" Classes="projectAction primary" Click="NewProjectClick"
+                <Button x:Name="NewProjectButton" Tag="new" Classes="projectAction primary" Click="NewProjectClick"
                         ToolTip.Tip="{DynamicResource ProjectTemplates.HoldHint}"
                         AutomationProperties.Name="{Binding Labels.NewProject}"
                         AutomationProperties.HelpText="{DynamicResource ProjectTemplates.HoldHint}">
@@ -48,7 +55,7 @@
                         <TextBlock Text="{Binding Labels.NewProject}" />
                     </StackPanel>
                 </Button>
-                <Button Classes="projectAction" Command="{Binding OpenCommand}" AutomationProperties.Name="{Binding Labels.OpenProject}">
+                <Button Tag="open" Classes="projectAction" Command="{Binding OpenCommand}" AutomationProperties.Name="{Binding Labels.OpenProject}">
                     <StackPanel Orientation="Horizontal" Spacing="9">
                         <icons:PackIconPhosphorIcons Kind="FolderOpen" Width="21" Height="21" />
                         <TextBlock Text="{Binding Labels.OpenProject}" />
@@ -205,21 +212,21 @@
         <!-- 手机底部便于单手切换，横屏或平板改为工作区左侧导航，超矮窗口可单独滚动。 -->
         <ScrollViewer Grid.Row="2" x:Name="NavigationHost" Classes="navigation" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Hidden">
             <UniformGrid x:Name="Navigation" Rows="1" Columns="3" VerticalAlignment="Top">
-                <Button Classes="destination" Classes.selected="{Binding !ShowingTemplates}" Click="RecentClick"
+                <Button Tag="recent" Classes="destination" Classes.selected="{Binding !ShowingTemplates}" Click="RecentClick"
                         AutomationProperties.Name="{DynamicResource Home.Recent.Title}">
                     <StackPanel Classes="navLabel">
                         <icons:PackIconPhosphorIcons Kind="ClockCounterClockwise" Width="21" Height="21" />
                         <TextBlock Text="{DynamicResource Home.Recent.Title}" />
                     </StackPanel>
                 </Button>
-                <Button Classes="destination" Classes.selected="{Binding ShowingTemplates}" Click="TemplatesClick"
+                <Button Tag="templates" Classes="destination" Classes.selected="{Binding ShowingTemplates}" Click="TemplatesClick"
                         AutomationProperties.Name="{DynamicResource ProjectTemplates.Title}">
                     <StackPanel Classes="navLabel">
                         <icons:PackIconPhosphorIcons Kind="SquaresFour" Width="21" Height="21" />
                         <TextBlock Text="{DynamicResource Desktop.Templates}" />
                     </StackPanel>
                 </Button>
-                <Button Classes="destination" Command="{Binding SingersCommand}" AutomationProperties.Name="{DynamicResource SingerManagement.Title}">
+                <Button Tag="singers" Classes="destination" Command="{Binding SingersCommand}" AutomationProperties.Name="{DynamicResource SingerManagement.Title}">
                     <StackPanel Classes="navLabel">
                         <icons:PackIconPhosphorIcons Kind="MicrophoneStage" Width="21" Height="21" />
                         <TextBlock Text="{DynamicResource Home.Action.Singers}" />

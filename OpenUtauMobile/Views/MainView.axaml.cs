@@ -21,14 +21,20 @@ public partial class MainView : UserControl
         InitializeComponent();
         WarningOverlay.SetPageHost(PageHost);
         WarningOverlay.SetPresentationReady(false);
+        Loaded += (_, _) => TryShowSponsorThanks();
         PageHost.PropertyChanged += (_, change) =>
         {
             if (change.Property == ContentControl.ContentProperty)
+            {
                 WarningOverlay.SetPresentationReady(PageHost.Content is ViewModelBase and not SplashScreenViewModel);
+                TryShowSponsorThanks();
+            }
         };
         WarningOverlay.CenterVisibilityChanged += open => PerformanceLayer.IsVisible = !open;
         MainDialogHost.DialogClosing += (_, args) =>
         {
+            if (args.Session.Content is not SponsorThanksPopup && HotfixService.Current.SponsorThanksPending)
+                Dispatcher.UIThread.Post(TryShowSponsorThanks, DispatcherPriority.Background);
             if (args.Session.Content is not WelcomeGuide || args.Parameter is not true) return;
             Dispatcher.UIThread.Post(() =>
             {
@@ -56,6 +62,7 @@ public partial class MainView : UserControl
         }
 
         HotfixService.Current.Progress += ShowPatchProgress;
+        HotfixService.Current.Changed += TryShowSponsorThanks;
         HotfixService.Current.Attach(true);
         ErrorDialogService.Register(
             async vm => { await PopupService.Show<object>(new ErrorDialogPopup(), vm); },
@@ -66,6 +73,14 @@ public partial class MainView : UserControl
                     navigator.Navigate(new DependencyManagerViewModel(navigator));
                 }
             });
+    }
+
+    /// <summary>不抢占启动页、引导或其他弹窗；页面就绪和弹窗关闭后重新核对生效计划。</summary>
+    private void TryShowSponsorThanks()
+    {
+        if (!HotfixService.Current.SponsorThanksPending || !IsLoaded || MainDialogHost.IsOpen ||
+            PageHost.Content is not ViewModelBase or SplashScreenViewModel) return;
+        _ = SponsorThanksPopup.ShowAsync();
     }
 
     /// <summary>三个以上缺失文件共用一个轻量进度浮层；普通检查完全静默。</summary>
@@ -83,6 +98,7 @@ public partial class MainView : UserControl
     {
         HotfixService.Current.Attach(false);
         HotfixService.Current.Progress -= ShowPatchProgress;
+        HotfixService.Current.Changed -= TryShowSponsorThanks;
         _validationScheduler?.Dispose();
         _validationScheduler = null;
         if (_host != null) _host.BackRequested -= OnBackRequested;

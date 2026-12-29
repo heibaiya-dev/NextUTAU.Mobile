@@ -27,6 +27,7 @@ public sealed class HotfixService
     private bool attached;
     private bool foreground;
     private bool guideCompleted;
+    private bool sponsorThanksShown;
     private bool initializing;
     private bool watching;
 
@@ -47,6 +48,36 @@ public sealed class HotfixService
     internal long Revision => snapshot?.Catalog.Revision ?? 0;
     internal HotfixPlan Plan => Settings.Enabled && snapshot?.Catalog.IsCurrent(DateTimeOffset.UtcNow) == true
         ? snapshot.Plan : HotfixPlan.Empty;
+
+    /// <summary>仅展示系统能覆盖安装的最高构建，不能把已经安装的版本当成新更新。</summary>
+    internal AndroidOffer? Update => Plan.Update is { } offer &&
+        MobileUpdatePlatform.Installer is { InstalledVersionCode: > 0 } platform &&
+        offer.Package.VersionCode > platform.InstalledVersionCode ? offer : null;
+
+    /// <summary>下载可能跨过撤回或名单变更；移交系统前必须再次在线确认，不使用离线结果。</summary>
+    internal async Task<bool> ConfirmUpdateAsync(AndroidOffer expected, CancellationToken token)
+    {
+        if (!CanScan || Busy || Update != expected) return false;
+        token.ThrowIfCancellationRequested();
+        bool refreshed = await ScanAsync(true, token);
+        token.ThrowIfCancellationRequested();
+        return refreshed && CanScan && !Busy && Update == expected;
+    }
+
+    /// <summary>等本轮检查结束再展示，避免在索引刷新期间提前使用即将撤回的缓存。</summary>
+    internal bool SponsorThanksPending => !sponsorThanksShown && CanScan && !Busy && Plan.SponsorThanks;
+
+    /// <summary>显示后先在本次进程内去重，再保存到沙箱，避免复查或视图重建时重弹。</summary>
+    internal async Task MarkSponsorThanksShownAsync()
+    {
+        if (sponsorThanksShown || store == null) return;
+        sponsorThanksShown = true;
+        try { await Task.Run(store.MarkSponsorThanksShown); }
+        catch (Exception error) when (HotfixSource.Recoverable(error))
+        {
+            Log.Warning("无法保存致谢展示记录：{Category}", error.GetType().Name);
+        }
+    }
 
     /// <summary>由 Android 主 Activity 或 iOS 应用激活事件调用，退到后台时立即中断请求。</summary>
     public static void SetForeground(bool value)
@@ -90,7 +121,8 @@ public sealed class HotfixService
             if (string.IsNullOrWhiteSpace(root)) throw new IOException("应用沙箱不可用。");
             store = new(Path.Combine(root, "NEXTUTAU", "Hotfixes"), HotfixSource.Create());
             string language = CultureInfo.InstalledUICulture.Name;
-            (Settings, device) = await Task.Run(() => (store.LoadSettings(), HotfixDevice.Create(store.LoadSeed(), language)));
+            (Settings, device, sponsorThanksShown) = await Task.Run(() =>
+                (store.LoadSettings(), HotfixDevice.Create(store.LoadSeed(), language), store.SponsorThanksShown));
             Failed = false;
         }
         catch (Exception error)
@@ -203,11 +235,11 @@ public sealed class HotfixService
         nextCheck = DispatcherTimer.RunOnce(CheckNow, delay > Interval ? Interval : delay);
     }
 
-    private async Task ScanAsync(bool refreshIndex)
+    private async Task<bool> ScanAsync(bool refreshIndex, CancellationToken token = default)
     {
-        if (store == null || device == null) return;
+        if (store == null || device == null) return false;
         nextCheck?.Dispose();
-        using CancellationTokenSource operation = new();
+        using CancellationTokenSource operation = CancellationTokenSource.CreateLinkedTokenSource(token);
         checking = operation;
         ForgetLocation();
         Changed?.Invoke();
@@ -233,18 +265,20 @@ public sealed class HotfixService
             });
             HotfixSnapshot result = await Task.Run(() => store.SyncAsync(current, settings, refreshIndex,
                 Publish, Report, deadline.Token), deadline.Token);
-            if (checking != operation) return;
+            if (checking != operation || operation.IsCancellationRequested) return false;
             snapshot = result;
             if (refreshIndex) LastCheck = DateTimeOffset.Now;
             Failed = result.Incomplete || !result.Catalog.IsCurrent(DateTimeOffset.UtcNow);
+            return !Failed;
         }
-        catch (OperationCanceledException) when (operation.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (operation.IsCancellationRequested) { return false; }
         catch (Exception error)
         {
-            if (checking != operation) return;
+            if (checking != operation) return false;
             Failed = true;
             ForgetLocation();
             Log.Warning("移动热更新未完成：{Category}", error.GetType().Name);
+            return false;
         }
         finally
         {

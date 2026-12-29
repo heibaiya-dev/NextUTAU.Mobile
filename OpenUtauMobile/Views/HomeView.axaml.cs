@@ -17,7 +17,10 @@ namespace OpenUtauMobile.Views;
 /// <summary>触控工作区，侧栏和底栏共用同一套命令、选择和长按行为。</summary>
 public partial class HomeView : UserControl
 {
-    private bool? _wide;
+    private static readonly HotfixLayout DefaultLayout = new(
+        "auto", ["new", "open"], ["recent", "templates", "singers"], 232, (int)HomeTokens.RailBreakpoint, "auto");
+    private HotfixLayout _layout = DefaultLayout;
+    private int _railWidth;
 
     /// <summary>注册长按手势；移动越过阈值或失去捕获时取消。</summary>
     public HomeView()
@@ -80,9 +83,22 @@ public partial class HomeView : UserControl
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
-        HotfixService.Current.Changed += RefreshRecentSearch;
+        HotfixService.Current.Changed += RefreshHotfixes;
         DataContextChanged += OnOwnerChanged;
         OnOwnerChanged(this, EventArgs.Empty);
+        RefreshHotfixes();
+    }
+
+    /// <summary>首次进入、补丁变更和撤回均按当前尺寸立即重排，不等待下次窗口变化。</summary>
+    private void RefreshHotfixes()
+    {
+        // 仅布局变更时不重建筛选结果，以免打断列表里的焦点和手势。
+        if (RecentSearch.IsVisible != ShouldShowRecentSearch) RefreshRecentSearch();
+        AppUpdate.IsVisible = HotfixService.Current.Update != null;
+        _layout = HotfixService.Current.Plan.Layout ?? DefaultLayout;
+        ApplyOrder(Actions, _layout.Actions);
+        ApplyOrder(Navigation, _layout.Destinations);
+        ApplyWorkspaceLayout(Bounds.Size);
     }
 
     private void OnOwnerChanged(object? sender, EventArgs e)
@@ -101,10 +117,13 @@ public partial class HomeView : UserControl
         LibraryScroll.Offset = default;
     }
 
+    /// <summary>搜索入口同时受已生效的补丁和最近工程数量控制。</summary>
+    private bool ShouldShowRecentSearch => HotfixService.Current.Plan.RecentSearch && recentOwner?.RecentProjects.Count > 0;
+
     /// <summary>只筛选路径的展示副本。撤回补丁时清空查询，立即恢复原始可观察列表。</summary>
     private void RefreshRecentSearch()
     {
-        bool enabled = HotfixService.Current.Plan.RecentSearch && recentOwner?.RecentProjects.Count > 0;
+        bool enabled = ShouldShowRecentSearch;
         RecentSearch.IsVisible = enabled;
         if (!enabled && !string.IsNullOrEmpty(RecentSearch.Text)) RecentSearch.Clear();
         string query = RecentSearch.Text?.Trim() ?? string.Empty;
@@ -122,7 +141,7 @@ public partial class HomeView : UserControl
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
-        HotfixService.Current.Changed -= RefreshRecentSearch;
+        HotfixService.Current.Changed -= RefreshHotfixes;
         DataContextChanged -= OnOwnerChanged;
         if (recentOwner != null) recentOwner.RecentProjects.CollectionChanged -= OnRecentChanged;
         recentOwner = null;
@@ -168,19 +187,53 @@ public partial class HomeView : UserControl
         }
     }
 
-    /// <summary>依据可用宽度分栏，低高度独立收紧留白，平板竖屏也可使用侧栏。</summary>
+    /// <summary>只在原面板内移动带固定标识的按钮，不从视觉树移除控件，保留绑定、焦点和指针捕获。</summary>
+    private static void ApplyOrder(Panel panel, string[] order)
+    {
+        for (int target = 0; target < order.Length; target++)
+        {
+            for (int current = target; current < panel.Children.Count; current++)
+            {
+                if (!Equals(panel.Children[current].Tag, order[target])) continue;
+                if (current != target) panel.Children.Move(current, target);
+                break;
+            }
+        }
+    }
+
+    /// <summary>旋转屏幕或调整窗口时沿用当前已生效的布局。</summary>
     protected override void OnSizeChanged(SizeChangedEventArgs e)
     {
         base.OnSizeChanged(e);
-        if (e.NewSize.Width <= 0 || e.NewSize.Height <= 0) return;
-        bool wide = e.NewSize.Width >= HomeTokens.RailBreakpoint;
-        Root.Classes.Set("compact", e.NewSize.Height < HomeTokens.CompactHeight);
-        Root.Classes.Set("tablet", e.NewSize.Width >= HomeTokens.TabletBreakpoint);
-        if (_wide == wide) return;
-        _wide = wide;
+        ApplyWorkspaceLayout(e.NewSize);
+    }
+
+    /// <summary>自动模式保留平板竖屏分栏；强制侧栏可以提前分栏，但不能挤占窄屏或竖屏。</summary>
+    private void ApplyWorkspaceLayout(Size size)
+    {
+        if (size.Width <= 0 || size.Height <= 0) return;
+        bool wide = _layout.Navigation switch
+        {
+            "bottom" => false,
+            "rail" => size.Width >= 600 && size.Width > size.Height,
+            _ => size.Width >= _layout.RailBreakpoint,
+        };
+        bool compact = _layout.Density switch
+        {
+            "compact" => true,
+            "comfortable" => false,
+            _ => size.Height < HomeTokens.CompactHeight,
+        };
+        Root.Classes.Set("compact", compact);
+        Root.Classes.Set("tablet", size.Width >= HomeTokens.TabletBreakpoint);
+
+        // 底栏记为零；同为侧栏时也要应用新宽度。
+        int railWidth = wide ? _layout.RailWidth : 0;
+        if (_railWidth == railWidth) return;
+        _railWidth = railWidth;
         Root.Classes.Set("wide", wide);
-        Root.ColumnDefinitions = new ColumnDefinitions(wide ? "232,*" : "*");
-        Root.RowDefinitions = new RowDefinitions(wide ? "Auto,*" : "Auto,*,Auto");
+        Root.ColumnDefinitions[0].Width = wide ? new GridLength(railWidth) : GridLength.Star;
+        Root.ColumnDefinitions[1].Width = wide ? GridLength.Star : new GridLength(0);
         Grid.SetColumn(LibrarySurface, wide ? 1 : 0);
         Grid.SetRow(LibrarySurface, wide ? 0 : 1);
         Grid.SetRowSpan(LibrarySurface, wide ? 2 : 1);
