@@ -42,10 +42,9 @@ jobs:
         with:
           dotnet-version: '10.0.4xx'
           workloads: android
-      - name: Prepare Android SDK and NDK
+      - name: Select preinstalled NDK
         run: |
           ndk=$(tr -d '\r\n' < native/android-ndk-version.txt)
-          sdkmanager 'platforms;android-36' 'build-tools;36.0.0' "ndk;$ndk"
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$ndk" >> "$GITHUB_ENV"
           echo "BuildTimestamp=$(date -u +%FT%TZ)" >> "$GITHUB_ENV"
       - name: Compile native libraries and publish Release APK
