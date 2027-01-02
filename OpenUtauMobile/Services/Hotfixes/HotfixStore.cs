@@ -22,18 +22,32 @@ internal sealed class HotfixStore(string folder, HotfixSource source)
     private readonly string preferences = Path.Combine(folder, "settings.json");
     private readonly string sponsorThanks = Path.Combine(folder, "sponsor-thanks.shown");
 
-    /// <summary>展示记录独立于补丁缓存、清单修订和热更新开关。</summary>
+    /// <summary>展示记录独立于补丁缓存、清单修订和可选功能偏好。</summary>
     internal bool SponsorThanksShown => File.Exists(sponsorThanks);
 
     /// <summary>仅在致谢弹窗显示后原子写入本机标志。</summary>
     internal void MarkSponsorThanksShown() => Replace(sponsorThanks, [1]);
 
-    internal byte[] LoadSeed()
+    /// <summary>已有稳定设备码时只尝试读取旧种子，不生成新别名，也不让旧文件故障阻断检查。</summary>
+    internal byte[]? LoadSeed(bool optional = false)
     {
-        Directory.CreateDirectory(folder);
-        string path = Path.Combine(folder, "device.seed");
-        if (!File.Exists(path)) Replace(path, RandomNumberGenerator.GetBytes(32));
-        return Read(path, 32);
+        try
+        {
+            Directory.CreateDirectory(folder);
+            string path = Path.Combine(folder, "device.seed");
+            if (!File.Exists(path))
+            {
+                if (optional) return null;
+                Replace(path, RandomNumberGenerator.GetBytes(32));
+            }
+            byte[] seed = Read(path, 32);
+            if (seed.Length != 32) throw new InvalidDataException("本地种子无效。");
+            return seed;
+        }
+        catch (Exception error) when (optional && HotfixSource.Recoverable(error))
+        {
+            return null;
+        }
     }
 
     internal HotfixSettings LoadSettings()
@@ -42,8 +56,8 @@ internal sealed class HotfixStore(string folder, HotfixSource source)
         try { return JsonSerializer.Deserialize(Read(preferences, 512), HotfixCatalog.Json.HotfixSettings) ?? throw new JsonException(); }
         catch (Exception error) when (HotfixSource.Recoverable(error))
         {
-            // 配置损坏不能默认重开用户已关闭的联网功能。
-            return new(false, true, false);
+            // 偏好损坏时只接收修复，不擅自开启新功能或内测。
+            return new(false, false);
         }
     }
 
@@ -83,6 +97,28 @@ internal sealed class HotfixStore(string folder, HotfixSource source)
     private static bool Acceptable(SignedCatalog signed, (long Revision, string Digest) minimum) =>
         signed.Catalog.Revision > minimum.Revision || (signed.Catalog.Revision == minimum.Revision && signed.Digest == minimum.Digest);
 
+    private SignedCatalog? ReadCached((long Revision, string Digest) minimum)
+    {
+        if (!File.Exists(manifest)) return null;
+        try
+        {
+            SignedCatalog cached = source.Verify(Read(manifest, HotfixCatalog.MaxBytes));
+            if (Acceptable(cached, minimum)) return cached;
+        }
+        catch (Exception error) when (HotfixSource.Recoverable(error)) { /* 保留修订下限，等下次联网补齐。 */ }
+        return null;
+    }
+
+    /// <summary>启动时先复核本机签名和定向包，不等待联网，也不信任单独的布尔标志。</summary>
+    internal HotfixSnapshot? LoadLocal(HotfixDevice device, HotfixSettings settings)
+    {
+        if (device.System != "android") return null;
+        SignedCatalog? cached = ReadCached(ReadFloor());
+        if (cached == null || !cached.Catalog.IsCurrent(DateTimeOffset.UtcNow)) return null;
+        HotfixPlan plan = HotfixPlan.Select(cached.Catalog, device, settings, DateTimeOffset.UtcNow, null, LoadActions(cached.Catalog));
+        return new(cached.Catalog, plan, plan, false, false);
+    }
+
     private string BundlePath(HotfixEntry entry) => Path.Combine(folder, entry.Bundle.Sha256 + ".nuhtfx");
 
     private ConcurrentDictionary<string, HotfixAction> LoadActions(HotfixCatalog catalog)
@@ -103,23 +139,10 @@ internal sealed class HotfixStore(string folder, HotfixSource source)
         Action<HotfixSnapshot?> publish, Action<int, int> progress, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        if (!settings.Enabled) throw new InvalidOperationException("热更新已关闭。");
         Directory.CreateDirectory(folder);
         (long Revision, string Digest) minimum = ReadFloor();
-        SignedCatalog? signed = null;
-        if (File.Exists(manifest))
-        {
-            try
-            {
-                SignedCatalog cached = source.Verify(Read(manifest, HotfixCatalog.MaxBytes));
-                if (Acceptable(cached, minimum))
-                {
-                    signed = cached;
-                    minimum = (cached.Catalog.Revision, cached.Digest);
-                }
-            }
-            catch (Exception error) when (HotfixSource.Recoverable(error)) { /* 使用单独的修订下限重新取回签名正文。 */ }
-        }
+        SignedCatalog? signed = ReadCached(minimum);
+        if (signed != null) minimum = (signed.Catalog.Revision, signed.Digest);
         ConcurrentDictionary<string, HotfixAction> files = signed == null ? new() : LoadActions(signed.Catalog);
         HotfixSnapshot Select(HotfixCatalog catalog, HotfixExit? exit = null, bool incomplete = false)
         {
@@ -139,11 +162,21 @@ internal sealed class HotfixStore(string folder, HotfixSource source)
             if (signed?.Digest != next.Digest)
             {
                 token.ThrowIfCancellationRequested();
+                // 先取命中的限制正文再切换索引，避免更换原因时短暂解禁；撤回不需要额外联网。
+                files = LoadActions(next.Catalog);
+                HotfixPlan local = HotfixPlan.Select(next.Catalog, device, settings, DateTimeOffset.UtcNow, null, null);
+                foreach (HotfixEntry entry in local.Entries.Where(e => e.Rollout?.Group == HotfixCatalog.AccessGroup))
+                {
+                    if (files.ContainsKey(entry.Id)) continue;
+                    var (bytes, action) = await source.BundleAsync(entry, next.Source, token).ConfigureAwait(false);
+                    token.ThrowIfCancellationRequested();
+                    Replace(BundlePath(entry), bytes);
+                    files[entry.Id] = action;
+                }
                 publish(null);
                 string marker = FormattableString.Invariant($"{next.Catalog.Revision}:{next.Digest}");
                 Replace(floor, Encoding.ASCII.GetBytes(marker));
                 Replace(manifest, next.Envelope);
-                files = LoadActions(next.Catalog);
                 publish(Select(next.Catalog));
                 foreach (string file in Directory.EnumerateFiles(folder, "*.nuhtfx"))
                 {

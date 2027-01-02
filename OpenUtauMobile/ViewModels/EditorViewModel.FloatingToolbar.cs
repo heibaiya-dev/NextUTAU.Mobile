@@ -108,6 +108,12 @@ public partial class EditorViewModel
                     Text = L.S("NoteExtraction.Title"),
                     Icon = PackIconPhosphorIconsKind.MusicNotes,
                     Command = ReactiveCommand.CreateFromTask(() => noteExtraction.RunAsync(wavePart))
+                },
+                new()
+                {
+                    Text = L.S("PitchExtraction.Title"),
+                    Icon = PackIconPhosphorIconsKind.BezierCurve,
+                    Command = ReactiveCommand.CreateFromTask(() => noteExtraction.RunPitchAsync(wavePart))
                 }
             ]);
         }

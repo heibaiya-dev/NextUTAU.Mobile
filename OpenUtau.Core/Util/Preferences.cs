@@ -362,6 +362,9 @@ namespace OpenUtau.Core.Util {
             public bool DetachPianoRoll = true;
 
             #region OpenUtau Mobile 特定选项
+            /// <summary>手机 AstraBoost 下每次提交编辑立即预渲染整个工程，不含 Root 授权。</summary>
+            public bool FullProjectBoost = false;
+
             /// <summary>告警悬浮球贴靠侧：0 为左侧，1 为右侧。</summary>
             public int WarningOrbDockSide = 1;
 

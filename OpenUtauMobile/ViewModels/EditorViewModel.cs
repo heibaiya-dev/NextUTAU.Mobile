@@ -83,7 +83,17 @@ public partial class EditorViewModel : NavigateViewModelBase, ICmdSubscriber, ID
 
     /// <summary>资源准备及映射提交期间限制编辑，音素化运行期间仍可编辑。</summary>
     [Reactive] public bool IsPreparingTrack { get; private set; }
-    public bool CanEditProject => !IsSavingProject && !IsPreparingTrack;
+    public bool CanEditProject => !IsSavingProject && !IsPreparingTrack && !Services.Hotfixes.HotfixService.IsAccessDenied;
+
+    /// <summary>中断播放和助手操作，但保留当前工程及撤销记录，解禁后恢复可编辑状态。</summary>
+    internal void RefreshAccess()
+    {
+        this.RaisePropertyChanged(nameof(CanEditProject));
+        if (!Services.Hotfixes.HotfixService.IsAccessDenied) return;
+        ReleaseAgent();
+        PlaybackManager.Inst.StopPlayback();
+        _ = AutoSaveProjectAsync();
+    }
 
     /// <summary>独立于渲染进度显示后台音素化，避免不同任务互相清空状态。</summary>
     [Reactive] public bool IsPhonemizing { get; private set; }
@@ -304,6 +314,7 @@ public partial class EditorViewModel : NavigateViewModelBase, ICmdSubscriber, ID
         // 播放/暂停命令
         PlayPauseCommand = ReactiveCommand.Create(() =>
         {
+            if (Services.Hotfixes.HotfixService.IsAccessDenied) return;
             PlaybackManager.Inst.PlayOrPause(); // 切换播放/暂停状态
             SyncPlaybackStateFromAuthority();
             bool lockStartTime = Convert.ToBoolean(Preferences.Default.LockStartTime); // 是否锁定起始时间
@@ -1909,39 +1920,13 @@ public partial class EditorViewModel : NavigateViewModelBase, ICmdSubscriber, ID
     {
         try
         {
-            DateTime startedAt = DateTime.UtcNow;
-            bool success;
-            switch (request.Mode)
+            if (request.Mode is not (ExportAudioMode.Mixdown or ExportAudioMode.Tracks))
             {
-                // 缩混
-                case ExportAudioMode.Mixdown:
-                    await PlaybackManager.Inst.RenderMixdown(DocManager.Inst.Project, request.ExportPath);
-                    await ServiceHub.FlushFileSystemAsync();
-                    success = await Task.Run(() => File.Exists(request.ExportPath) &&
-                              File.GetLastWriteTimeUtc(request.ExportPath) >= startedAt.AddSeconds(-1));
-                    ToastService.Enqueue(L.S(success
-                        ? "ExportAudioPopup.Toast.Success.Mixdown"
-                        : "ExportAudioPopup.Toast.Failed"));
-                    break;
-                // 分轨
-                case ExportAudioMode.Tracks:
-                    await PlaybackManager.Inst.RenderToFiles(DocManager.Inst.Project, request.ExportPath);
-                    await ServiceHub.FlushFileSystemAsync();
-                    string? trackDir = Path.GetDirectoryName(request.ExportPath);
-                    string trackBase = Path.GetFileNameWithoutExtension(request.ExportPath);
-                    success = await Task.Run(() => !string.IsNullOrWhiteSpace(trackDir) &&
-                              Directory.Exists(trackDir) &&
-                              Directory.EnumerateFiles(trackDir, $"{trackBase}_*.wav")
-                                  .Any(file => File.GetLastWriteTimeUtc(file) >= startedAt.AddSeconds(-1)));
-                    ToastService.Enqueue(L.S(success
-                        ? "ExportAudioPopup.Toast.Success.Tracks"
-                        : "ExportAudioPopup.Toast.Failed"));
-                    break;
-                default:
-                    success = false;
-                    ToastService.Enqueue(L.S("ExportAudioPopup.Toast.Failed"));
-                    break;
+                ToastService.Enqueue(L.S("ExportAudioPopup.Toast.Failed"));
+                return false;
             }
+            bool tracks = request.Mode == ExportAudioMode.Tracks;
+            await NextAudio.ProjectAudioExport.ExportAsync(DocManager.Inst.Project, request.ExportPath, tracks);
 
             string? directory = Path.GetDirectoryName(request.ExportPath);
             if (!string.IsNullOrWhiteSpace(directory))
@@ -1950,12 +1935,15 @@ public partial class EditorViewModel : NavigateViewModelBase, ICmdSubscriber, ID
                 Preferences.Save();
             }
 
-            return success;
+            ToastService.Enqueue(L.S(tracks
+                ? "ExportAudioPopup.Toast.Success.Tracks"
+                : "ExportAudioPopup.Toast.Success.Mixdown"));
+            return true;
         }
         catch (Exception ex)
         {
             Log.Error(ex, "Failed to export audio. mode={Mode}, path={Path}", request.Mode, request.ExportPath);
-            ToastService.Enqueue(L.S("ExportAudioPopup.Toast.Failed"));
+            ToastService.EnqueueError(L.S("ExportAudioPopup.Toast.Failed"), new ErrorDialogViewModel(new ErrorMessageNotification(ex)));
             return false;
         }
     }

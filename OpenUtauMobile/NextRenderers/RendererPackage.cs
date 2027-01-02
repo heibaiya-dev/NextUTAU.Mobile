@@ -7,19 +7,19 @@ using System.Threading.Tasks;
 
 namespace OpenUtauMobile.NextRenderers;
 
-/// <summary>限量复制系统流；压缩包不按条目路径解压，只暂存唯一的托管 DLL。</summary>
+/// <summary>限量复制系统流；压缩包不按条目路径解压，只暂存唯一的 DLL 或 SO。</summary>
 internal static class RendererPackage
 {
     private const int MaxBytes = 32 * 1024 * 1024;
-    private const string LimitMessage = "渲染器文件或压缩包不能超过 32 MiB。请使用不含声库、模型或运行库的单 DLL 版本。";
-    private const string InvalidArchive = "请使用仅含一个渲染器 DLL 的 ZIP，可附带说明文档，不支持多程序集或原生依赖包。";
+    private const string LimitMessage = "渲染器文件或压缩包不能超过 32 MiB。请使用不含声库、模型或运行库的单文件版本。";
+    private const string InvalidArchive = "请使用仅含一个渲染器 DLL 或 .so 工具的 ZIP，可附带说明文档，不支持多文件依赖包。";
 
     /// <summary>兼容不可定位的 Android 文档流；不会将外部 URI 转换成本机路径。</summary>
     internal static async Task<string> StageAsync(Stream input, string name, string folder, CancellationToken token)
     {
         ValidateName(name);
         string extension = Path.GetExtension(name).ToLowerInvariant();
-        if (extension == ".dll") return await CopyAssemblyAsync(input, name, folder, token);
+        if (extension is ".dll" or ".so") return await CopyAssemblyAsync(input, name, folder, token);
         if (extension != ".zip") throw new InvalidDataException(RendererInspection.WrongFormat);
 
         string archive = Path.Combine(folder, "source.zip");
@@ -40,7 +40,7 @@ internal static class RendererPackage
             string ext = Path.GetExtension(path).ToLowerInvariant();
             if (ext == ".exe") throw new InvalidDataException(RendererInspection.WrongFormat);
             if (ext is ".md" or ".txt" or ".pdf" or ".rst" || Path.GetFileName(path).ToUpperInvariant() is "LICENSE" or "README") continue;
-            if (ext != ".dll" || assembly != null) throw new InvalidDataException(InvalidArchive);
+            if (ext is not (".dll" or ".so") || assembly != null) throw new InvalidDataException(InvalidArchive);
             if (entry.Length > MaxBytes) throw new InvalidDataException(LimitMessage);
             assembly = entry;
         }
@@ -63,7 +63,7 @@ internal static class RendererPackage
     private static async Task<string> CopyAssemblyAsync(Stream input, string name, string folder, CancellationToken token)
     {
         // Android 启动扫描的 *.dll 匹配区分大小写。
-        string path = Path.Combine(folder, Path.ChangeExtension(name, ".dll"));
+        string path = Path.Combine(folder, name.EndsWith(".so", StringComparison.OrdinalIgnoreCase) ? name : Path.ChangeExtension(name, ".dll"));
         await CopyLimitedAsync(input, path, token);
         return path;
     }

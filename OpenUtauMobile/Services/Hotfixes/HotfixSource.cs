@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -26,18 +27,24 @@ internal sealed class HotfixSource(HttpClient client, string publicKey = HotfixC
     }));
 
     internal static bool Recoverable(Exception error) => error is IOException or InvalidDataException or UnauthorizedAccessException or
-        HttpRequestException or OperationCanceledException or CryptographicException or JsonException;
+        HttpRequestException or OperationCanceledException or TimeoutException or CryptographicException or JsonException;
 
     internal SignedCatalog Verify(byte[] bytes, int index = 0) => HotfixCatalog.Verify(bytes, publicKey, index);
 
-    /// <summary>综合各源的有效签名，避免较快的旧镜像抢先覆盖新修订。</summary>
+    // 只在当前进程记住顺序；并发补丁各自使用一份只读快照。
+    private volatile int[]? bundleSources;
+
+    /// <summary>先比较有效签名的修订号，同一修订才按清单实际传输耗时排序。</summary>
     internal async Task<SignedCatalog> LatestAsync(CancellationToken token)
     {
+        TimeSpan[] elapsed = new TimeSpan[Roots.Length];
         async Task<SignedCatalog?> FetchAsync(int index)
         {
             try
             {
+                long start = Stopwatch.GetTimestamp();
                 byte[] bytes = await ReadAsync(Roots[index] + "manifest.json", HotfixCatalog.MaxBytes, 8, token).ConfigureAwait(false);
+                elapsed[index] = Stopwatch.GetElapsedTime(start);
                 SignedCatalog signed = Verify(bytes, index);
                 if (signed.Catalog.IsCurrent(DateTimeOffset.UtcNow)) return signed;
             }
@@ -46,26 +53,48 @@ internal sealed class HotfixSource(HttpClient client, string publicKey = HotfixC
         }
         SignedCatalog?[] results = await Task.WhenAll(Enumerable.Range(0, Roots.Length).Select(FetchAsync)).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
-        SignedCatalog latest = results.OfType<SignedCatalog>().MaxBy(item => item.Catalog.Revision)
-            ?? throw new IOException("没有可用的已验证清单。");
-        if (results.Any(item => item?.Catalog.Revision == latest.Catalog.Revision && item.Digest != latest.Digest))
+        SignedCatalog[] ranked = [.. results.OfType<SignedCatalog>()
+            .OrderByDescending(item => item.Catalog.Revision).ThenBy(item => elapsed[item.Source])];
+        SignedCatalog latest = ranked.FirstOrDefault() ?? throw new IOException("没有可用的已验证清单。");
+        if (ranked.Any(item => item.Catalog.Revision == latest.Catalog.Revision && item.Digest != latest.Digest))
             throw new InvalidDataException("同一修订包含冲突的清单。");
+        bundleSources = [.. ranked.Select(item => item.Source).Union(Enumerable.Range(0, Roots.Length))];
         return latest;
     }
 
+    /// <summary>小补丁先走优选源，慢时再开第二路；只有通过摘要和动作校验的结果才能胜出。</summary>
     internal async Task<(byte[] Bytes, HotfixAction Action)> BundleAsync(HotfixEntry entry, int preferred, CancellationToken token)
     {
-        for (int i = 0; i < Roots.Length; ++i)
+        int[] order = bundleSources ?? [.. Enumerable.Range(0, Roots.Length).OrderByDescending(i => i == preferred)];
+        using CancellationTokenSource race = CancellationTokenSource.CreateLinkedTokenSource(token);
+        int cursor = -1;
+        async Task<(byte[] Bytes, HotfixAction Action)?> FetchAsync()
         {
-            try
+            while (!race.IsCancellationRequested)
             {
-                string url = Roots[(i + preferred) % Roots.Length] + $"{entry.Id}/{entry.Id}.nuhtfx";
-                byte[] bytes = await ReadAsync(url, entry.Bundle.Size, 8, token).ConfigureAwait(false);
-                return (bytes, HotfixCatalog.ReadAction(entry, bytes));
+                int slot = Interlocked.Increment(ref cursor);
+                if (slot >= order.Length) break;
+                int index = order[slot];
+                try
+                {
+                    string url = Roots[index] + $"{entry.Id}/{entry.Id}.nuhtfx";
+                    // 部分网络实现不会立即中止读取，不让落败的请求阻塞已校验的结果。
+                    byte[] bytes = await ReadAsync(url, entry.Bundle.Size, 8, race.Token).WaitAsync(race.Token).ConfigureAwait(false);
+                    HotfixAction action = HotfixCatalog.ReadAction(entry, bytes);
+                    race.Cancel();
+                    if (slot != 0) bundleSources = [index, .. order.Where(i => i != index)];
+                    return (bytes, action);
+                }
+                catch (Exception error) when (Recoverable(error)) { token.ThrowIfCancellationRequested(); }
             }
-            catch (Exception error) when (Recoverable(error)) { token.ThrowIfCancellationRequested(); }
+            return null;
         }
-        throw new IOException("补丁内容不可用。");
+
+        Task<(byte[] Bytes, HotfixAction Action)?> first = FetchAsync();
+        if (!first.IsCompleted) await Task.WhenAny(first, Task.Delay(350, race.Token)).ConfigureAwait(false);
+        (byte[] Bytes, HotfixAction Action)?[] copies = await Task.WhenAll(first, FetchAsync()).ConfigureAwait(false);
+        token.ThrowIfCancellationRequested();
+        return copies[0] ?? copies[1] ?? throw new IOException("补丁内容不可用。");
     }
 
     /// <summary>仅在静态门槛已满足时查询本次出口，绝不传入设备码、工程或本机 IP。</summary>

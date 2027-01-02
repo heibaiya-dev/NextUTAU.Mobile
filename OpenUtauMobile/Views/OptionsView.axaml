@@ -161,6 +161,9 @@
                                         </Border>
                                         <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="4" Margin="0,8">
                                             <TextBlock Text="{DynamicResource Next.ImportRenderer}" FontSize="{x:Static semantic:TypographyTokens.BodyLSize}" FontWeight="SemiBold"/>
+                                            <TextBlock FontSize="{x:Static semantic:TypographyTokens.LabelSSize}" TextWrapping="Wrap" Foreground="{DynamicResource Sem.Color.OnSurfaceVariant}">
+                                                .so · <Run Text="{DynamicResource RendererSettings.Renderer}"/> / <Run Text="{DynamicResource RendererSettings.Resampler}"/> / <Run Text="{DynamicResource RendererSettings.Wavtool}"/>
+                                            </TextBlock>
                                             <TextBlock Text="{DynamicResource Next.RendererHint}" FontSize="{x:Static semantic:TypographyTokens.LabelSSize}" TextWrapping="Wrap" Foreground="{DynamicResource Sem.Color.OnSurfaceVariant}"/>
                                         </StackPanel>
                                         <iconPacks:PackIconPhosphorIcons Grid.Column="2" Kind="CaretRight" Classes="CaretRight"/>

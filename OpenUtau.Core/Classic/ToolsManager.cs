@@ -17,6 +17,27 @@ namespace OpenUtau.Classic {
         private readonly Dictionary<string, IWavtool> wavtoolsMap
             = new Dictionary<string, IWavtool>();
         private readonly HashSet<IResampler> platformResamplers = new();
+        private readonly HashSet<IWavtool> platformWavtools = [];
+
+        /// <summary>替换宿主提供的拼接器，保留内置工具和磁盘工具的优先级。</summary>
+        public void SetPlatformWavtools(IEnumerable<IWavtool> tools) {
+            lock (_locker) {
+                foreach (var old in platformWavtools) {
+                    wavtools.Remove(old);
+                    wavtoolsMap.Remove(old.ToString());
+                }
+                platformWavtools.Clear();
+                foreach (var tool in tools) {
+                    if (!wavtoolsMap.TryAdd(tool.ToString(), tool)) continue;
+                    wavtools.Add(tool);
+                    platformWavtools.Add(tool);
+                }
+            }
+        }
+
+        internal bool IsPlatformWavtool(IWavtool tool) {
+            lock (_locker) return platformWavtools.Contains(tool);
+        }
 
         /// <summary>原子替换移动宿主提供的重采样器，内置工具和磁盘工具仍优先。</summary>
         public void SetPlatformResamplers(IEnumerable<IResampler> tools) {
@@ -142,6 +163,9 @@ namespace OpenUtau.Classic {
             }
             foreach (var wavtool in wavtools) {
                 wavtoolsMap[wavtool.ToString()] = wavtool;
+            }
+            foreach (var tool in platformWavtools) {
+                if (wavtoolsMap.TryAdd(tool.ToString(), tool)) wavtools.Add(tool);
             }
         }
 

@@ -418,7 +418,7 @@ namespace OpenUtau.App.ViewModels.Assistant {
                     if (disposed || cancellation != cts || cts.IsCancellationRequested) return;
                     Progress = p;
                     background?.Report(stage, p);
-                }), cts.Token);
+                }), cts.Token, directExport: true);
                 StatusText = $"已保存{stem}：{destination}";
                 Progress = 100;
             }

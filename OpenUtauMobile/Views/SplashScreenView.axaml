@@ -15,7 +15,7 @@
         <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="28">
             <StackPanel Spacing="12" HorizontalAlignment="Center">
                 <Image Source="avares://OpenUtauMobile/Assets/nextutau.png" Width="84" Height="84"/>
-                <TextBlock Text="NextUTAU Mobile" FontSize="26" FontWeight="SemiBold" LetterSpacing="-0.7"
+                <TextBlock Text="NextUTAU Mobile · 花火" FontSize="26" FontWeight="SemiBold" LetterSpacing="-0.7"
                            HorizontalAlignment="Center" Foreground="{DynamicResource Sem.Color.OnSurface}"/>
             </StackPanel>
             <!-- 直接呈现初始化阶段和真实的后端进度，不额外等待。 -->

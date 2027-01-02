@@ -49,6 +49,11 @@ public sealed partial class WelcomeGuide : PopupDialogControl
     {
         state = new(this);
         InitializeComponent();
+        if (Services.Hotfixes.HotfixService.Supported)
+        {
+            ScreenNotice.Text = $"{Services.Hotfixes.HotfixText.Current.Notice}\n{Services.Hotfixes.AccessText.Current.Notice}";
+            ScreenNotice.IsVisible = true;
+        }
         Shell.CloseCommand = ReactiveCommand.Create(Finish);
         Control[] sections = [ModelLesson, PitchLesson, PerformanceStep, Setup, ResourcesPage];
         foreach (Control section in sections)

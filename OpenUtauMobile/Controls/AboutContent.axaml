@@ -270,8 +270,7 @@
                 Padding="{x:Static foundation:LayoutTokens.InsetL}" CornerRadius="{x:Static foundation:ShapeTokens.CornerXXXL}">
             <StackPanel Spacing="12">
                 <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="12" RowSpacing="4">
-                    <TextBlock x:Name="HotfixHeading" Classes="AboutNumber" VerticalAlignment="Center" />
-                    <ToggleSwitch x:Name="HotfixEnabled" Grid.Column="1" Click="OnPreferencesClick" />
+                    <TextBlock x:Name="HotfixHeading" Grid.ColumnSpan="2" Classes="AboutNumber" VerticalAlignment="Center" />
                     <TextBlock x:Name="FeaturesLabel" Grid.Row="1" Classes="AboutValue" VerticalAlignment="Center" />
                     <ToggleSwitch x:Name="FeaturesEnabled" Grid.Row="1" Grid.Column="1" Click="OnPreferencesClick" />
                     <TextBlock x:Name="BetaLabel" Grid.Row="2" Classes="AboutValue" VerticalAlignment="Center" />

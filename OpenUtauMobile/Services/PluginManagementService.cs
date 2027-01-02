@@ -134,7 +134,7 @@ public static class PluginManagementService
                 throw new BadImageFormatException();
             MetadataReader metadata = reader.GetMetadataReader();
             if (!metadata.IsAssembly) throw new BadImageFormatException();
-            _ = metadata.GetAssemblyDefinition();
+            SingerPlugins.SingerPluginService.ValidateForInstall(metadata);
         }
         catch (BadImageFormatException exception)
         {

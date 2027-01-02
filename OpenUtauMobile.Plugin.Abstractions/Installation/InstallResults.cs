@@ -49,5 +49,7 @@ namespace OpenUtauMobile.Plugin.Abstractions
         public string Code { get; } = code;
         /// <summary>可以定位到具体输入字段。</summary>
         public string? FieldId { get; } = fieldId;
+        /// <summary>为真时本会话不可重试，须重新选择安装包。</summary>
+        public bool IsTerminal { get; init; }
     }
 }

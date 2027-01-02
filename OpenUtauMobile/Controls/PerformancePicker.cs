@@ -36,6 +36,14 @@ public sealed class PerformancePicker : UserControl
     {
         TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, FontSize = 13, LineHeight = 19
     };
+    private readonly CheckBox fullProject = new()
+    {
+        HorizontalAlignment = HorizontalAlignment.Center, MinHeight = 40, FontSize = 13
+    };
+    private readonly TextBlock fullProjectHint = new()
+    {
+        TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, FontSize = 12, LineHeight = 16
+    };
     private readonly CheckBox request = new()
     {
         IsChecked = false, HorizontalAlignment = HorizontalAlignment.Center, MinHeight = 32, FontSize = 13
@@ -64,6 +72,13 @@ public sealed class PerformancePicker : UserControl
 
     /// <summary>仅在实际切换档位时通知，拖动过程中的同档采样不会重复触发。</summary>
     public event Action<int>? LevelChanged;
+
+    /// <summary>仅在手机最高档提交取暖模式；预览其他档位不会立即改动已保存的设置。</summary>
+    public bool FullProjectBoost
+    {
+        get => level == Boost && fullProject.IsVisible && fullProject.IsChecked == true;
+        set => fullProject.IsChecked = value;
+    }
 
     /// <summary>本次是否请求前台调度增强；Windows 对应管理员，Android 对应 Root。</summary>
     public bool RequestRoot => level == Boost && request.IsVisible && request.IsChecked == true;
@@ -101,13 +116,18 @@ public sealed class PerformancePicker : UserControl
             labels.Children.Add(choice);
         }
 
+        fullProject.Content = chinese ? "手皮烫掉取暖模式" : "Hand warmer mode";
+        fullProjectHint.Text = chinese
+            ? "改一个音符也立即全速渲染整个工程，含静音轨。\n耗电和发热会增加，系统温控仍生效。"
+            : "Every note edit renders the whole project at full speed, including muted tracks. Uses more battery and generates heat. Thermal limits stay on.";
+        AutomationProperties.SetHelpText(fullProject, fullProjectHint.Text);
         request.Content = chinese ? "申请 Root 增强（可选）" : "Request Root boost (optional)";
         notice.Text = chinese
             ? "仅提升本应用前台线程优先级。\n将请求 Root 授权，拒绝也能用。"
             : "Only raises this app’s foreground thread priority.\nYou can decline Root and keep using the app.";
         AutomationProperties.SetHelpText(request, notice.Text);
         rail.ValueChanged += (_, e) => Level = (int)Math.Round(e.NewValue);
-        Content = new StackPanel { Children = { fox, rail, labels, description, request, notice } };
+        Content = new StackPanel { Children = { fox, rail, labels, description, fullProject, fullProjectHint, request, notice } };
         ActualThemeVariantChanged += (_, _) => Refresh();
         Refresh();
     }
@@ -136,9 +156,10 @@ public sealed class PerformancePicker : UserControl
             _ => "Top performance. Thermal limits stay on."
         };
         description.Foreground = Brush.Parse(dark ? "#CFD4E1" : "#495368");
-        notice.Foreground = Brush.Parse(dark ? "#B9BFCD" : "#60697B");
+        fullProjectHint.Foreground = notice.Foreground = Brush.Parse(dark ? "#B9BFCD" : "#60697B");
+        fullProject.IsVisible = fullProjectHint.IsVisible = level == Boost && (OperatingSystem.IsAndroid() || OperatingSystem.IsIOS());
         request.IsVisible = notice.IsVisible = level == Boost && OperatingSystem.IsAndroid();
-        description.Margin = request.IsVisible ? new Thickness(0, 3, 0, 0) : new Thickness(0, 7, 0, 8);
+        description.Margin = fullProject.IsVisible ? new Thickness(0, 3, 0, 0) : new Thickness(0, 7, 0, 8);
         string? name = AutomationProperties.GetName(choices[level]);
         AutomationProperties.SetName(rail, (chinese ? "性能档位，" : "Performance, ") + name);
         AutomationProperties.SetHelpText(rail, description.Text);

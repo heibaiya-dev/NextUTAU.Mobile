@@ -57,7 +57,7 @@ public sealed class TrackPreparationService : ReactiveObject
     }
 
     /// <summary>在 UI 读取偏好；耗时构造仅作用于尚未提交的音素器实例。</summary>
-    internal static async Task<Phonemizer?> PrepareSingerAsync(USinger singer, LoadingPopupViewModel loading)
+    internal static async Task<Phonemizer?> PrepareSingerAsync(USinger singer, LoadingPopupViewModel loading, Type? suggested)
     {
         Preferences.Default.SingerPhonemizers.TryGetValue(singer.Id ?? string.Empty, out string? remembered);
         await EnsureSingerAsync(singer);
@@ -65,7 +65,7 @@ public sealed class TrackPreparationService : ReactiveObject
         Stopwatch watch = Stopwatch.StartNew();
         Phonemizer? result = await Task.Run(() =>
         {
-            Phonemizer? prepared = SingerPhonemizers.Prepare(singer, remembered);
+            Phonemizer? prepared = SingerPhonemizers.Prepare(singer, remembered, suggested);
             if (singer.Found)
             {
                 string renderer = ExternalSingerPluginService.GetDefaultRenderer(singer);

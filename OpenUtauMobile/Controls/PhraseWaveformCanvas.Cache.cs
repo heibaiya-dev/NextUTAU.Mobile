@@ -117,6 +117,10 @@ public sealed partial class PhraseWaveformCanvas
             bestBalance = balance;
             bestSplit = split;
         }
+        // 长连音的周期性起伏可能每次只切下一个音，导致 UI 栈溢出。大区间至少缩小四分之一。
+        int count = end - start;
+        if (count > 64 && Math.Min(bestSplit - start, end - bestSplit) < count / 4)
+            bestSplit = start + count / 2;
         SplitGroups(groups, start, bestSplit);
         SplitGroups(groups, bestSplit, end);
     }

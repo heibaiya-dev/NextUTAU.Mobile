@@ -91,7 +91,8 @@ internal sealed class PerformanceDialog : PopupDialogControl
     /// <summary>每次进入新的选择流程都从已保存档位开始，不复用上次的授权勾选。</summary>
     internal static PerformancePicker CreatePicker() => new()
     {
-        Level = PerformanceProfile.Level, MaxWidth = 530, HorizontalAlignment = HorizontalAlignment.Stretch
+        Level = PerformanceProfile.Level, FullProjectBoost = Preferences.Default.FullProjectBoost,
+        MaxWidth = 530, HorizontalAlignment = HorizontalAlignment.Stretch
     };
 
     /// <summary>拖动只更改草稿。仅在明确应用最高档后，才转交本次 Android 授权请求。</summary>
@@ -101,6 +102,13 @@ internal sealed class PerformanceDialog : PopupDialogControl
         bool requestRoot = OperatingSystem.IsAndroid() && level == 4 && selection.RequestRoot;
         if (!PerformanceProfile.Apply(level))
             ToastService.Enqueue(Chinese ? "无法保存档位，仅本次运行有效。" : "Could not save the profile. It will apply only for this session.");
+        if (Preferences.Default.FullProjectBoost != selection.FullProjectBoost)
+        {
+            Preferences.Default.FullProjectBoost = selection.FullProjectBoost;
+            Preferences.Save();
+            if (OpenUtau.Core.DocManager.Inst.Project != null)
+                OpenUtau.Core.DocManager.Inst.ExecuteCmd(new OpenUtau.Core.PreRenderNotification());
+        }
         if (requestRoot) PerformanceProfile.RequestRootBoost();
     }
 

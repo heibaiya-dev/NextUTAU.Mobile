@@ -62,8 +62,9 @@ public partial class MainView : UserControl
         }
 
         HotfixService.Current.Progress += ShowPatchProgress;
-        HotfixService.Current.Changed += TryShowSponsorThanks;
+        HotfixService.Current.Changed += OnHotfixChanged;
         HotfixService.Current.Attach(true);
+        OnHotfixChanged();
         ErrorDialogService.Register(
             async vm => { await PopupService.Show<object>(new ErrorDialogPopup(), vm); },
             () =>
@@ -73,6 +74,29 @@ public partial class MainView : UserControl
                     navigator.Navigate(new DependencyManagerViewModel(navigator));
                 }
             });
+    }
+
+    /// <summary>限制层不进入导航栈；系统返回、弹窗关闭或导出结束都不能回到原页面。</summary>
+    private void OnHotfixChanged()
+    {
+        string? reason = HotfixService.Current.DeniedReason;
+        WorkspaceLayer.IsEnabled = reason == null && HotfixService.LocalAccessReady.IsCompleted;
+        WorkspaceLayer.IsVisible = reason == null;
+        EditorViewModel? editor = (DataContext as MainViewModel)?.ActiveEditor;
+        if (reason == null)
+        {
+            if (Restriction.IsVisible) editor?.RefreshAccess();
+            Restriction.IsVisible = false;
+            TryShowSponsorThanks();
+            return;
+        }
+
+        bool entering = !Restriction.IsVisible;
+        Restriction.ShowReason(reason);
+        if (!entering) return;
+        MobileUpdatePlatform.CloseOverlay?.Invoke();
+        (PageHost.Presenter?.Child as EditorView)?.EndWorkspaceGesture();
+        editor?.RefreshAccess();
     }
 
     /// <summary>不抢占启动页、引导或其他弹窗；页面就绪和弹窗关闭后重新核对生效计划。</summary>
@@ -98,7 +122,7 @@ public partial class MainView : UserControl
     {
         HotfixService.Current.Attach(false);
         HotfixService.Current.Progress -= ShowPatchProgress;
-        HotfixService.Current.Changed -= TryShowSponsorThanks;
+        HotfixService.Current.Changed -= OnHotfixChanged;
         _validationScheduler?.Dispose();
         _validationScheduler = null;
         if (_host != null) _host.BackRequested -= OnBackRequested;
@@ -109,6 +133,11 @@ public partial class MainView : UserControl
 
     private void OnBackRequested(object? sender, RoutedEventArgs e)
     {
+        if (!WorkspaceLayer.IsEnabled || Restriction.IsVisible)
+        {
+            e.Handled = true;
+            return;
+        }
         if (MainDialogHost.CurrentSession is { IsEnded: false } session)
         {
             IPopupContext? popup = session.Content switch

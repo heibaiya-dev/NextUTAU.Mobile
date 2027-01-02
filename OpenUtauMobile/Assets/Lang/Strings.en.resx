@@ -1999,6 +1999,15 @@
   <data name="NoteExtraction.RunGgml" xml:space="preserve"><value>Extract with GGML</value></data>
   <data name="NoteExtraction.ExtractingPitch" xml:space="preserve"><value>Extracting pitch curve…</value></data>
   <data name="NoteExtraction.InvalidSettings" xml:space="preserve"><value>Enter valid values; radius and clip count must be integers.</value></data>
+  <data name="PitchExtraction.Title" xml:space="preserve"><value>Extract PIT</value></data>
+  <data name="PitchExtraction.Target" xml:space="preserve"><value>Choose a target track. RMVPE replaces PITD only where notes overlap voiced audio. Notes stay unchanged.</value></data>
+  <data name="PitchExtraction.Search" xml:space="preserve"><value>Search by track number or name</value></data>
+  <data name="PitchExtraction.Parts" xml:space="preserve"><value>Overlapping vocal parts: {0}</value></data>
+  <data name="PitchExtraction.NoTarget" xml:space="preserve"><value>No notes overlap this audio. Align the audio with a vocal part first.</value></data>
+  <data name="PitchExtraction.MissingPitd" xml:space="preserve"><value>The target track has no PITD curve parameter.</value></data>
+  <data name="PitchExtraction.Changed" xml:space="preserve"><value>The project or track changed. PIT was not applied. Please select again.</value></data>
+  <data name="PitchExtraction.Empty" xml:space="preserve"><value>No valid pitch overlapped the notes, or the PIT curve already matches.</value></data>
+  <data name="PitchExtraction.Success" xml:space="preserve"><value>Track {0}: updated PIT in {1} vocal part(s).</value></data>
   <data name="NoteProperties.Summary" xml:space="preserve"><value>{0} notes selected</value></data>
   <data name="NoteProperties.Hint" xml:space="preserve"><value>Only edited fields are applied. Blank fields indicate mixed values.</value></data>
   <data name="NoteProperties.Mixed" xml:space="preserve"><value>Mixed values</value></data>

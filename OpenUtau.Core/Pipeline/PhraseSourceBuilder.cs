@@ -160,6 +160,8 @@ namespace OpenUtau.Core.Pipeline {
                     part.ApplyPhraseSourceResult(source, phrases);
                     planner.SetCurrentPhrases(part, phrases.Select(p => p.hash));
                 }
+                // 先发布完整布局，再唤醒跳过了该分片的整工程渲染。不要持有分片锁进入调度器。
+                if (source.Generation == part.phraseGeneration) PlaybackManager.Inst.OnPhrasesReady(part);
             }, null, CancellationToken.None, TaskCreationOptions.None, mainScheduler);
         }
 

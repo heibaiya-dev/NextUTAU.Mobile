@@ -101,6 +101,33 @@ namespace OpenUtau.Core.Render {
         readonly int focusTick;
 
         static readonly CrossSynthCache XsyBlendCache = new(32L * 1024 * 1024);
+        static readonly AsyncLocal<bool> editorRender = new();
+
+        /// <summary>播放和取暖补渲染按乐句轮流使用原生资源，不叠加两组满额线程。导出走独立路径。</summary>
+        private readonly struct PhraseLease : IDisposable {
+            private static readonly SemaphoreSlim lane = new(1, 1);
+            private readonly bool acquired;
+
+            private PhraseLease(bool acquired) => this.acquired = acquired;
+
+            internal static async ValueTask<PhraseLease> EnterAsync(CancellationToken token) {
+                if (!editorRender.Value) return default;
+                await lane.WaitAsync(token).ConfigureAwait(false);
+                return new(true);
+            }
+
+            public void Dispose() {
+                if (acquired) lane.Release();
+            }
+        }
+
+        /// <summary>跟踪播放快照的写入任务，供整工程补渲染在同一通道上接续。</summary>
+        internal Task Rendering { get; private set; } = Task.CompletedTask;
+
+        /// <summary>只给编辑器的播放和预渲染临时提速。与 DiffSinger 共用温控上限，不覆盖用户的导出线程数。</summary>
+        internal static int RenderThreads => editorRender.Value && DiffSinger.PerformanceProfile.FullProjectBoost
+            ? DiffSinger.PerformanceProfile.CurrentBudget.Level == 4 ? Math.Max(1, Environment.ProcessorCount - 1) : 1
+            : Math.Max(1, Preferences.Default.NumRenderThreads);
 
         public RenderEngine(
             UProject project,
@@ -118,7 +145,7 @@ namespace OpenUtau.Core.Render {
         }
 
         /// <summary>切换渲染任务并请求旧任务取消，取消源由仍在运行的渲染器持有。</summary>
-        private static CancellationTokenSource ReplaceRenderCancellation(ref CancellationTokenSource cancellation) {
+        internal static CancellationTokenSource ReplaceRenderCancellation(ref CancellationTokenSource cancellation) {
             var next = new CancellationTokenSource();
             // 旧任务及其渲染器仍可能读取 Token，等它们释放引用后由 GC 回收取消源。
             Interlocked.Exchange(ref cancellation, next)?.Cancel();
@@ -126,21 +153,19 @@ namespace OpenUtau.Core.Render {
         }
 
         // for playback or export
-        public Tuple<WaveMix, List<Fader>> RenderMixdown(TaskScheduler uiScheduler, ref CancellationTokenSource cancellation, bool wait = false) {
-            return RenderMixdown(uiScheduler, ref cancellation, wait, applyMixFx: true);
+        public Tuple<WaveMix, List<Fader>> RenderMixdown(TaskScheduler uiScheduler, ref CancellationTokenSource cancellation, bool wait = false, bool applyMixFx = true, PlaybackMeters meters = null, PlaybackMixer mixer = null, bool applyMaster = true, MixPlanner planner = null) {
+            return RenderMixdown(uiScheduler, ReplaceRenderCancellation(ref cancellation), wait, applyMixFx, meters, mixer, applyMaster, planner);
         }
 
         // for playback or export -- explicit MixFx control (export dialog passes false to keep dry stems)
-        public Tuple<WaveMix, List<Fader>> RenderMixdown(TaskScheduler uiScheduler, ref CancellationTokenSource cancellation, bool wait, bool applyMixFx, PlaybackMeters meters = null, PlaybackMixer mixer = null, bool applyMaster = true, MixPlanner planner = null) {
+        /// <summary>播放在投递后台任务前取得渲染通道，迟到的准备任务不能取消后来打开的工程。</summary>
+        internal Tuple<WaveMix, List<Fader>> RenderMixdown(TaskScheduler uiScheduler, CancellationTokenSource newCancellation, bool wait, bool applyMixFx, PlaybackMeters meters, PlaybackMixer mixer, bool applyMaster, MixPlanner planner) {
+            newCancellation.Token.ThrowIfCancellationRequested();
             planner ??= new MixPlanner();
             mixer ??= new PlaybackMixer(project, applyMixFx);
-            var newCancellation = ReplaceRenderCancellation(ref cancellation);
             double startMs = project.timeAxis.TickPosToMsPos(startTick);
             double endMs = endTick == -1 ? double.PositiveInfinity : project.timeAxis.TickPosToMsPos(endTick);
-            var faders = new List<Fader>();
-            // 保留可实时更新的轨道节点，效果器旁路时直接使用干声。
-            var trackOutputs = new List<ISignalSource>();
-            var requests = PrepareRequests(planner, includeMuted: !wait)
+            var requests = PrepareRequests(planner, includeMuted: !wait, token: newCancellation.Token)
                 .Where(request => request.Intersects(startMs, endMs))
                 .ToArray();
             // Session: specs for every voice phrase plus every loaded wave part.
@@ -161,25 +186,14 @@ namespace OpenUtau.Core.Render {
                 }
                 specs.Add(planner.PrepareWave(part, project));
             }
-            planner.BeginSession(specs);
-            bool hasSolo = project.SoloTrackExist;
-            for (int i = 0; i < project.tracks.Count; ++i) {
-                if (trackNo != -1 && trackNo != i) {
-                    continue;
-                }
-                var track = project.tracks[i];
-                var channel = mixer.WrapTrack(planner.GetTrackSource(i), track, hasSolo);
-                faders.Add(channel.Fader);
-                ISignalSource trackOut = channel;
-                // 电平采样必须位于轨道效果器之后、总线累加之前。
-                if (meters != null) trackOut = new MeteredSource(trackOut, meters, meters.Tracks[track]);
-                trackOutputs.Add(trackOut);
-            }
-            var task = Task.Run(() => {
-                RenderRequests(requests, newCancellation, playing: !wait, planner);
+            planner.BeginSession(specs, newCancellation.Token);
+            var mix = BuildSessionMix(planner, mixer, meters);
+            var task = Rendering = Task.Run(() => {
+                editorRender.Value = !wait;
+                return RenderRequestsAsync(requests, newCancellation, playing: !wait, planner);
             }, newCancellation.Token);
             task.ContinueWith(task => {
-                if (task.IsFaulted && !wait) {
+                if (task.IsFaulted && !wait && !newCancellation.IsCancellationRequested) {
                     Log.Error(task.Exception.Flatten(), "Failed to render.");
                     PlaybackManager.Inst.StopPlayback();
                     var flatEx = task.Exception.Flatten();
@@ -200,6 +214,27 @@ namespace OpenUtau.Core.Render {
             }, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, uiScheduler);
             if (wait) {
                 task.Wait();
+            }
+            return mix;
+        }
+
+        /// <summary>循环只共享冻结的槽索引。混音器、效果器和读指针归新设备线程独占。</summary>
+        internal Tuple<WaveMix, List<Fader>> BuildSessionMix(MixPlanner planner, PlaybackMixer mixer, PlaybackMeters meters) {
+            List<Fader> faders = [];
+            // 保留可实时更新的轨道节点，效果器旁路时直接使用干声。
+            List<ISignalSource> trackOutputs = [];
+            bool hasSolo = project.SoloTrackExist;
+            for (int i = 0; i < project.tracks.Count; ++i) {
+                if (trackNo != -1 && trackNo != i) {
+                    continue;
+                }
+                var track = project.tracks[i];
+                var channel = mixer.WrapTrack(planner.GetTrackSource(i), track, hasSolo);
+                faders.Add(channel.Fader);
+                ISignalSource trackOut = channel;
+                // 电平采样必须位于轨道效果器之后、总线累加之前。
+                if (meters != null) trackOut = new MeteredSource(trackOut, meters, meters.Tracks[track]);
+                trackOutputs.Add(trackOut);
             }
             // 保留 applyMaster 参数兼容调用方。当前总线固定为单位增益、无效果，直接使用轨道和。
             var resultMix = new WaveMix(trackOutputs);
@@ -233,36 +268,45 @@ namespace OpenUtau.Core.Render {
                     trackMixes.Add(null);
                     continue;
                 }
-                RenderRequests([.. byTrack[number]], newCancellation, false, planner);
+                RenderRequestsAsync([.. byTrack[number]], newCancellation, false, planner).GetAwaiter().GetResult();
                 trackMixes.Add(planner.GetTrackSource(number));
             }
             return trackMixes;
         }
 
-        // for pre render
-        public void PreRenderProject(ref CancellationTokenSource cancellation, MixPlanner planner) {
+        /// <summary>取暖模式不等防抖或其他轨的分句；迟到的分片由构建器通知补齐。</summary>
+        internal Task PreRenderProject(ref CancellationTokenSource cancellation, MixPlanner planner, bool boost,
+                bool missingOnly, Task? playback) {
             var newCancellation = ReplaceRenderCancellation(ref cancellation);
-            _ = Task.Run(async () => {
+            return Task.Run(async () => {
                 try {
-                    await Task.Delay(200, newCancellation.Token).ConfigureAwait(false);
-                    RenderRequests(PrepareRequests(planner), newCancellation, false, planner);
+                    editorRender.Value = true;
+                    if (!boost) await Task.Delay(200, newCancellation.Token).ConfigureAwait(false);
+                    var requests = PrepareRequests(planner, includeMuted: boost, readyOnly: boost, token: newCancellation.Token);
+                    // 有播放任务负责的完整分片不用排两次。音符修改后的新哈希不在旧快照中，立即进入补渲染。
+                    if (playback is { IsCompleted: false }) {
+                        requests = [.. requests.Where(r => !planner.PlaybackCovers(r.part, r.phrases))];
+                    }
+                    // 只在异步分句的补扫中略过已完成的分片。正式编辑仍须按当前音质检查 DiffSinger 的干声缓存。
+                    if (missingOnly) {
+                        requests = [.. requests.Where(r => !planner.IsPartReady(r.part, r.phrases.Select(p => p.hash)))];
+                    }
+                    await RenderRequestsAsync(requests, newCancellation, false, planner).ConfigureAwait(false);
                 } catch (OperationCanceledException) when (newCancellation.IsCancellationRequested) {
                     // 连续编辑只处理最后一次请求，不让等待中的任务阻塞线程池。
                 } catch (Exception e) {
                     if (!newCancellation.IsCancellationRequested) {
                         Log.Error(e, "Failed to pre-render.");
-                        // During playback this pass is what feeds the session, so a
-                        // failure ends playback just like a failed playback pass.
-                        if (PlaybackManager.Inst.PlayingMaster) {
-                            PlaybackManager.Inst.StopPlayback();
-                        }
+                        // 补渲染不是播放槽的唯一写入者，选区外的错误不应打断播放。
                         DocManager.Inst.ExecuteCmd(new ToastNotification("Pianoroll", "Failed to pre-render.", "errors.failed.prerender", e));
                     }
                 }
             });
         }
 
-        private RenderPartRequest[] PrepareRequests(MixPlanner planner, bool includeMuted = false) {
+        private RenderPartRequest[] PrepareRequests(MixPlanner planner, bool includeMuted = false,
+                bool readyOnly = false, CancellationToken token = default) {
+            token.ThrowIfCancellationRequested();
             UVoicePart[] parts;
             lock (project) {
                 parts = project.parts
@@ -273,12 +317,17 @@ namespace OpenUtau.Core.Render {
             }
             // Wait for each part's latest phrase build, outside the project
             // lock, so the pass renders the newest phrases.
-            foreach (var part in parts) {
-                part.WaitPhraseSource(TimeSpan.FromSeconds(10));
+            if (!readyOnly) {
+                foreach (var part in parts) {
+                    token.ThrowIfCancellationRequested();
+                    part.WaitPhraseSource(TimeSpan.FromSeconds(10));
+                }
             }
+            token.ThrowIfCancellationRequested();
             RenderPartRequest[] requests;
             lock (project) {
                 requests = parts
+                    .Where(part => !readyOnly || part.PhonemesUpToDate && part.WaitPhraseSource(TimeSpan.Zero))
                     .Select(part => part.GetRenderRequest())
                     .Where(request => request != null)
                     .ToArray();
@@ -297,7 +346,8 @@ namespace OpenUtau.Core.Render {
             return requests;
         }
 
-        private void RenderRequests(
+        /// <summary>按优先级逐句发布，在等待设备和渲染器时释放线程池线程。</summary>
+        private async Task RenderRequestsAsync(
             RenderPartRequest[] requests,
             CancellationTokenSource cancellation,
             bool playing,
@@ -336,6 +386,8 @@ namespace OpenUtau.Core.Render {
                 if (cancellation.IsCancellationRequested) {
                     break;
                 }
+                using var lease = await PhraseLease.EnterAsync(cancellation.Token).ConfigureAwait(false);
+                if (cancellation.IsCancellationRequested) break;
                 var phrase = tuple.phrase;
                 var request = tuple.request;
                 // 回放会话已经从同一分片的 PCM 缓存装入就绪槽。只复用完全由乐句键决定的内置渲染结果。
@@ -362,31 +414,22 @@ namespace OpenUtau.Core.Render {
 
                 float[] samples;
                 if (!useXsy) {
-                    var task = phrase.renderer.Render(phrase, progress, request.trackNo, cancellation, true, renderEvents);
-                    task.Wait();
-                    if (cancellation.IsCancellationRequested) {
-                        break;
-                    }
-                    samples = task.Result.samples;
+                    var result = await phrase.renderer.Render(phrase, progress, request.trackNo, cancellation, true, renderEvents).ConfigureAwait(false);
+                    if (cancellation.IsCancellationRequested) break;
+                    samples = result.samples;
                 } else {
                     string xsyKey = $"{phrase.hash:x16}|" +
                         string.Join(",", phrase.phones.Select(p => $"{p.oto2?.Set}:{p.oto2?.Alias}"));
                     if (!XsyBlendCache.TryGetValue(xsyKey, out var blended)) {
-                        var taskA = phrase.renderer.Render(phrase, progress, request.trackNo, cancellation, true, renderEvents);
-                        taskA.Wait();
-                        if (cancellation.IsCancellationRequested) {
-                            break;
-                        }
-                        float[] samplesA = taskA.Result.samples;
+                        var resultA = await phrase.renderer.Render(phrase, progress, request.trackNo, cancellation, true, renderEvents).ConfigureAwait(false);
+                        if (cancellation.IsCancellationRequested) break;
+                        float[] samplesA = resultA.samples;
                         // The secondary render runs on a separate phrase with oto2
                         // substituted, so the live phrase is never mutated.
                         var variant = RenderPhrase.BuildXsyVariant(phrase);
-                        var taskB = phrase.renderer.Render(variant, progress, request.trackNo, cancellation, true);
-                        taskB.Wait();
-                        if (cancellation.IsCancellationRequested) {
-                            break;
-                        }
-                        float[] samplesB = taskB.Result.samples;
+                        var resultB = await phrase.renderer.Render(variant, progress, request.trackNo, cancellation, true).ConfigureAwait(false);
+                        if (cancellation.IsCancellationRequested) break;
+                        float[] samplesB = resultB.samples;
 
                         const int fftSize = 2048;
                         const int hopSize = 512;

@@ -154,7 +154,7 @@ namespace OpenUtau.Core {
             // 相同内容可以出现在多个位置。按插入顺序反向链接，常见的唯一键不单独分配列表。
             public int TrackOffset;
             public readonly Dictionary<ulong, int> LastSlot = [];
-            public readonly List<(int previous, double offsetMs, double estimatedLengthMs, int channels)> specs = [];
+            public readonly List<(int previous, double offsetMs, double estimatedLengthMs, int channels, ulong hash)> specs = [];
             public readonly List<SampleSlot> samples = new List<SampleSlot>();
         }
 
@@ -222,8 +222,10 @@ namespace OpenUtau.Core {
         /// Starts a playback session. Every spec becomes a slot: Ready with cached
         /// pcm when the cache holds the (part, hash) entry, Pending otherwise.
         /// </summary>
-        public void BeginSession(IReadOnlyList<SlotSpec> specs) {
+        public void BeginSession(IReadOnlyList<SlotSpec> specs, CancellationToken cancellation = default) {
             lock (lockObj) {
+                // 旧工程的分句等待可能晚于新工程结束，不能再替换当前播放槽。
+                cancellation.ThrowIfCancellationRequested();
                 tracks.Clear();
                 sessionParts.Clear();
                 foreach (var spec in specs) {
@@ -239,7 +241,7 @@ namespace OpenUtau.Core {
                     part.track.SlotCount++;
                     int previous = part.LastSlot.TryGetValue(spec.PhraseHash, out int last) ? last : -1;
                     part.LastSlot[spec.PhraseHash] = part.specs.Count;
-                    part.specs.Add((previous, spec.OffsetMs, spec.EstimatedLengthMs, spec.Channels));
+                    part.specs.Add((previous, spec.OffsetMs, spec.EstimatedLengthMs, spec.Channels, spec.PhraseHash));
                     if (spec.PreparedWave != null) Store(spec.Part, 0, spec.PreparedWave);
                     SampleSlot slot;
                     if (TryGetCache(spec.Part, spec.PhraseHash, out var cached)) {
@@ -374,7 +376,10 @@ namespace OpenUtau.Core {
                 HashSet<ulong> done = [.. phraseHashes];
                 if (part is UVoicePart voice && currentPhrases.TryGetValue(voice, out var current)
                         && !done.IsSubsetOf(current)) return false;
-                completeParts[part] = done;
+                // 取暖补扫可能先于选区的最后一句完成，较小的播放快照不能缩减已经验证的覆盖范围。
+                if (!completeParts.TryGetValue(part, out var completed) || !done.IsSubsetOf(completed)) {
+                    completeParts[part] = done;
+                }
                 return true;
             }
         }
@@ -397,6 +402,19 @@ namespace OpenUtau.Core {
                 if (!sessionParts.TryGetValue(part, out var ps)) return false;
                 foreach (var slot in ps.samples) {
                     if (slot.State != SlotState.Ready) return false;
+                }
+                return true;
+            }
+        }
+
+        /// <summary>仅当仍在运行的播放任务已包含整段乐句时，才把这段工作留给播放队列。</summary>
+        internal bool PlaybackCovers(UVoicePart part, RenderPhrase[] phrases) {
+            lock (lockObj) {
+                if (!sessionParts.TryGetValue(part, out var session) || session.specs.Count != phrases.Length) return false;
+                for (int i = 0; i < phrases.Length; ++i) {
+                    var spec = session.specs[i];
+                    if (spec.hash != phrases[i].hash || spec.offsetMs != phrases[i].Layout.StartMs ||
+                            spec.estimatedLengthMs != phrases[i].Layout.EstimatedMs) return false;
                 }
                 return true;
             }

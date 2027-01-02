@@ -6,13 +6,13 @@
     <!-- 图案位于系统启动遮罩的安全圆内，日间和夜间共用同一份渐变。 -->
     <group android:translateX="480" android:translateY="480">
         <clip-path android:pathData="M253 0H827A253 253 0 0 1 1080 253V827A253 253 0 0 1 827 1080H253A253 253 0 0 1 0 827V253A253 253 0 0 1 253 0Z"/>
-        <path android:fillColor="#8E8FB5" android:pathData="M0 0H1080V1080H0Z"/>
+        <path android:fillColor="#EE1951" android:pathData="M0 0H1080V1080H0Z"/>
         <group android:scaleY="1">
             <path android:pathData="M0 0H1080V1081H0Z">
                 <aapt:attr name="android:fillColor">
                     <gradient android:type="radial" android:gradientRadius="840.04286"
                               android:centerX="1080" android:centerY="1080"
-                              android:startColor="#FF8A6A55" android:endColor="#008A6A55"/>
+                              android:startColor="#FF331C73" android:endColor="#00331C73"/>
                 </aapt:attr>
             </path>
         </group>
@@ -21,7 +21,7 @@
                 <aapt:attr name="android:fillColor">
                     <gradient android:type="radial" android:gradientRadius="504.02571"
                               android:centerX="712.8" android:centerY="712.8"
-                              android:startColor="#FF5A4A44" android:endColor="#005A4A44"/>
+                              android:startColor="#FFEA185A" android:endColor="#00EA185A"/>
                 </aapt:attr>
             </path>
         </group>
@@ -30,7 +30,7 @@
                 <aapt:attr name="android:fillColor">
                     <gradient android:type="radial" android:gradientRadius="511.66247"
                               android:centerX="356.4" android:centerY="723.6"
-                              android:startColor="#FF2C3E56" android:endColor="#002C3E56"/>
+                              android:startColor="#FFFF4414" android:endColor="#00FF4414"/>
                 </aapt:attr>
             </path>
         </group>
@@ -39,7 +39,7 @@
                 <aapt:attr name="android:fillColor">
                     <gradient android:type="radial" android:gradientRadius="840.04286"
                               android:centerX="0" android:centerY="1080"
-                              android:startColor="#FF1E2A3A" android:endColor="#001E2A3A"/>
+                              android:startColor="#FFFF8024" android:endColor="#00FF8024"/>
                 </aapt:attr>
             </path>
         </group>
@@ -48,7 +48,7 @@
                 <aapt:attr name="android:fillColor">
                     <gradient android:type="radial" android:gradientRadius="763.67532"
                               android:centerX="1080" android:centerY="1080"
-                              android:startColor="#FF6E6382" android:endColor="#006E6382"/>
+                              android:startColor="#FF7826AA" android:endColor="#007826AA"/>
                 </aapt:attr>
             </path>
         </group>
@@ -57,7 +57,7 @@
                 <aapt:attr name="android:fillColor">
                     <gradient android:type="radial" android:gradientRadius="504.02571"
                               android:centerX="712.8" android:centerY="712.8"
-                              android:startColor="#FF5A4E76" android:endColor="#005A4E76"/>
+                              android:startColor="#FFDF1870" android:endColor="#00DF1870"/>
                 </aapt:attr>
             </path>
         </group>
@@ -66,7 +66,7 @@
                 <aapt:attr name="android:fillColor">
                     <gradient android:type="radial" android:gradientRadius="511.66247"
                               android:centerX="356.4" android:centerY="723.6"
-                              android:startColor="#FF3B5570" android:endColor="#003B5570"/>
+                              android:startColor="#FFFF2826" android:endColor="#00FF2826"/>
                 </aapt:attr>
             </path>
         </group>
@@ -75,7 +75,7 @@
                 <aapt:attr name="android:fillColor">
                     <gradient android:type="radial" android:gradientRadius="763.67532"
                               android:centerX="0" android:centerY="1080"
-                              android:startColor="#FF4E6B85" android:endColor="#004E6B85"/>
+                              android:startColor="#FFBD1156" android:endColor="#00BD1156"/>
                 </aapt:attr>
             </path>
         </group>
@@ -84,7 +84,7 @@
                 <aapt:attr name="android:fillColor">
                     <gradient android:type="radial" android:gradientRadius="763.67532"
                               android:centerX="1080" android:centerY="531.9403"
-                              android:startColor="#FFB5AECB" android:endColor="#00B5AECB"/>
+                              android:startColor="#FFFF7D32" android:endColor="#00FF7D32"/>
                 </aapt:attr>
             </path>
         </group>
@@ -93,7 +93,7 @@
                 <aapt:attr name="android:fillColor">
                     <gradient android:type="radial" android:gradientRadius="504.02571"
                               android:centerX="712.8" android:centerY="351.0806"
-                              android:startColor="#FF8E8FB5" android:endColor="#008E8FB5"/>
+                              android:startColor="#FFEE1951" android:endColor="#00EE1951"/>
                 </aapt:attr>
             </path>
         </group>
@@ -102,7 +102,7 @@
                 <aapt:attr name="android:fillColor">
                     <gradient android:type="radial" android:gradientRadius="511.66247"
                               android:centerX="356.4" android:centerY="356.4"
-                              android:startColor="#FF7E9DB8" android:endColor="#007E9DB8"/>
+                              android:startColor="#FF861292" android:endColor="#00861292"/>
                 </aapt:attr>
             </path>
         </group>
@@ -111,7 +111,7 @@
                 <aapt:attr name="android:fillColor">
                     <gradient android:type="radial" android:gradientRadius="763.67532"
                               android:centerX="0" android:centerY="531.9403"
-                              android:startColor="#FFA8C0D0" android:endColor="#00A8C0D0"/>
+                              android:startColor="#FF3024AB" android:endColor="#003024AB"/>
                 </aapt:attr>
             </path>
         </group>
@@ -120,7 +120,7 @@
                 <aapt:attr name="android:fillColor">
                     <gradient android:type="radial" android:gradientRadius="840.04286"
                               android:centerX="1080" android:centerY="0"
-                              android:startColor="#FFE8EAF0" android:endColor="#00E8EAF0"/>
+                              android:startColor="#FFFB1962" android:endColor="#00FB1962"/>
                 </aapt:attr>
             </path>
         </group>
@@ -129,7 +129,7 @@
                 <aapt:attr name="android:fillColor">
                     <gradient android:type="radial" android:gradientRadius="504.02571"
                               android:centerX="712.8" android:centerY="0"
-                              android:startColor="#FFC3CBDD" android:endColor="#00C3CBDD"/>
+                              android:startColor="#FF9A24C7" android:endColor="#009A24C7"/>
                 </aapt:attr>
             </path>
         </group>
@@ -138,7 +138,7 @@
                 <aapt:attr name="android:fillColor">
                     <gradient android:type="radial" android:gradientRadius="511.66247"
                               android:centerX="356.4" android:centerY="0"
-                              android:startColor="#FFD6E2EA" android:endColor="#00D6E2EA"/>
+                              android:startColor="#FF4022BA" android:endColor="#004022BA"/>
                 </aapt:attr>
             </path>
         </group>
@@ -147,11 +147,13 @@
                 <aapt:attr name="android:fillColor">
                     <gradient android:type="radial" android:gradientRadius="840.04286"
                               android:centerX="0" android:centerY="0"
-                              android:startColor="#FFF2F5F7" android:endColor="#00F2F5F7"/>
+                              android:startColor="#FF161C58" android:endColor="#00161C58"/>
                 </aapt:attr>
             </path>
         </group>
         <path android:name="mark" android:fillColor="#FFFFFF" android:fillType="evenOdd"
               android:pathData="M45 360 122.4 90H211.8L289.2 360H199.2L167.1 247.5 135 360Z M315 90H405V360H315Z M450 90H630L953.39 898.474A210 210 0 0 1 809.185 987.962L630 540V720A270 270 0 1 1 450 465.442Z M450 720A90 90 0 1 0 270 720A90 90 0 1 0 450 720Z M810 92.154A210 210 0 0 1 990 300V780A210 210 0 0 1 988.388 805.97L810 360Z"/>
+        <path android:fillColor="#FFE68C"
+              android:pathData="M377.28 720.00Q393.28 714.88 415.68 713.09C426.88 712.32 426.88 727.68 415.68 726.91Q393.28 725.12 377.28 720.00Z M372.22 732.22Q387.15 739.91 395.21 745.43C403.67 752.81 392.81 763.67 385.43 755.21Q379.91 747.15 372.22 732.22Z M360.00 737.28Q365.12 753.28 366.91 775.68C367.68 786.88 352.32 786.88 353.09 775.68Q354.88 753.28 360.00 737.28Z M347.78 732.22Q340.09 747.15 334.57 755.21C327.19 763.67 316.33 752.81 324.79 745.43Q332.85 739.91 347.78 732.22Z M342.72 720.00Q326.72 725.12 304.32 726.91C293.12 727.68 293.12 712.32 304.32 713.09Q326.72 714.88 342.72 720.00Z M347.78 707.78Q332.85 700.09 324.79 694.57C316.33 687.19 327.19 676.33 334.57 684.79Q340.09 692.85 347.78 707.78Z M360.00 702.72Q354.88 686.72 353.09 664.32C352.32 653.12 367.68 653.12 366.91 664.32Q365.12 686.72 360.00 702.72Z M372.22 707.78Q379.91 692.85 385.43 684.79C392.81 676.33 403.67 687.19 395.21 694.57Q387.15 700.09 372.22 707.78Z M360 707Q361.625 718.375 373 720Q361.625 721.625 360 733Q358.375 721.625 347 720Q358.375 718.375 360 707Z"/>
     </group>
 </vector>

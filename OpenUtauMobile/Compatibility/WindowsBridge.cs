@@ -36,9 +36,8 @@ public static class WindowsBridge
 
     internal static void Refresh()
     {
-        if (Runtime == null) return;
         // 即使运行库被卸载，也保留已有工程中的程序标识，避免静默回退为其他引擎。
-        ToolsManager.Inst.SetPlatformResamplers(Programs.Select(p => new WindowsResampler(p)));
+        NextRenderers.NativeToolStore.Register(Runtime == null ? [] : Programs.Select(p => new WindowsResampler(p)));
     }
 
     public static async Task<bool> ImportAsync()

@@ -150,6 +150,9 @@ namespace OpenUtau.App.Views {
             model.Transcribe.Dispose();
         }
 
+        /// <summary>使用编辑器已有的选轨、后台进度和撤销流程，仅传入音频路径及工程时间偏移。</summary>
+        internal Func<string, double, Task>? ExtractPitchToTrackAsync { get; init; }
+
         public event EventHandler? TrackingChanged;
         public event EventHandler? SessionChanged;
 
@@ -478,8 +481,16 @@ namespace OpenUtau.App.Views {
             if (disposed || openingSettings || ViewModel.Transcribe.IsRunning) return;
             openingSettings = true;
             try {
-                if (sender == PickAudioButton) await ViewModel.Transcribe.PickAudioAsync();
-                else if (ViewModel.Transcribe.CanSeparate) await ViewModel.Transcribe.ExportStemAsync(sender == SaveVocalsButton);
+                if (sender == ExtractPitchButton) {
+                    var audio = ViewModel.Transcribe;
+                    if (audio.CanRun && ExtractPitchToTrackAsync != null) {
+                        await ExtractPitchToTrackAsync(audio.AudioPath, audio.OffsetSeconds);
+                    }
+                } else if (sender == PickAudioButton) {
+                    await ViewModel.Transcribe.PickAudioAsync();
+                } else if (ViewModel.Transcribe.CanSeparate) {
+                    await ViewModel.Transcribe.ExportStemAsync(sender == SaveVocalsButton);
+                }
             } catch (OperationCanceledException) { }
             catch (Exception error) {
                 Log.Warning(error, "Agent 音频文件操作未完成");

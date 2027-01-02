@@ -153,7 +153,10 @@ public class TrackHeaderViewModel : ViewModelBase, IDisposable
         {
             await TrackPreparationService.Inst.RunAsync(async loading =>
             {
-                Phonemizer? phonemizer = await TrackPreparationService.PrepareSingerAsync(singer, loading);
+                var suggested = singer.SingerType == USingerType.DiffSinger
+                    ? SingerPhonemizers.SuggestDiffSinger(project.parts.OfType<UVoicePart>().Where(p => p.trackNo == _track.TrackNo))
+                    : null;
+                Phonemizer? phonemizer = await TrackPreparationService.PrepareSingerAsync(singer, loading, suggested);
                 string[] supported = await Task.Run(() => ExternalSingerPluginService.GetSupportedRenderers(singer));
                 string renderer = supported.Contains(_track.RendererSettings.renderer)
                     ? _track.RendererSettings.renderer : await Task.Run(() => ExternalSingerPluginService.GetDefaultRenderer(singer));
@@ -197,7 +200,7 @@ public class TrackHeaderViewModel : ViewModelBase, IDisposable
             DocManager.Inst.ExecuteCmd(new TrackChangeSingerCommand(DocManager.Inst.Project, _track, singer));
             // 切音素器
             if (phonemizer != null)
-                DocManager.Inst.ExecuteCmd(new TrackChangePhonemizerCommand(project, _track, phonemizer));
+                DocManager.Inst.ExecuteCmd(new TrackChangePhonemizerCommand(project, _track, SingerPhonemizers.ForTrack(_track.Singer, phonemizer)));
             SingerPhonemizers.RepairOverrides(project, _track);
 
             // 切渲染器
@@ -247,7 +250,7 @@ public class TrackHeaderViewModel : ViewModelBase, IDisposable
         DocManager.Inst.StartUndoGroup("切换音素器", deferValidate: true);
         try
         {
-            DocManager.Inst.ExecuteCmd(new TrackChangePhonemizerCommand(project, _track, phonemizer));
+            DocManager.Inst.ExecuteCmd(new TrackChangePhonemizerCommand(project, _track, SingerPhonemizers.ForTrack(_track.Singer, phonemizer)));
             SingerPhonemizers.RepairOverrides(project, _track);
         }
         catch

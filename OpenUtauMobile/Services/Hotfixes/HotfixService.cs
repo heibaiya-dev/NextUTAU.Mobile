@@ -30,6 +30,25 @@ public sealed class HotfixService
     private bool sponsorThanksShown;
     private bool initializing;
     private bool watching;
+    private readonly TaskCompletionSource initialCheck = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private HotfixSnapshot? restriction;
+
+    /// <summary>仅等待本地验签；外部打开请求不必等待首次联网。</summary>
+    public static Task LocalAccessReady => OperatingSystem.IsAndroid() ? Current.initialCheck.Task : Task.CompletedTask;
+
+    /// <summary>Android 宿主和应用视图使用同一项已验证的设备限制。</summary>
+    public static bool IsAccessDenied => Current.DeniedReason != null;
+    internal string? DeniedReason => restriction?.Catalog.IsCurrent(DateTimeOffset.UtcNow) == true
+        ? restriction.LocalPlan.DeniedReason : null;
+
+    /// <summary>索引切换时会暂时发布空快照；只有已验证的后续清单才能提前解除限制。</summary>
+    private void ApplySnapshot(HotfixSnapshot? value)
+    {
+        snapshot = value;
+        if (value == null || !value.Catalog.IsCurrent(DateTimeOffset.UtcNow)) return;
+        if (value.LocalPlan.DeniedReason != null) restriction = value;
+        else if (restriction != null && value.Catalog.Revision > restriction.Catalog.Revision) restriction = null;
+    }
 
     private HotfixService() { }
 
@@ -39,14 +58,14 @@ public sealed class HotfixService
     internal bool Saving { get; private set; }
     internal bool Busy => checking != null;
     internal bool Failed { get; private set; }
-    internal bool Ready => device != null;
-    internal bool CanScan => Ready && !Saving && attached && foreground && guideCompleted && Settings.Enabled;
+    internal bool Ready => device != null && !initializing;
+    internal bool CanScan => Ready && !Saving && attached && foreground && guideCompleted;
     internal string? Code => device?.Code;
     internal string? Rid => device?.Rid;
     internal string? Version => device?.Version;
     internal DateTimeOffset? LastCheck { get; private set; }
     internal long Revision => snapshot?.Catalog.Revision ?? 0;
-    internal HotfixPlan Plan => Settings.Enabled && snapshot?.Catalog.IsCurrent(DateTimeOffset.UtcNow) == true
+    internal HotfixPlan Plan => snapshot?.Catalog.IsCurrent(DateTimeOffset.UtcNow) == true
         ? snapshot.Plan : HotfixPlan.Empty;
 
     /// <summary>仅展示系统能覆盖安装的最高构建，不能把已经安装的版本当成新更新。</summary>
@@ -57,15 +76,15 @@ public sealed class HotfixService
     /// <summary>下载可能跨过撤回或名单变更；移交系统前必须再次在线确认，不使用离线结果。</summary>
     internal async Task<bool> ConfirmUpdateAsync(AndroidOffer expected, CancellationToken token)
     {
-        if (!CanScan || Busy || Update != expected) return false;
+        if (IsAccessDenied || !CanScan || Busy || Update != expected) return false;
         token.ThrowIfCancellationRequested();
         bool refreshed = await ScanAsync(true, token);
         token.ThrowIfCancellationRequested();
-        return refreshed && CanScan && !Busy && Update == expected;
+        return refreshed && !IsAccessDenied && CanScan && !Busy && Update == expected;
     }
 
     /// <summary>等本轮检查结束再展示，避免在索引刷新期间提前使用即将撤回的缓存。</summary>
-    internal bool SponsorThanksPending => !sponsorThanksShown && CanScan && !Busy && Plan.SponsorThanks;
+    internal bool SponsorThanksPending => !IsAccessDenied && !sponsorThanksShown && CanScan && !Busy && Plan.SponsorThanks;
 
     /// <summary>显示后先在本次进程内去重，再保存到沙箱，避免复查或视图重建时重弹。</summary>
     internal async Task MarkSponsorThanksShownAsync()
@@ -121,8 +140,10 @@ public sealed class HotfixService
             if (string.IsNullOrWhiteSpace(root)) throw new IOException("应用沙箱不可用。");
             store = new(Path.Combine(root, "NEXTUTAU", "Hotfixes"), HotfixSource.Create());
             string language = CultureInfo.InstalledUICulture.Name;
+            bool optionalSeed = OperatingSystem.IsAndroid() && MobileUpdatePlatform.HotfixDeviceHex != null;
             (Settings, device, sponsorThanksShown) = await Task.Run(() =>
-                (store.LoadSettings(), HotfixDevice.Create(store.LoadSeed(), language), store.SponsorThanksShown));
+                (store.LoadSettings(), HotfixDevice.Create(store.LoadSeed(optionalSeed), language), store.SponsorThanksShown));
+            ApplySnapshot(await Task.Run(() => store.LoadLocal(device, Settings)));
             Failed = false;
         }
         catch (Exception error)
@@ -133,6 +154,7 @@ public sealed class HotfixService
         finally
         {
             initializing = false;
+            initialCheck.TrySetResult();
             Restart();
         }
     }
@@ -140,7 +162,7 @@ public sealed class HotfixService
     /// <summary>先撤销旧决策，持久化成功后才可根据新选择发起请求。</summary>
     internal async Task<bool> ConfigureAsync(HotfixSettings value)
     {
-        if (!Ready || Saving || store == null) return false;
+        if (!Ready || Saving || store == null || IsAccessDenied) return false;
         HotfixSettings previous = Settings;
         Saving = true;
         Settings = value;
@@ -256,7 +278,7 @@ public sealed class HotfixService
             void Publish(HotfixSnapshot? value) => Dispatcher.UIThread.Post(() =>
             {
                 if (checking != operation) return;
-                snapshot = value;
+                ApplySnapshot(value);
                 Changed?.Invoke();
             });
             void Report(int done, int total) => Dispatcher.UIThread.Post(() =>
@@ -266,7 +288,7 @@ public sealed class HotfixService
             HotfixSnapshot result = await Task.Run(() => store.SyncAsync(current, settings, refreshIndex,
                 Publish, Report, deadline.Token), deadline.Token);
             if (checking != operation || operation.IsCancellationRequested) return false;
-            snapshot = result;
+            ApplySnapshot(result);
             if (refreshIndex) LastCheck = DateTimeOffset.Now;
             Failed = result.Incomplete || !result.Catalog.IsCurrent(DateTimeOffset.UtcNow);
             return !Failed;

@@ -554,10 +554,22 @@
                 </Grid>
                 <!-- 助手预览使用 RMVPE；其他音符提取引擎由音频片段菜单提供。 -->
                 <TextBlock Text="{Binding Transcribe.EngineText}" Classes="agentMeta" TextWrapping="Wrap"/>
+                <!-- 两种提取共用音频起点相对工程零秒的偏移。 -->
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                  <TextBlock Text="时间偏移 (s)" Classes="agentMeta" VerticalAlignment="Center"/>
+                  <TextBox Grid.Column="1" Text="{Binding Transcribe.OffsetSeconds, Mode=TwoWay}" AutomationProperties.Name="时间偏移 (s)" ToolTip.Tip="负值表示提前。"/>
+                </Grid>
+              </StackPanel>
+              <Border Height="1" Background="{DynamicResource AgentStrokeBrush}"/>
+              <!-- 独立写入已有音符轨，选轨确认后才开始分析。 -->
+              <StackPanel Spacing="5">
+                <Button Name="ExtractPitchButton" Classes="tonal" HorizontalAlignment="Stretch" Content="只提取 PIT 到轨道…"
+                        Click="OnAudioActionClick" IsEnabled="{Binding Transcribe.CanRun}"/>
+                <TextBlock Text="从所选音频提取音高，只写入目标轨上有重叠的音符，不新增音符。" Classes="agentMeta" TextWrapping="Wrap"/>
               </StackPanel>
               <Border Height="1" Background="{DynamicResource AgentStrokeBrush}"/>
               <StackPanel Spacing="5">
-                <CheckBox Content="先分离人声，再扒谱" IsChecked="{Binding Transcribe.IsolateVocals, Mode=TwoWay}"/>
+                <CheckBox Content="先分离人声，再扒音符" IsChecked="{Binding Transcribe.IsolateVocals, Mode=TwoWay}"/>
                 <TextBlock Text="{Binding Transcribe.SeparationEngineText}" Classes="agentMeta" TextWrapping="Wrap"/>
                 <!-- 分离后的两条音轨走系统导出，不把内部临时路径作为用户文件。 -->
                 <Grid ColumnDefinitions="*,*" ColumnSpacing="8" Margin="0,3,0,0" IsEnabled="{Binding Transcribe.CanSeparate}">
@@ -581,11 +593,7 @@
                     <TextBox Text="{Binding Transcribe.SplitSemitones, Mode=TwoWay}" AutomationProperties.Name="切分阈值 (半音)"
                              ToolTip.Tip="音高跳变超过这个值时，切分出新的音符。"/>
                   </StackPanel>
-                  <StackPanel Grid.Row="1" Spacing="4">
-                    <TextBlock Text="时间偏移 (s)" Classes="agentMeta" TextWrapping="Wrap"/>
-                    <TextBox Text="{Binding Transcribe.OffsetSeconds, Mode=TwoWay}" AutomationProperties.Name="时间偏移 (s)" ToolTip.Tip="负值表示提前。"/>
-                  </StackPanel>
-                  <StackPanel Grid.Row="1" Grid.Column="1" Spacing="4">
+                  <StackPanel Grid.Row="1" Grid.ColumnSpan="2" Spacing="4">
                     <TextBlock Text="默认歌词" Classes="agentMeta"/>
                     <TextBox Text="{Binding Transcribe.DefaultLyric, Mode=TwoWay}" AutomationProperties.Name="默认歌词"/>
                   </StackPanel>
@@ -600,7 +608,7 @@
                   <ComboBox Name="TargetPicker" Grid.Row="1" Grid.Column="1" ItemsSource="{Binding Transcribe.TargetOptions}"
                             SelectedIndex="{Binding Transcribe.SelectedTargetIndex, Mode=TwoWay}" AutomationProperties.Name="写入目标"/>
                 </Grid>
-                <CheckBox Content="智能提取音高线" IsChecked="{Binding Transcribe.ExtractPitch, Mode=TwoWay}"
+                <CheckBox Content="扒音符时同时提取 PIT" IsChecked="{Binding Transcribe.ExtractPitch, Mode=TwoWay}"
                           ToolTip.Tip="同时写入有效的人声音高起伏，跳过静音和明显误检。"/>
               </StackPanel>
             </StackPanel>
@@ -625,7 +633,7 @@
               <ProgressBar Value="{Binding Transcribe.Progress}" Maximum="100" Height="3" IsVisible="{Binding Transcribe.IsRunning}"
                            Background="{DynamicResource AgentStrokeBrush}" Foreground="{DynamicResource AgentAccentBrush}"/>
               <Grid ColumnDefinitions="*,Auto,Auto">
-                <Button Content="开始扒谱" Classes.accent="{Binding !Transcribe.CanWrite}" HorizontalAlignment="Stretch"
+                <Button Content="扒音符" Classes.accent="{Binding !Transcribe.CanWrite}" HorizontalAlignment="Stretch"
                         Command="{Binding Transcribe.StartCommand}" IsEnabled="{Binding Transcribe.CanRun}"/>
                 <Button Grid.Column="1" Content="取消" Margin="8,0,0,0" Command="{Binding Transcribe.CancelCommand}"
                         IsVisible="{Binding Transcribe.IsRunning}" IsEnabled="{Binding Transcribe.IsRunning}"/>

@@ -1,74 +1,74 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1080" viewBox="0 0 1080 1080" color-interpolation="sRGB">
-  <title>NEXTUTAU</title>
+  <title>NEXTUTAU Fireworks · 花火</title>
   <defs>
     <!-- CSS radial-gradient: ellipse farthest-corner, at 0%, 33%, 66% and 100%. -->
     <radialGradient id="mesh01" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(0 0) scale(840.04286 840.04286)">
-      <stop offset="0" stop-color="#F2F5F7"/>
-      <stop offset="1" stop-color="#F2F5F7" stop-opacity="0"/>
+      <stop offset="0" stop-color="#161C58"/>
+      <stop offset="1" stop-color="#161C58" stop-opacity="0"/>
     </radialGradient>
     <radialGradient id="mesh02" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(356.4 0) scale(511.66247 763.67532)">
-      <stop offset="0" stop-color="#D6E2EA"/>
-      <stop offset="1" stop-color="#D6E2EA" stop-opacity="0"/>
+      <stop offset="0" stop-color="#4022BA"/>
+      <stop offset="1" stop-color="#4022BA" stop-opacity="0"/>
     </radialGradient>
     <radialGradient id="mesh03" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(712.8 0) scale(504.02571 763.67532)">
-      <stop offset="0" stop-color="#C3CBDD"/>
-      <stop offset="1" stop-color="#C3CBDD" stop-opacity="0"/>
+      <stop offset="0" stop-color="#9A24C7"/>
+      <stop offset="1" stop-color="#9A24C7" stop-opacity="0"/>
     </radialGradient>
     <radialGradient id="mesh04" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(1080 0) scale(840.04286 840.04286)">
-      <stop offset="0" stop-color="#E8EAF0"/>
-      <stop offset="1" stop-color="#E8EAF0" stop-opacity="0"/>
+      <stop offset="0" stop-color="#FB1962"/>
+      <stop offset="1" stop-color="#FB1962" stop-opacity="0"/>
     </radialGradient>
     <radialGradient id="mesh05" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(0 356.4) scale(763.67532 511.66247)">
-      <stop offset="0" stop-color="#A8C0D0"/>
-      <stop offset="1" stop-color="#A8C0D0" stop-opacity="0"/>
+      <stop offset="0" stop-color="#3024AB"/>
+      <stop offset="1" stop-color="#3024AB" stop-opacity="0"/>
     </radialGradient>
     <radialGradient id="mesh06" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(356.4 356.4) scale(511.66247 511.66247)">
-      <stop offset="0" stop-color="#7E9DB8"/>
-      <stop offset="1" stop-color="#7E9DB8" stop-opacity="0"/>
+      <stop offset="0" stop-color="#861292"/>
+      <stop offset="1" stop-color="#861292" stop-opacity="0"/>
     </radialGradient>
     <radialGradient id="mesh07" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(712.8 356.4) scale(504.02571 511.66247)">
-      <stop offset="0" stop-color="#8E8FB5"/>
-      <stop offset="1" stop-color="#8E8FB5" stop-opacity="0"/>
+      <stop offset="0" stop-color="#EE1951"/>
+      <stop offset="1" stop-color="#EE1951" stop-opacity="0"/>
     </radialGradient>
     <radialGradient id="mesh08" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(1080 356.4) scale(763.67532 511.66247)">
-      <stop offset="0" stop-color="#B5AECB"/>
-      <stop offset="1" stop-color="#B5AECB" stop-opacity="0"/>
+      <stop offset="0" stop-color="#FF7D32"/>
+      <stop offset="1" stop-color="#FF7D32" stop-opacity="0"/>
     </radialGradient>
     <radialGradient id="mesh09" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(0 712.8) scale(763.67532 504.02571)">
-      <stop offset="0" stop-color="#4E6B85"/>
-      <stop offset="1" stop-color="#4E6B85" stop-opacity="0"/>
+      <stop offset="0" stop-color="#BD1156"/>
+      <stop offset="1" stop-color="#BD1156" stop-opacity="0"/>
     </radialGradient>
     <radialGradient id="mesh10" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(356.4 712.8) scale(511.66247 504.02571)">
-      <stop offset="0" stop-color="#3B5570"/>
-      <stop offset="1" stop-color="#3B5570" stop-opacity="0"/>
+      <stop offset="0" stop-color="#FF2826"/>
+      <stop offset="1" stop-color="#FF2826" stop-opacity="0"/>
     </radialGradient>
     <radialGradient id="mesh11" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(712.8 712.8) scale(504.02571 504.02571)">
-      <stop offset="0" stop-color="#5A4E76"/>
-      <stop offset="1" stop-color="#5A4E76" stop-opacity="0"/>
+      <stop offset="0" stop-color="#DF1870"/>
+      <stop offset="1" stop-color="#DF1870" stop-opacity="0"/>
     </radialGradient>
     <radialGradient id="mesh12" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(1080 712.8) scale(763.67532 504.02571)">
-      <stop offset="0" stop-color="#6E6382"/>
-      <stop offset="1" stop-color="#6E6382" stop-opacity="0"/>
+      <stop offset="0" stop-color="#7826AA"/>
+      <stop offset="1" stop-color="#7826AA" stop-opacity="0"/>
     </radialGradient>
     <radialGradient id="mesh13" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(0 1080) scale(840.04286 840.04286)">
-      <stop offset="0" stop-color="#1E2A3A"/>
-      <stop offset="1" stop-color="#1E2A3A" stop-opacity="0"/>
+      <stop offset="0" stop-color="#FF8024"/>
+      <stop offset="1" stop-color="#FF8024" stop-opacity="0"/>
     </radialGradient>
     <radialGradient id="mesh14" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(356.4 1080) scale(511.66247 763.67532)">
-      <stop offset="0" stop-color="#2C3E56"/>
-      <stop offset="1" stop-color="#2C3E56" stop-opacity="0"/>
+      <stop offset="0" stop-color="#FF4414"/>
+      <stop offset="1" stop-color="#FF4414" stop-opacity="0"/>
     </radialGradient>
     <radialGradient id="mesh15" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(712.8 1080) scale(504.02571 763.67532)">
-      <stop offset="0" stop-color="#5A4A44"/>
-      <stop offset="1" stop-color="#5A4A44" stop-opacity="0"/>
+      <stop offset="0" stop-color="#EA185A"/>
+      <stop offset="1" stop-color="#EA185A" stop-opacity="0"/>
     </radialGradient>
     <radialGradient id="mesh16" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(1080 1080) scale(840.04286 840.04286)">
-      <stop offset="0" stop-color="#8A6A55"/>
-      <stop offset="1" stop-color="#8A6A55" stop-opacity="0"/>
+      <stop offset="0" stop-color="#331C73"/>
+      <stop offset="1" stop-color="#331C73" stop-opacity="0"/>
     </radialGradient>
   </defs>
   <g id="mesh">
-    <rect width="1080" height="1080" rx="253" fill="#8E8FB5"/>
+    <rect width="1080" height="1080" rx="253" fill="#EE1951"/>
     <rect width="1080" height="1080" rx="253" fill="url(#mesh16)"/>
     <rect width="1080" height="1080" rx="253" fill="url(#mesh15)"/>
     <rect width="1080" height="1080" rx="253" fill="url(#mesh14)"/>
@@ -92,4 +92,5 @@
     <path id="note" d="M450 90H630L953.39 898.474A210 210 0 0 1 809.185 987.962L630 540V720A270 270 0 1 1 450 465.442Z M450 720A90 90 0 1 0 270 720A90 90 0 1 0 450 720Z"/>
     <path id="stem" d="M810 92.154A210 210 0 0 1 990 300V780A210 210 0 0 1 988.388 805.97L810 360Z"/>
   </g>
+  <path id="firework" fill="#FFE68C" d="M377.28 720.00Q393.28 714.88 415.68 713.09C426.88 712.32 426.88 727.68 415.68 726.91Q393.28 725.12 377.28 720.00Z M372.22 732.22Q387.15 739.91 395.21 745.43C403.67 752.81 392.81 763.67 385.43 755.21Q379.91 747.15 372.22 732.22Z M360.00 737.28Q365.12 753.28 366.91 775.68C367.68 786.88 352.32 786.88 353.09 775.68Q354.88 753.28 360.00 737.28Z M347.78 732.22Q340.09 747.15 334.57 755.21C327.19 763.67 316.33 752.81 324.79 745.43Q332.85 739.91 347.78 732.22Z M342.72 720.00Q326.72 725.12 304.32 726.91C293.12 727.68 293.12 712.32 304.32 713.09Q326.72 714.88 342.72 720.00Z M347.78 707.78Q332.85 700.09 324.79 694.57C316.33 687.19 327.19 676.33 334.57 684.79Q340.09 692.85 347.78 707.78Z M360.00 702.72Q354.88 686.72 353.09 664.32C352.32 653.12 367.68 653.12 366.91 664.32Q365.12 686.72 360.00 702.72Z M372.22 707.78Q379.91 692.85 385.43 684.79C392.81 676.33 403.67 687.19 395.21 694.57Q387.15 700.09 372.22 707.78Z M360 707Q361.625 718.375 373 720Q361.625 721.625 360 733Q358.375 721.625 347 720Q358.375 718.375 360 707Z"/>
 </svg>

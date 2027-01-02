@@ -31,6 +31,10 @@ namespace OpenUtau.Core.DiffSinger {
 
         /// <summary>节能、普通、性能、狂暴和 AstraBoost 分别为 0 到 4。</summary>
         public static int Level => current.Level;
+
+        /// <summary>取暖模式只放宽预渲染调度，不提升设备监测器给出的上限，也不申请 Root。</summary>
+        internal static bool FullProjectBoost => Level == 4 && (OperatingSystem.IsAndroid() || OperatingSystem.IsIOS())
+            && Util.Preferences.Default.FullProjectBoost;
         public static bool NeedsSetup => current.NeedsSetup;
         public static event Action<int>? Changed;
         public static event Action? BoostRequested;

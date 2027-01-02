@@ -63,6 +63,8 @@
             <TrimmerRootAssembly Include="@(ReferencePath->WithMetadataValue('FrameworkReferenceName', 'Microsoft.NETCore.App')->'%(Filename)')"
                                  RootMode="All" />
             <TrimmerRootAssembly Include="System.Private.CoreLib" RootMode="All" />
+            <!-- 外部插件在安装后才出现，静态引用分析看不到它们调用的契约成员。 -->
+            <TrimmerRootAssembly Include="OpenUtauMobile.Plugin.Abstractions" RootMode="All" />
         </ItemGroup>
     </Target>
 

@@ -253,7 +253,7 @@ public class HomeViewModel : NavigateViewModelBase
             if (!await WaitForStartupSlotAsync()) return;
             if (!Preferences.Default.CanaryV5NoticeShown)
             {
-                await OptionConfirmPopupService.ShowAsync("NEXTUTAU · CanaryV5 更新提示",
+                await OptionConfirmPopupService.ShowAsync("NEXTUTAU · 模型服务提示",
                     "将暂时移除接入野狗 API 的大模型服务，已有充值不影响，余额用完后将无法再次使用，正在与模型提供方协商", ["知道了"]);
                 Preferences.Default.CanaryV5NoticeShown = true;
                 Preferences.Save();

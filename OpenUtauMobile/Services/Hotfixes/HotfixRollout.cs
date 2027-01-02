@@ -11,27 +11,41 @@ using System.Text.Json;
 
 namespace OpenUtauMobile.Services.Hotfixes;
 
-/// <summary>设备码仅从本安装的随机种子派生。联网筛选只在本地使用目标散列。</summary>
-internal sealed record HotfixDevice(string Code, string Target, string System, string Rid, string Language, string Version)
+/// <summary>Android 优先使用应用专属设备码，旧安装只保留兼容目标。名单和灰度均在本地匹配。</summary>
+internal sealed record HotfixDevice(string Code, string Target, string System, string Rid, string Language, string Version,
+    string? ScreenTarget = null, string? LegacyTarget = null)
 {
-    internal static HotfixDevice Create(byte[] seed, string language)
+    internal static HotfixDevice Create(byte[]? seed, string language)
     {
         string system = OperatingSystem.IsAndroid() ? "android" : OperatingSystem.IsIOS() ? "ios" :
             throw new PlatformNotSupportedException();
         string platform = system == "ios" && RuntimeInformation.RuntimeIdentifier.StartsWith("iossimulator-", StringComparison.Ordinal)
             ? "iossimulator" : system;
         string arch = RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant();
-        return FromSeed(seed, system, $"{platform}-{arch}", language, HotfixVersion.Current);
+        return FromSeed(seed, system, $"{platform}-{arch}", language, HotfixVersion.Current, MobileUpdatePlatform.HotfixDeviceHex) with
+        {
+            ScreenTarget = system == "android" ? MobileUpdatePlatform.ScreenTarget : null
+        };
     }
 
-    internal static HotfixDevice FromSeed(byte[] seed, string system, string rid, string language, string version)
+    /// <summary>设备码和目标散列沿用发布器协议；仅有稳定设备码时，安装种子才是可选的。</summary>
+    internal static HotfixDevice FromSeed(byte[]? seed, string system, string rid, string language, string version,
+        string? androidDeviceHex = null)
     {
-        if (seed.Length != 32) throw new InvalidDataException("本地种子无效。");
-        string source = "NEXTUTAU/device/v1/" + Convert.ToHexStringLower(SHA256.HashData(seed));
-        string hex = Convert.ToHexString(SHA256.HashData(Encoding.ASCII.GetBytes(source)), 0, 16);
+        static string TargetOf(string hex) => Convert.ToHexStringLower(
+            SHA256.HashData(Encoding.ASCII.GetBytes("NEXTUTAU/target/v1/" + hex)));
+
+        string? installHex = null;
+        if (seed is { Length: 32 })
+        {
+            string source = "NEXTUTAU/device/v1/" + Convert.ToHexStringLower(SHA256.HashData(seed));
+            installHex = Convert.ToHexString(SHA256.HashData(Encoding.ASCII.GetBytes(source)), 0, 16);
+        }
+        string? stableHex = system == "android" ? androidDeviceHex : null;
+        string hex = stableHex ?? installHex ?? throw new InvalidDataException("本地种子无效。");
         string code = string.Join('-', Enumerable.Range(0, 4).Select(i => hex.Substring(i * 8, 8)));
-        string target = Convert.ToHexStringLower(SHA256.HashData(Encoding.ASCII.GetBytes("NEXTUTAU/target/v1/" + hex)));
-        return new(code, target, system, rid, language, version);
+        return new(code, TargetOf(hex), system, rid, language, version,
+            LegacyTarget: stableHex != null && installHex != null ? TargetOf(installHex) : null);
     }
 }
 
@@ -102,8 +116,8 @@ internal sealed record HotfixRollout(string[]? Systems = null, string[]? Languag
             Networks?.Any(net => IPNetwork.Parse(net).Contains(exit.Address)) == false ||
             Countries?.Contains(exit.Country, StringComparer.OrdinalIgnoreCase) == false ||
             Regions?.Contains(exit.Region, StringComparer.OrdinalIgnoreCase) == false)) return false;
-        // 出口地址改变不重抽百分比桶。同组补丁及桌面发布预览使用同一算法。
-        byte[] key = Encoding.UTF8.GetBytes($"NEXTUTAU/rollout/v1/{Group ?? id}/{device.Target}");
+        // 已有安装沿用原来的百分比桶，升级和出口地址变化都不重抽。
+        byte[] key = Encoding.UTF8.GetBytes($"NEXTUTAU/rollout/v1/{Group ?? id}/{device.LegacyTarget ?? device.Target}");
         return BinaryPrimitives.ReadUInt32BigEndian(SHA256.HashData(key)) % 10000 < Percent * 100;
     }
 }

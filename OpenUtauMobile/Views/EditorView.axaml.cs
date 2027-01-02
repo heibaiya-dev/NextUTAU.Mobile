@@ -85,12 +85,18 @@ public partial class EditorView : UserControl
         ActivateWorkspace(next);
     }
 
-    private void ActivateWorkspace(Workspace next)
+    /// <summary>切换工作区或进入限制页前释放正在捕获的指针，避免导出时仍处于编辑手势中。</summary>
+    internal void EndWorkspaceGesture()
     {
         EditorModePicker.CloseOpenPicker();
         _input.CancelEditorInput();
         OnMagnifierClose();
         ResetSplitDragState();
+    }
+
+    private void ActivateWorkspace(Workspace next)
+    {
+        EndWorkspaceGesture();
         _workspace = next;
         TracksTab.Classes.Set("selected", next == Workspace.Tracks);
         PianoTab.Classes.Set("selected", next == Workspace.Piano);

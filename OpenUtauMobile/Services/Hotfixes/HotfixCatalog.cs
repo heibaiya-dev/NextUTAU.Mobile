@@ -12,7 +12,13 @@ namespace OpenUtauMobile.Services.Hotfixes;
 /// <summary>仅接受二次散列的设备目标；空白名单不放行，黑名单优先。</summary>
 internal sealed record HotfixAudience(string[]? Allow = null, string[]? Deny = null)
 {
-    internal bool Includes(string target) => Deny?.Contains(target) != true && Allow?.Contains(target) != false;
+    /// <summary>新旧设备码共用一次判定，任一目标命中黑名单均不放行。普通名单不识别画面标识。</summary>
+    internal bool Includes(HotfixDevice device)
+    {
+        bool Matches(string[] list) => list.Contains(device.Target) ||
+            device.LegacyTarget is { } legacy && list.Contains(legacy);
+        return (Deny == null || !Matches(Deny)) && (Allow == null || Matches(Allow));
+    }
 
     internal void Validate()
     {
@@ -32,7 +38,8 @@ internal sealed record HotfixEntry(string Id, string Title, string Kind, string 
 internal sealed record SignedCatalog(HotfixCatalog Catalog, byte[] Envelope, string Digest, int Source);
 
 /// <summary>扩展参数只放在受摘要保护的包体里，旧客户端仍能解析签名索引。</summary>
-internal sealed record HotfixAction(string Id, string Action, AndroidPackage? AndroidPackage = null, HotfixLayout? Layout = null);
+internal sealed record HotfixAction(string Id, string Action, AndroidPackage? AndroidPackage = null, HotfixLayout? Layout = null,
+    string? Reason = null);
 
 /// <summary>预生成元数据以支持裁剪和 iOS 的静态编译。</summary>
 [JsonSerializable(typeof(HotfixCatalog))]
@@ -45,6 +52,7 @@ internal sealed record HotfixCatalog(int Schema, long Revision, DateTimeOffset P
     HotfixEntry[] Patches, HotfixAudience? Devices = null)
 {
     internal const string PublicKey = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEQrE1dWFuX6e44fRgkJ1BqLU08VEz0YjyN+bT4tweJdV2/P4U/uujTIIduC3tgQTyahsYdrj3uUrBXF8B4uI1Ng==";
+    internal const string AccessGroup = "android-access-v1";
     internal const int MaxBytes = 128 * 1024;
     internal const int BundleLimit = 16 * 1024;
     internal static readonly HotfixJson Json = new(new JsonSerializerOptions
@@ -139,8 +147,17 @@ internal sealed record HotfixCatalog(int Schema, long Revision, DateTimeOffset P
             "ios-arm64" or "iossimulator-arm64" or "iossimulator-x64" => entry.Rollout?.Systems?.Contains("ios") != false,
             _ => false
         };
+        if ((body.Action == "android-access-denied") != (body.Reason != null) ||
+            (body.Action == "android-access-denied") != (entry.Rollout?.Group == AccessGroup))
+            throw new InvalidDataException("仅设备使用限制可携带原因。");
         bool valid = (body.Action, body.AndroidPackage, body.Layout) switch
         {
+            // 不能把普通黑名单、空目标、地区或比例灰度解释为禁止使用。
+            ("android-access-denied", null, null) => entry.Kind == "feature" && entry.From == "any" &&
+                entry.Rid == "any" && entry.Requires == null && entry.Devices is { Allow.Length: > 0, Deny: null } &&
+                entry.Rollout is { Systems: ["android"], Percent: 0 or 100, Languages: null, Regional: false, Group: AccessGroup } &&
+                entry.MinVersion != null && HotfixVersion.Compare(entry.MinVersion, HotfixVersion.AccessBaseline) >= 0 &&
+                body.Reason is { Length: > 0 and <= 240 } reason && reason.Trim() == reason && !reason.Any(char.IsControl),
             ("recent-search", null, null) => entry.Kind is "feature" or "beta",
             ("mobile-https-links", null, null) => entry.Kind == "fix" && mobileOnly,
             ("sponsor-thanks", null, null) => entry.Kind == "feature" && entry.Id == "Hotfix-00004",

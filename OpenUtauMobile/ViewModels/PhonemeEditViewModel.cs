@@ -151,15 +151,22 @@ public class PhonemeEditViewModel : PopupViewModelBase, IDisposable, ICmdSubscri
             RefreshErrorState();
     }
 
-    private void SaveCurrentPhonemeEdit()
+    private bool SaveCurrentPhonemeEdit()
     {
-        if (CurrentPhoneme?.Parent == null) return;
+        if (CurrentPhoneme?.Parent == null) return true;
 
         string? newAlias = string.IsNullOrWhiteSpace(CurrentAlias) ? null : CurrentAlias.Trim();
         // 只查看或点“下一个”不应把分词结果固化成覆盖，否则换声库后仍会强制使用旧别名。
-        if (newAlias == CurrentPhoneme.phoneme) return;
-        if (CurrentPhoneme.index == 0 && Services.SingerPhonemizers.UseGeneratedVowel(
-            DocManager.Inst.Project.tracks[_part.trackNo], CurrentPhoneme.Parent, newAlias)) newAlias = null;
+        if (newAlias == CurrentPhoneme.phoneme) return true;
+        UTrack track = DocManager.Inst.Project.tracks[_part.trackNo];
+        if (newAlias != null && Services.SingerPhonemizers.DiffSingerSymbols(track.Singer) is { } symbols && !symbols.Contains(newAlias))
+        {
+            RawPhonemeHint = string.Format(L.S("BatchEdit.Validation.RendererUnsupported"), newAlias) +
+                $"  {L.S("PhonemeEdit.Reset")}: [{CurrentPhoneme.rawPhoneme}]";
+            FocusRequested?.Invoke();
+            return false;
+        }
+        if (CurrentPhoneme.index == 0 && Services.SingerPhonemizers.UseGeneratedVowel(track, CurrentPhoneme.Parent, newAlias)) newAlias = null;
         string? oldAlias = CurrentPhoneme.Parent.phonemeOverrides.FirstOrDefault(o => o.index == CurrentPhoneme.index)?.phoneme;
 
         if (oldAlias != newAlias)
@@ -168,6 +175,7 @@ public class PhonemeEditViewModel : PopupViewModelBase, IDisposable, ICmdSubscri
             DocManager.Inst.ExecuteCmd(new ChangePhonemeAliasCommand(_part, CurrentPhoneme.Parent, CurrentPhoneme.index, newAlias));
             DocManager.Inst.EndUndoGroup();
         }
+        return true;
     }
 
     private void OnCancel()
@@ -178,13 +186,12 @@ public class PhonemeEditViewModel : PopupViewModelBase, IDisposable, ICmdSubscri
     private void OnReset()
     {
         CurrentAlias = "";
-        SaveCurrentPhonemeEdit();
-        RaiseClose(null);
+        if (SaveCurrentPhonemeEdit()) RaiseClose(null);
     }
 
     private void OnNext()
     {
-        SaveCurrentPhonemeEdit();
+        if (!SaveCurrentPhonemeEdit()) return;
         if (HasNext)
         {
             _currentPhonemeIndex++;
@@ -198,8 +205,7 @@ public class PhonemeEditViewModel : PopupViewModelBase, IDisposable, ICmdSubscri
 
     private void OnConfirm()
     {
-        SaveCurrentPhonemeEdit();
-        RaiseClose(null);
+        if (SaveCurrentPhonemeEdit()) RaiseClose(null);
     }
 
     public void Dispose()

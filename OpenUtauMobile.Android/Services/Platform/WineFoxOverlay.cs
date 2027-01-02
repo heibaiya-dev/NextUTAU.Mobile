@@ -72,7 +72,8 @@ internal sealed class WineFoxOverlay : IDisposable
                 [new OptionConfirmOption("暂不", "no", isDefault: true), new OptionConfirmOption("去设置", "settings", isPrimary: true)]);
             if (choice != "settings" || session.IsDisposed || !await RequestPermissionAsync()) return null;
         }
-        if (session.IsDisposed || MainActivity.CurrentActivity is not { IsFinishing: false, IsDestroyed: false } activity ||
+        if (OpenUtauMobile.Services.Hotfixes.HotfixService.IsAccessDenied || session.IsDisposed ||
+            MainActivity.CurrentActivity is not { IsFinishing: false, IsDestroyed: false } activity ||
             activity.WindowManager == null || !Settings.CanDrawOverlays(activity)) return null;
 
         active?.session.ReturnToDock();

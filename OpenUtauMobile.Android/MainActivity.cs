@@ -93,6 +93,17 @@ public class MainActivity : AvaloniaMainActivity
         ServiceHub.PlatformExitApplication = () => CurrentActivity?.FinishAffinity();
         ServiceHub.ExternalUrlLauncher = new AndroidExternalUrlLauncher(() => CurrentActivity);
         MobileUpdatePlatform.Installer = new AndroidAppUpdateInstaller();
+        MobileUpdatePlatform.CloseOverlay = WineFoxOverlay.Shutdown;
+        try
+        {
+            var resolver = global::Android.App.Application.Context.ContentResolver;
+            MobileUpdatePlatform.ConfigureScreenIdentity(global::Android.Provider.Settings.Secure.GetString(
+                resolver, global::Android.Provider.Settings.Secure.AndroidId));
+        }
+        catch (Exception error)
+        {
+            Log.Warning("无法初始化画面设备标识：{Category}", error.GetType().Name);
+        }
         ServiceHub.ExternalStorageService =
             new AndroidExternalStorageService(() => CurrentActivity); // 设置外部存储服务
         // 未授权全部文件时，仍可用系统文档选择器交换应用目录内的工程。
@@ -234,6 +245,8 @@ public class MainActivity : AvaloniaMainActivity
     {
         try
         {
+            await HotfixService.LocalAccessReady;
+            if (HotfixService.IsAccessDenied) return;
             string scheme = uri.Scheme ?? string.Empty;
             if (scheme.Equals("file", StringComparison.OrdinalIgnoreCase))
             {

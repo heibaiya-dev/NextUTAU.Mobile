@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using DynamicData.Binding;
 using OpenUtau.Core;
 using OpenUtauMobile.Helpers;
+using OpenUtauMobile.NextRenderers;
 using OpenUtauMobile.Services;
 using OpenUtauMobile.Services.Dialogs;
 using OpenUtauMobile.Storage;
@@ -15,9 +16,14 @@ using Serilog;
 
 namespace OpenUtauMobile.ViewModels;
 
+/// <summary>按用途区分同名的原生工具，显示时只使用文件名。</summary>
+public sealed record NativeToolCard(string Role, string FilePath, string Title);
+
 public class PluginManagerViewModel : NavigateViewModelBase, IDisposable
 {
     public ObservableCollectionExtended<PluginCardViewModel> Plugins { get; } = [];
+    public ObservableCollectionExtended<NativeToolCard> NativeTools { get; } = [];
+    public ReactiveCommand<NativeToolCard, Unit> RemoveNativeCommand { get; }
     private bool disposed;
     [Reactive] public bool IsBusy { get; private set; }
     [Reactive] public bool IsEmpty { get; private set; }
@@ -49,6 +55,25 @@ public class PluginManagerViewModel : NavigateViewModelBase, IDisposable
         }, canOperate);
         OpenDetailsCommand = ReactiveCommand.Create<PluginCardViewModel>(
             card => Navigator.Navigate(new PluginDetailsViewModel(Navigator, card.RelativePath)), canOperate);
+        RemoveNativeCommand = ReactiveCommand.CreateFromTask<NativeToolCard>(RemoveNativeAsync, canOperate);
+    }
+
+    private async Task RemoveNativeAsync(NativeToolCard card)
+    {
+        if (IsBusy) return;
+        IsBusy = true;
+        try
+        {
+            string? answer = await OptionConfirmPopupService.ShowAsync(L.S("PluginManager.DeleteTitle"), card.Title,
+                [new OptionConfirmOption(L.S("Common.Cancel"), "cancel", isDefault: true),
+                 new OptionConfirmOption(L.S("Common.Delete"), "delete", isDestructive: true)]);
+            if (answer != "delete") return;
+            NativeToolStore.Remove(card.Role, card.FilePath);
+            await Task.Run(Compatibility.WindowsBridge.Refresh);
+            await RefreshEntriesAsync();
+        }
+        catch (Exception exception) { ShowError("PluginManager.DeleteFailed", exception); }
+        finally { IsBusy = false; }
     }
 
     public override void OnNavigatedTo() => _ = RefreshAsync();
@@ -72,7 +97,9 @@ public class PluginManagerViewModel : NavigateViewModelBase, IDisposable
         {
             IReadOnlyList<PluginFileEntry> entries = await Task.Run(PluginManagementService.ListFiles);
             Plugins.Load([.. System.Linq.Enumerable.Select(entries, entry => new PluginCardViewModel(entry))]);
-            IsEmpty = entries.Count == 0;
+            NativeTools.Load([.. NativeToolStore.ListFiles().ConvertAll(tool => new NativeToolCard(tool.Role, tool.Path,
+                $"{NativeToolStore.Label(tool.Role)} · {Path.GetFileName(tool.Path)}"))]);
+            IsEmpty = entries.Count == 0 && NativeTools.Count == 0;
             HasError = false;
             ErrorMessage = string.Empty;
         }
@@ -145,5 +172,6 @@ public class PluginManagerViewModel : NavigateViewModelBase, IDisposable
         disposed = true;
         BackCommand.Dispose(); RefreshCommand.Dispose(); InstallCommand.Dispose(); ImportRendererCommand.Dispose();
         OpenDetailsCommand.Dispose();
+        RemoveNativeCommand.Dispose();
     }
 }

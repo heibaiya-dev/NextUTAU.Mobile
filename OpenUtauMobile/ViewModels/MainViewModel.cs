@@ -10,6 +10,7 @@ using OpenUtau.Core.Ustx;
 using OpenUtauMobile.Helpers;
 using OpenUtauMobile.Services;
 using OpenUtauMobile.Services.Dialogs;
+using OpenUtauMobile.Services.Hotfixes;
 using OpenUtauMobile.Services.Projects;
 using ReactiveUI;
 using ReactiveUI.Fody.Helpers;
@@ -48,7 +49,8 @@ public class MainViewModel : ViewModelBase
     internal async Task<bool> OpenProjectAsync(
         NavigateViewModelBase source, ProjectOpenOptions options, bool desktop = false)
     {
-        if (_projectOpening || CurrentViewModel != source || (desktop && HasActiveSingerInstallation))
+        await HotfixService.LocalAccessReady;
+        if (HotfixService.IsAccessDenied || _projectOpening || CurrentViewModel != source || (desktop && HasActiveSingerInstallation))
         {
             DeleteProjectSource(options.Path, options.DeleteSourceAfterRead);
             return false;
@@ -90,9 +92,9 @@ public class MainViewModel : ViewModelBase
                 return false;
             }
 
-            if (prepared == null || CurrentViewModel != source || editor != ActiveEditor) return false;
+            if (HotfixService.IsAccessDenied || prepared == null || CurrentViewModel != source || editor != ActiveEditor) return false;
             if (!await ConfirmCloseAsync()) return false;
-            if (CurrentViewModel != source || editor != ActiveEditor) return false;
+            if (HotfixService.IsAccessDenied || CurrentViewModel != source || editor != ActiveEditor) return false;
             if (desktop && HasActiveSingerInstallation) return false;
             while (_navigationStack.Count > 1 &&
                    (ActiveEditor != null ||

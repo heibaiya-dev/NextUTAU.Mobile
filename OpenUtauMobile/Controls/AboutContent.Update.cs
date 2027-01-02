@@ -78,17 +78,32 @@ public partial class AboutContent
             using CancellationTokenSource transfer = new();
             updateTransfer = transfer;
             CancellationToken token = transfer.Token;
+            string? source = null;
             AppUpdateProgress.Value = 0;
-            AppUpdateStatus.Text = "0%";
+            AppUpdateStatus.Text = labels.SelectingSource;
             RefreshAppUpdate(service);
-            var progress = new Progress<int>(percent =>
+            Progress<string?> selectedHost = new(host =>
+            {
+                if (updateTransfer != transfer || token.IsCancellationRequested) return;
+                source = host;
+                AppUpdateStatus.Text = host ?? labels.SelectingSource;
+            });
+            // 不足 1% 时展示本次实际写入量，切源后不累加已丢弃的数据。
+            Progress<long> receivedBytes = new(bytes =>
+            {
+                if (updateTransfer != transfer || token.IsCancellationRequested || source == null || AppUpdateProgress.Value != 0) return;
+                AppUpdateStatus.Text = $"{bytes / 1024.0:N1} KiB · {source}";
+            });
+            Progress<int> progress = new(percent =>
             {
                 if (updateTransfer != transfer || token.IsCancellationRequested) return;
                 AppUpdateProgress.Value = percent;
-                AppUpdateStatus.Text = percent == 100 ? labels.Verify : $"{percent}%";
+                if (percent == 100) AppUpdateStatus.Text = labels.Verify;
+                else if (source != null) AppUpdateStatus.Text = $"{percent}% · {source}";
             });
             string folder = platform.DownloadDirectory;
-            string path = await Task.Run(() => AndroidPackageDownload.Shared.PrepareAsync(offer, folder, progress, token), token);
+            string path = await Task.Run(() => AndroidPackageDownload.Shared.PrepareAsync(
+                offer, folder, progress, token, selectedHost, receivedBytes), token);
             token.ThrowIfCancellationRequested();
             await platform.VerifyAsync(path, offer.Package.VersionCode, offer.Package.VersionName, token);
             if (!await service.ConfirmUpdateAsync(offer, token))

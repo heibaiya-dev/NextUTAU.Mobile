@@ -145,6 +145,7 @@ public class SplashScreenViewModel : NavigateViewModelBase, IDisposable
                 if (ServiceHub.InitAudioOutput != null)
                 {
                     ServiceHub.InitAudioOutput.Invoke();
+                    NextAudio.MobileAudioMark.AttachOutput();
                 }
                 else
                 {

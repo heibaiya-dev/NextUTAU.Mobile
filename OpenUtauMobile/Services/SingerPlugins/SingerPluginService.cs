@@ -10,6 +10,8 @@ using System.IO;
 using OpenUtau.Core;
 using OpenUtauMobile.Plugin.Abstractions;
 using Serilog;
+using static OpenUtauMobile.Plugin.Abstractions.SingerPluginContract;
+using static OpenUtauMobile.Plugin.Abstractions.SingerPluginMetadata;
 
 namespace OpenUtauMobile.Services.SingerPlugins
 {
@@ -163,35 +165,12 @@ namespace OpenUtauMobile.Services.SingerPlugins
             { AddLoadDiagnostic(root, error.Message); }
         }
 
-        /// <summary>直接从声明读取版本，跳过以序列化类型名存储的入口参数。</summary>
-        private static int? ReadContractVersion(MetadataReader reader)
+        /// <summary>在询问信任前识别不受支持的声明；普通托管插件无需声明歌手契约。</summary>
+        internal static void ValidateForInstall(MetadataReader reader)
         {
-            foreach (CustomAttributeHandle handle in reader.GetAssemblyDefinition().GetCustomAttributes())
-            {
-                CustomAttribute attribute = reader.GetCustomAttribute(handle);
-                if (attribute.Constructor.Kind != HandleKind.MemberReference) continue;
-                MemberReference constructor = reader.GetMemberReference((MemberReferenceHandle)attribute.Constructor);
-                if (constructor.Parent.Kind != HandleKind.TypeReference) continue;
-                TypeReference type = reader.GetTypeReference((TypeReferenceHandle)constructor.Parent);
-                if (reader.GetString(type.Namespace) != typeof(SingerPluginAttribute).Namespace
-                    || reader.GetString(type.Name) != nameof(SingerPluginAttribute)) continue;
-
-                BlobReader value = reader.GetBlobReader(attribute.Value);
-                if (value.ReadUInt16() != 1)
-                {
-                    throw new BadImageFormatException("歌手插件的入口声明格式无效。");
-                }
-                _ = value.ReadSerializedString();
-                return value.ReadInt32();
-            }
-            return null;
+            if (ReadContractVersion(reader) is int version && GetVersionError(version) is { } error)
+                throw new InvalidDataException(error);
         }
-
-        /// <summary>检查宿主支持的闭区间，并为不兼容版本生成诊断。</summary>
-        private static string? GetVersionError(int version) =>
-            version is < SingerPluginContract.MinimumCompatibleVersion or > SingerPluginContract.Version
-                ? $"歌手插件契约版本 {version} 不受支持，宿主支持范围为 [{SingerPluginContract.MinimumCompatibleVersion}, {SingerPluginContract.Version}]。"
-                : null;
 
         private static void AddLoadDiagnostic(string path, string message)
         {

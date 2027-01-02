@@ -63,8 +63,23 @@ namespace OpenUtau.Core.Render {
         static readonly object externalRenderersLock = new object();
         static readonly Dictionary<string, RendererFactory> externalRendererFactories = new Dictionary<string, RendererFactory>(StringComparer.Ordinal);
         static readonly Dictionary<USingerType, string[]> externalRenderersBySingerType = new Dictionary<USingerType, string[]>();
+        static readonly Dictionary<string, IRenderer> platformRenderers = new(StringComparer.Ordinal);
         static readonly HashSet<string> registeredAssemblyKeys = new HashSet<string>(StringComparer.Ordinal);
         static bool initialAssemblyScanCompleted;
+
+        /// <summary>只允许宿主提供的实例参与查找，不从工程中解析库路径，也不覆盖内置或托管渲染器。</summary>
+        public static void SetPlatformRenderers(IEnumerable<IRenderer> renderers) {
+            EnsureExternalRenderersLoaded();
+            lock (externalRenderersLock) {
+                platformRenderers.Clear();
+                foreach (var renderer in renderers) {
+                    string id = renderer.ToString();
+                    if (string.IsNullOrWhiteSpace(id) || builtinRendererNames.Contains(id) || externalRendererFactories.ContainsKey(id)) continue;
+                    platformRenderers.TryAdd(id, renderer);
+                }
+                RebuildExternalRendererListsNoLock();
+            }
+        }
 
         static Renderers() {
             AppDomain.CurrentDomain.AssemblyLoad += (_, args) => RegisterAssembly(args.LoadedAssembly);
@@ -110,7 +125,7 @@ namespace OpenUtau.Core.Render {
         }
 
         public static string GetDefaultRenderer(USingerType singerType) {
-            if (singerType == USingerType.Classic && classicRenderers.Contains(Preferences.Default.DefaultRenderer)) {
+            if (singerType == USingerType.Classic && GetSupportedRenderers(singerType).Contains(Preferences.Default.DefaultRenderer)) {
                 return Preferences.Default.DefaultRenderer;
             } else {
                 return GetSupportedRenderers(singerType)[0];
@@ -124,6 +139,9 @@ namespace OpenUtau.Core.Render {
             GetOrCreate(renderer)?.ExpressionGraphSlot ?? renderer;
 
         public static IRenderer CreateRenderer(string renderer) {
+            if (IsPlatformId(renderer)) {
+                lock (externalRenderersLock) if (platformRenderers.TryGetValue(renderer, out var tool)) return tool;
+            }
             if (renderer == CLASSIC) {
                 return new ClassicRenderer();
             } else if (renderer == WORLDLINE_R2) {
@@ -223,7 +241,7 @@ namespace OpenUtau.Core.Render {
             if (attr == null || string.IsNullOrWhiteSpace(attr.Name)) {
                 return false;
             }
-            if (builtinRendererNames.Contains(attr.Name) || externalRendererFactories.ContainsKey(attr.Name)) {
+            if (builtinRendererNames.Contains(attr.Name) || externalRendererFactories.ContainsKey(attr.Name) || platformRenderers.ContainsKey(attr.Name)) {
                 return false;
             }
             externalRendererFactories[attr.Name] = new RendererFactory {
@@ -236,11 +254,10 @@ namespace OpenUtau.Core.Render {
 
         static void RebuildExternalRendererListsNoLock() {
             externalRenderersBySingerType.Clear();
-            foreach (var group in externalRendererFactories.Values.GroupBy(factory => factory.singerType)) {
-                externalRenderersBySingerType[group.Key] = group
-                    .Select(factory => factory.name)
-                    .OrderBy(name => name)
-                    .ToArray();
+            var entries = externalRendererFactories.Values.Select(factory => (factory.singerType, factory.name))
+                .Concat(platformRenderers.Select(pair => (pair.Value.SingerType, pair.Key)));
+            foreach (var group in entries.GroupBy(entry => entry.Item1)) {
+                externalRenderersBySingerType[group.Key] = [.. group.Select(entry => entry.Item2).OrderBy(name => name)];
             }
         }
 
@@ -276,7 +293,11 @@ namespace OpenUtau.Core.Render {
         static readonly ConcurrentDictionary<string, IRenderer> rendererCache =
             new ConcurrentDictionary<string, IRenderer>();
 
+        static bool IsPlatformId(string id) => id?.EndsWith(".so", StringComparison.OrdinalIgnoreCase) == true;
+
         public static IRenderer GetOrCreate(string renderer) {
+            // 宿主有自己的实例表；不在托管缓存中保留已卸载实例或安装前的空结果。
+            if (IsPlatformId(renderer)) return CreateRenderer(renderer);
             return rendererCache.GetOrAdd(renderer ?? string.Empty, CreateRenderer);
         }
 
@@ -335,7 +356,7 @@ namespace OpenUtau.Core.Render {
         }
 
         public static IReadOnlyList<IResampler> GetSupportedResamplers(IWavtool? wavtool) {
-            if (wavtool is SharpWavtool) {
+            if (wavtool is SharpWavtool || (wavtool != null && ToolsManager.Inst.IsPlatformWavtool(wavtool))) {
                 return ToolsManager.Inst.Resamplers;
             } else {
                 return ToolsManager.Inst.Resamplers

@@ -36,7 +36,22 @@
                     <StackPanel Spacing="{x:Static foundation:LayoutTokens.SpaceM}">
                         <!-- 插件列表始终允许发起专用渲染器导入，安装成功后保留在本页。 -->
                         <Button Classes="tonal" IsVisible="{Binding SupportsRendererImport}" Command="{Binding ImportRendererCommand}"
-                                Content="{DynamicResource Next.ImportRenderer}" HorizontalAlignment="Stretch" MinHeight="48"/>
+                                HorizontalAlignment="Stretch" MinHeight="48">
+                            <TextBlock><Run Text="{DynamicResource Next.ImportRenderer}"/> (.so / .dll / .zip)</TextBlock>
+                        </Button>
+                        <!-- 原生库按用途单独管理，不进入托管插件的反射和启用流程。 -->
+                        <ItemsControl ItemsSource="{Binding NativeTools}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:NativeToolCard">
+                                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="{x:Static foundation:LayoutTokens.SpaceS}">
+                                        <TextBlock Text="{Binding Title}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                                        <Button Grid.Column="1" Content="{DynamicResource Common.Delete}" MinHeight="44"
+                                                Command="{Binding $parent[UserControl].((vm:PluginManagerViewModel)DataContext).RemoveNativeCommand}"
+                                                CommandParameter="{Binding}"/>
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
                         <TextBlock IsVisible="{Binding IsEmpty}" Text="{DynamicResource PluginManager.Empty}"
                                    TextWrapping="Wrap" Foreground="{DynamicResource Sem.Color.OnSurfaceVariant}" />
                         <TextBlock IsVisible="{Binding HasError}" Text="{Binding ErrorMessage}"

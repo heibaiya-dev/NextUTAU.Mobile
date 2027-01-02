@@ -1,0 +1,32 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:icons="https://github.com/MahApps/IconPacks.Avalonia"
+             x:Class="OpenUtauMobile.Controls.AccessDeniedView"
+             Background="{DynamicResource Sem.Color.Surface}">
+    <!-- 不占用可关闭的弹窗队列；小屏和横屏下仍能滚动到导出及退出操作。 -->
+    <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+        <Border Margin="20,32" Padding="24,28" CornerRadius="28" MaxWidth="416" VerticalAlignment="Center"
+                Background="{DynamicResource Sem.Color.SurfaceContainerHigh}">
+            <StackPanel Spacing="12">
+                <icons:PackIconPhosphorIcons Kind="WarningCircle" Width="56" Height="56" HorizontalAlignment="Center"
+                                              Foreground="{DynamicResource Sem.Color.Error}" />
+                <TextBlock x:Name="Heading" FontSize="22" FontWeight="SemiBold" TextAlignment="Center"
+                           Foreground="{DynamicResource Sem.Color.OnSurface}" TextWrapping="Wrap" />
+                <TextBlock x:Name="Reason" TextAlignment="Center" TextWrapping="Wrap" Margin="0,0,0,12"
+                           Foreground="{DynamicResource Sem.Color.OnSurfaceVariant}" />
+                <!-- 导出不触发导航，进度和结果也只显示在本页。 -->
+                <Button x:Name="ExitButton" Classes="Primary" HorizontalAlignment="Stretch" MinHeight="48"
+                        HorizontalContentAlignment="Center" Click="ExitClick">
+                    <TextBlock x:Name="ExitText" TextAlignment="Center" TextWrapping="Wrap" />
+                </Button>
+                <Button x:Name="ExportButton" Classes="Secondary" HorizontalAlignment="Stretch" MinHeight="48"
+                        HorizontalContentAlignment="Center" Click="ExportClick">
+                    <TextBlock x:Name="ExportText" TextAlignment="Center" TextWrapping="Wrap" />
+                </Button>
+                <ProgressBar x:Name="ExportProgress" Height="4" CornerRadius="2" IsVisible="False" />
+                <TextBlock x:Name="Status" IsVisible="False" TextWrapping="Wrap" TextAlignment="Center"
+                           Foreground="{DynamicResource Sem.Color.OnSurfaceVariant}" />
+            </StackPanel>
+        </Border>
+    </ScrollViewer>
+</UserControl>

@@ -44,16 +44,13 @@ namespace OpenUtauMobile.Controls
             HotfixHeading.Text = labels.Title;
             FeaturesLabel.Text = labels.Features;
             BetaLabel.Text = labels.Beta;
-            PatchNotice.Text = labels.Notice;
+            PatchNotice.Text = $"{labels.Notice}\n{AccessText.Current.Notice}";
             DeviceLabel.Text = labels.Device;
             DeviceCode.Text = service.Code ?? "—";
             CopyButton.IsEnabled = service.Ready;
-            HotfixEnabled.IsChecked = service.Settings.Enabled;
             FeaturesEnabled.IsChecked = service.Settings.Features;
             BetaEnabled.IsChecked = service.Settings.Beta;
-            HotfixEnabled.IsEnabled = service.Ready && !service.Saving;
-            FeaturesEnabled.IsEnabled = BetaEnabled.IsEnabled = HotfixEnabled.IsEnabled && service.Settings.Enabled;
-            AutomationProperties.SetName(HotfixEnabled, labels.Title);
+            FeaturesEnabled.IsEnabled = BetaEnabled.IsEnabled = service.Ready && !service.Saving;
             AutomationProperties.SetName(FeaturesEnabled, labels.Features);
             AutomationProperties.SetName(BetaEnabled, labels.Beta);
             AutomationProperties.SetName(VersionCard, labels.Check);
@@ -62,8 +59,8 @@ namespace OpenUtauMobile.Controls
             VersionCard.IsHitTestVisible = CheckButton.IsEnabled = service.CanScan && !service.Busy;
             CheckCaption.Text = service.Busy ? labels.Checking : service.CanScan ? labels.Check : labels.Title;
             CheckButton.Content = service.Busy ? labels.Checking : labels.Check;
-            string status = !service.Settings.Enabled ? labels.Off : service.Busy ? labels.Checking :
-                service.Failed ? labels.Failure : !service.CanScan || service.Revision == 0 ? labels.Waiting : $"{labels.Verified} · r{service.Revision}";
+            string status = service.Busy ? labels.Checking : service.Failed ? labels.Failure :
+                !service.CanScan || service.Revision == 0 ? labels.Waiting : $"{labels.Verified} · r{service.Revision}";
             PatchSummary.Text = $"{status} · {labels.Active} {plan.Entries.Length}";
             List<string> details = [PatchSummary.Text];
             if (service.Ready) details.Add($"{service.Rid} · {service.Version}");
@@ -83,7 +80,7 @@ namespace OpenUtauMobile.Controls
 
         private async void OnPreferencesClick(object? sender, RoutedEventArgs e)
         {
-            HotfixSettings value = new(HotfixEnabled.IsChecked == true, FeaturesEnabled.IsChecked == true, BetaEnabled.IsChecked == true);
+            HotfixSettings value = new(FeaturesEnabled.IsChecked == true, BetaEnabled.IsChecked == true);
             if (!await HotfixService.Current.ConfigureAsync(value)) ToastService.Enqueue(HotfixText.Current.SaveError);
         }
 

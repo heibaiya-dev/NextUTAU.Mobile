@@ -14,6 +14,8 @@
     <!-- 弹窗容器，覆盖在导航页之上 -->
     <!-- 保留背景模糊并叠加共享遮罩，点击外部不关闭，支持多重弹窗。 -->
     <Panel>
+        <!-- 禁用时隐藏并停用整个应用层，保留编辑器和未保存的工程供用户备份。 -->
+        <Panel x:Name="WorkspaceLayer">
         <dialogHostAvalonia:DialogHost x:Name="MainDialogHost" BlurBackground="True"
                                        CloseOnClickAway="False"
                                        Identifier="MainDialogHost"
@@ -54,5 +56,9 @@
         </Border>
         <!-- 提示始终位于模态弹窗和告警中心上方，仅错误详情按钮参与命中。 -->
         <controls:ToastOverlay x:Name="ToastOverlay" />
+        </Panel>
+        <!-- 限制页和设备水印独立于应用弹窗；水印不参与输入。 -->
+        <controls:AccessDeniedView x:Name="Restriction" IsVisible="False" />
+        <controls:ScreenMark x:Name="Watermark" IsHitTestVisible="False" />
     </Panel>
 </UserControl>

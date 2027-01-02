@@ -69,7 +69,7 @@ namespace OpenUtau.Classic {
             }
             var task = Task.Run(() => {
                 Parallel.ForEach(source: resamplerItems, parallelOptions: new ParallelOptions() {
-                    MaxDegreeOfParallelism = Preferences.Default.NumRenderThreads
+                    MaxDegreeOfParallelism = RenderEngine.RenderThreads
                 }, body: item => {
                     if (!cancellation.IsCancellationRequested && !File.Exists(item.outputFile)) {
                         if (!(item.resampler is WorldlineResampler or HifisamplerResampler)) {

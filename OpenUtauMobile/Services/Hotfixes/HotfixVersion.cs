@@ -18,7 +18,9 @@ internal static partial class HotfixVersion
 
     internal const string UpgradeBaseline = "26.1.0-canary.5.aurora.5.ltsc.2";
 
-    /// <summary>5.5 的第二次修订新增布局和安装包协议，保留原有显示版本。</summary>
+    internal const string AccessBaseline = "26.1.0-canary.5.aurora.5.ltsc.3";
+
+    /// <summary>构建 66 新增 Android 设备定向使用限制，保留原有显示版本。</summary>
     internal static string Current
     {
         get
@@ -26,7 +28,8 @@ internal static partial class HotfixVersion
             string version = Normalize(typeof(HotfixVersion).Assembly
                 .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0]
                 ?? throw new InvalidDataException("未找到移动应用版本。"));
-            return version == "26.1.0-canary.5.aurora.5.ltsc" ? UpgradeBaseline : version;
+            if (version != "26.1.0-canary.5.aurora.5.ltsc") return version;
+            return OperatingSystem.IsAndroid() ? AccessBaseline : UpgradeBaseline;
         }
     }
 

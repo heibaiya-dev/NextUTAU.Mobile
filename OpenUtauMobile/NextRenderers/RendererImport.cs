@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using System.Threading.Tasks;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using OpenUtau.Classic;
 using OpenUtauMobile.Helpers;
 using OpenUtauMobile.Services;
 using OpenUtauMobile.Services.Dialogs;
@@ -13,7 +14,7 @@ using Serilog;
 
 namespace OpenUtauMobile.NextRenderers;
 
-/// <summary>从系统文件选择器导入托管渲染器。只在下次启动时由宿主按启用名单加载。</summary>
+/// <summary>从系统选择器导入工具。原生库按用途登记，托管渲染器仍由宿主在下次启动时加载。</summary>
 public static class RendererImport
 {
     private static bool importing;
@@ -34,7 +35,7 @@ public static class RendererImport
             // Android 文档提供者不一定为 DLL 提供正确的 MIME 类型，选择后以内容为准。
             IReadOnlyList<IStorageFile> files = await provider.OpenFilePickerAsync(new FilePickerOpenOptions
             {
-                Title = "导入渲染器（.dll 或 .zip）",
+                Title = "导入渲染器、重采样器或拼接器（.so / .dll / .zip）",
                 AllowMultiple = false,
             });
             if (files.Count == 0) return false;
@@ -44,6 +45,7 @@ public static class RendererImport
             string folder = staging.FullName;
             string path = string.Empty;
             string details = string.Empty;
+            bool native = false;
             byte[] fingerprint = [];
             await LoadingPopupService.RunAsync("正在检查渲染器…", async (_, token) =>
             {
@@ -51,20 +53,48 @@ public static class RendererImport
                 await Task.Run(async () =>
                 {
                     path = await RendererPackage.StageAsync(input, name, folder, token);
-                    details = RendererInspection.Validate(path, token);
-                    PluginManagementService.ValidateForInstall(path);
+                    native = path.EndsWith(".so", StringComparison.OrdinalIgnoreCase);
+                    if (native)
+                    {
+                        if (!OperatingSystem.IsAndroid()) throw new PlatformNotSupportedException("仅 Android 可安装 .so 工具。");
+                        NativeTool.Validate(path);
+                    }
+                    else
+                    {
+                        details = RendererInspection.Validate(path, token);
+                        PluginManagementService.ValidateForInstall(path);
+                    }
                     await using FileStream source = File.OpenRead(path);
                     fingerprint = await SHA256.HashDataAsync(source, token);
                 }, token);
                 token.ThrowIfCancellationRequested();
             });
 
+            string? role = native ? await NativeToolStore.ChooseRoleAsync(path) : null;
+            if (native)
+            {
+                if (role is null or "cancel") return false;
+                details = $"{NativeToolStore.Label(role)} · 原生代码将以应用权限运行，可能访问工程文件或导致崩溃。只安装来源可信的工具。";
+            }
             string? answer = await OptionConfirmPopupService.ShowAsync(L.S("PluginManager.TrustTitle"),
                 string.Format(L.S("PluginManager.TrustQuestion"), Path.GetFileName(path)) + "\n" + details +
                 "\n\n" + L.S("PluginManager.TrustMessage"),
                 [new OptionConfirmOption(L.S("Common.Cancel"), "cancel", isDefault: true),
                  new OptionConfirmOption(L.S("PluginManager.Continue"), "continue", isDestructive: true)]);
             if (answer != "continue") return false;
+
+            if (native)
+            {
+                await LoadingPopupService.RunAsync(L.S("PluginManager.Checking"), _ => Task.Run(() =>
+                {
+                    NativeToolStore.Install(path, role!, fingerprint);
+                    Compatibility.WindowsBridge.Refresh();
+                }));
+                await OptionConfirmPopupService.ShowAsync("原生工具已安装",
+                    $"{Path.GetFileName(path)} · {NativeToolStore.Label(role!)}\n可在轨道渲染设置中选择。重采样器和拼接器位于 CLASSIC 下。",
+                    [new OptionConfirmOption(L.S("Common.Confirm"), "ok", isPrimary: true, isDefault: true)]);
+                return true;
+            }
 
             await LoadingPopupService.RunAsync(L.S("PluginManager.Checking"), 0, async loading =>
             {
@@ -89,7 +119,7 @@ public static class RendererImport
         catch (Exception ex)
         {
             Log.Warning(ex, "Renderer import failed");
-            string message = ex is BadImageFormatException ? RendererInspection.WrongFormat : ex.Message;
+            string message = ex is DllNotFoundException ? $"无法加载 Android 原生库，请核对架构、系统版本和依赖。\n{ex.Message}" : ex.Message;
             await OptionConfirmPopupService.ShowAsync("无法导入渲染器", message,
                 [new OptionConfirmOption(L.S("Common.Confirm"), "ok", isPrimary: true, isDefault: true)]);
             return false;

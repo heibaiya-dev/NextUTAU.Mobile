@@ -104,7 +104,20 @@ public class RendererPickerViewModel : PopupViewModelBase, ICmdSubscriber, IDisp
         if (_original.renderer != RendererRegistry.CLASSIC && _original.wavtool == null) InitializeDefaultTools();
         ApplyCommand = ReactiveCommand.Create(Apply, this.WhenAnyValue(vm => vm.CanApply)).DisposeWith(_disposables);
         CancelCommand = ReactiveCommand.Create(() => RaiseClose(null)).DisposeWith(_disposables);
-        ImportRendererCommand = ReactiveCommand.CreateFromTask(NextRenderers.RendererImport.RunAsync).DisposeWith(_disposables);
+        ImportRendererCommand = ReactiveCommand.CreateFromTask(async () =>
+        {
+            bool imported = await NextRenderers.RendererImport.RunAsync();
+            if (imported && !_disposed && _singer is { Found: true })
+            {
+                _refreshing = true;
+                Renderers.Load(Services.ExternalSingerPluginService.GetSupportedRenderers(_singer));
+                _refreshing = false;
+                LoadTools();
+                this.RaisePropertyChanged(nameof(SelectedRenderer));
+                this.RaisePropertyChanged(nameof(SelectedWavtool));
+            }
+            return imported;
+        }).DisposeWith(_disposables);
         this.WhenAnyValue(vm => vm.SelectedRenderer, vm => vm.SelectedResampler, vm => vm.SelectedWavtool)
             .Subscribe(_ => QueueRefresh()).DisposeWith(_disposables);
         this.WhenAnyValue(vm => vm.SelectedGraph).Subscribe(_ => QueueRefresh()).DisposeWith(_disposables);

@@ -36,7 +36,7 @@ public partial class EditorViewModel
         if (AgentSurface == null)
         {
             var vm = new AssistantSidebarViewModel();
-            var surface = new AssistantSidebar(vm);
+            var surface = new AssistantSidebar(vm) { ExtractPitchToTrackAsync = noteExtraction.RunPitchAsync };
             vm.Chat.RefreshContext = () => vm.UpdateContext(EditorContext());
             surface.CloseRequested += (_, _) => AgentOpen = false;
             surface.TrackingChanged += (_, _) => TrackingAgent = surface.IsTracking;

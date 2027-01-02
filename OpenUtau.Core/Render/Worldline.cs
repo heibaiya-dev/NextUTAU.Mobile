@@ -660,7 +660,7 @@ namespace OpenUtau.Core.Render {
                 var results = new SynthSegment[pendingRequests.Count];
                 var errors = new Exception?[pendingRequests.Count];
                 Parallel.For(0, pendingRequests.Count, new ParallelOptions {
-                    MaxDegreeOfParallelism = Math.Max(1, Preferences.Default.NumRenderThreads),
+                    MaxDegreeOfParallelism = RenderEngine.RenderThreads,
                     CancellationToken = cancellationToken,
                 }, (i, state) => {
                     try {

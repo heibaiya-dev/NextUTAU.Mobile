@@ -19,7 +19,7 @@ namespace OpenUtauMobile.NextRenderers;
 /// <summary>仅解析 PE 与 ECMA-335 元数据；不会加载候选程序集、构造特性或运行插件代码。</summary>
 internal static class RendererInspection
 {
-    internal const string WrongFormat = "请选择适用于本应用的 .NET 10 托管渲染器 DLL 或单 DLL ZIP。Windows EXE 请改用 Windows 兼容层。此入口不支持原生 DLL 或 SO。";
+    internal const string WrongFormat = "请选择 .NET 10 托管渲染器 DLL、Android 原生工具 .so 或仅含其中一个文件的 ZIP。Windows EXE 请改用 Windows 兼容层。";
     private const string InvalidRenderer = "没有找到兼容的渲染器。需要公开、非抽象的 [Renderer] 类，实现 OpenUtau.Core.Render.IRenderer，并具有公共无参构造函数。";
     private static readonly AssemblyName Core = typeof(IRenderer).Assembly.GetName();
 

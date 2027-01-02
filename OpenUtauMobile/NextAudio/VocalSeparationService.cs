@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Microsoft.ML.OnnxRuntime;
 using NAudio.Wave;
 using NAudio.Wave.SampleProviders;
+using NextUTAU.Watermarks;
 using OpenUtau.Core;
 using OpenUtau.Core.Format;
 using static OpenUtauMobile.NextAudio.MdxSpectrum;
@@ -48,9 +49,9 @@ internal static class VocalSeparationService
         SeparateWindows(model, Read, frames, vocalsOnly, destination, progress, token);
     }
 
-    /// <summary>助手导出和扒谱预处理按窗流式读取，与编辑器复用同一推理路径。</summary>
+    /// <summary>助手导出和扒谱预处理按窗流式读取。只有直接交给用户的分轨成品才加音频水印。</summary>
     internal static Task SeparateFileAsync(string inputPath, string destination, bool vocalsOnly,
-        IProgress<double> progress, CancellationToken token) => Task.Run(() =>
+        IProgress<double> progress, CancellationToken token, bool directExport = false) => Task.Run(() =>
     {
         if (string.Equals(Path.GetFullPath(inputPath), Path.GetFullPath(destination), StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("输出文件不能覆盖源音频。");
@@ -78,11 +79,12 @@ internal static class VocalSeparationService
             return Math.Min(Useful, buffered / 2);
         }
         string model = ModelAssets.GetPath(ModelCatalog.Separation);
+        AudioMark.Stream? mark = directExport ? MobileAudioMark.Current?.CreateStream(SampleRate, 2) : null;
         string temporary = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
             using (FileStream file = new(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-                SeparateWindows(model, Read, (int)(reader.TotalTime.TotalSeconds * SampleRate), vocalsOnly, file, progress, token);
+                SeparateWindows(model, Read, (int)(reader.TotalTime.TotalSeconds * SampleRate), vocalsOnly, file, progress, token, mark);
             token.ThrowIfCancellationRequested();
             File.Move(temporary, destination, overwrite: true);
         }
@@ -91,7 +93,7 @@ internal static class VocalSeparationService
 
     /// <summary>固定输入形状复用内存布局，限制线程数并关闭空转，避免后台长期占满 CPU。</summary>
     private static void SeparateWindows(string model, Func<float[], int, int> read, int frames, bool vocalsOnly,
-        Stream destination, IProgress<double> progress, CancellationToken token)
+        Stream destination, IProgress<double> progress, CancellationToken token, AudioMark.Stream? mark = null)
     {
         token.ThrowIfCancellationRequested();
         using SessionOptions options = new()
@@ -156,7 +158,9 @@ internal static class VocalSeparationService
                 }
             }
             // 只写入中间有效区，丢弃两端重叠的上下文；最后一块不要补长音频。
-            writer.Write(System.Runtime.InteropServices.MemoryMarshal.AsBytes(instrumental.AsSpan(Margin * 2, count * 2)));
+            Span<float> valid = instrumental.AsSpan(Margin * 2, count * 2);
+            mark?.Process(valid);
+            writer.Write(System.Runtime.InteropServices.MemoryMarshal.AsBytes(valid));
             progress.Report(Math.Min(99, 100d * (start + count) / Math.Max(1, frames)));
             if (count < Useful) break;
         }

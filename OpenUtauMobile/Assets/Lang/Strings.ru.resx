@@ -1954,6 +1954,15 @@
   <data name="NoteExtraction.RunGgml" xml:space="preserve"><value>Извлечь: GGML</value></data>
   <data name="NoteExtraction.ExtractingPitch" xml:space="preserve"><value>Извлечение кривой высоты…</value></data>
   <data name="NoteExtraction.InvalidSettings" xml:space="preserve"><value>Введите допустимые значения; радиус и число фрагментов должны быть целыми.</value></data>
+  <data name="PitchExtraction.Title" xml:space="preserve"><value>Извлечь PIT</value></data>
+  <data name="PitchExtraction.Target" xml:space="preserve"><value>Выберите дорожку. RMVPE заменит PITD только там, где ноты совпадают с озвученными участками аудио. Ноты не изменятся.</value></data>
+  <data name="PitchExtraction.Search" xml:space="preserve"><value>Поиск по номеру или названию дорожки</value></data>
+  <data name="PitchExtraction.Parts" xml:space="preserve"><value>Пересекающихся вокальных фрагментов: {0}</value></data>
+  <data name="PitchExtraction.NoTarget" xml:space="preserve"><value>Ноты не пересекаются с аудио. Совместите аудио с вокальным фрагментом.</value></data>
+  <data name="PitchExtraction.MissingPitd" xml:space="preserve"><value>На выбранной дорожке нет параметра кривой PITD.</value></data>
+  <data name="PitchExtraction.Changed" xml:space="preserve"><value>Проект или дорожка изменились. PIT не применён. Выберите дорожку заново.</value></data>
+  <data name="PitchExtraction.Empty" xml:space="preserve"><value>На участке с нотами не удалось определить высоту или кривая PIT уже совпадает.</value></data>
+  <data name="PitchExtraction.Success" xml:space="preserve"><value>Дорожка {0}: обновлено вокальных фрагментов с PIT — {1}.</value></data>
   <data name="NoteProperties.Summary" xml:space="preserve"><value>Выбрано нот: {0}</value></data>
   <data name="NoteProperties.Hint" xml:space="preserve"><value>Применяются только изменённые поля. Пустые поля означают разные значения.</value></data>
   <data name="NoteProperties.Mixed" xml:space="preserve"><value>Разные значения</value></data>

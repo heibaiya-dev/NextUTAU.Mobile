@@ -49,20 +49,49 @@ namespace OpenUtauMobile.Plugin.Abstractions
         public IPluginNotifications Notifications => (IPluginNotifications)Log;
     }
 
+    /// <summary>列表式契约的独立接口槽。两代 DiscoverAsync 仅返回类型不同，不能写成同一接口的重载。</summary>
+    public interface ISingerListProvider
+    {
+        /// <summary>旧插件不实现此槽，由其原有条目式方法直接处理发现。</summary>
+        ValueTask<ImmutableArray<USinger>> DiscoverAsync(SingerDiscoveryContext context,
+            IProgress<SingerDiscoveryProgress> progress, CancellationToken cancellationToken) =>
+            ValueTask.FromException<ImmutableArray<USinger>>(new NotSupportedException("提供方没有实现歌手发现。"));
+        /// <summary>列表式提供方以实际歌手实例判断删除权限。</summary>
+        bool CanDelete(USinger singer) => false;
+        /// <summary>只在宿主重新确认后调用。</summary>
+        ValueTask DeleteAsync(USinger singer, SingerDeletionContext context, CancellationToken cancellationToken) =>
+            ValueTask.FromException(new NotSupportedException("此提供方不支持删除歌手。"));
+    }
+
     /// <summary>提供歌手发现和可选删除能力，不直接修改宿主歌手字典。</summary>
-    public interface ISingerProvider
+    public interface ISingerProvider : ISingerListProvider
     {
         /// <summary>提供方稳定 ID，使用插件自己的命名空间。</summary>
         string Id { get; }
         /// <summary>该提供方可能返回的类型 ID。</summary>
         ImmutableArray<string> SingerTypeIds { get; }
-        /// <summary>发现根目录中的条目并响应取消；诊断写入上下文日志。</summary>
-        ValueTask<SingerDiscoveryResult> DiscoverAsync(SingerDiscoveryContext context,
-            IProgress<SingerDiscoveryProgress> progress, CancellationToken cancellationToken);
-        /// <summary>声明是否可删除当前条目；默认不允许删除。</summary>
-        bool CanDelete(SingerDiscoveryEntry entry) => false;
+        /// <summary>保留原条目式签名；仅未实现该方法的列表式插件走默认转换。</summary>
+        new async ValueTask<SingerDiscoveryResult> DiscoverAsync(SingerDiscoveryContext context,
+            IProgress<SingerDiscoveryProgress> progress, CancellationToken cancellationToken)
+        {
+            ImmutableArray<USinger> singers = await ((ISingerListProvider)this)
+                .DiscoverAsync(context, progress, cancellationToken).ConfigureAwait(false);
+            if (singers.IsDefaultOrEmpty) return new([]);
+            ImmutableArray<SingerDiscoveryEntry>.Builder entries = ImmutableArray.CreateBuilder<SingerDiscoveryEntry>(singers.Length);
+            foreach (USinger singer in singers)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (singer == null) continue;
+                entries.Add(new(singer.Location, singer.Name,
+                    singer.Found ? SingerAvailability.Ready : SingerAvailability.Unavailable, singer));
+            }
+            return new(entries.ToImmutable());
+        }
+        /// <summary>没有歌手实例的条目不能转交给列表式接口删除。</summary>
+        bool CanDelete(SingerDiscoveryEntry entry) => entry.Singer is { } singer && CanDelete(singer);
         /// <summary>执行已由宿主确认的删除，提供方重新校验范围并决定具体文件处理。</summary>
         ValueTask DeleteAsync(SingerDiscoveryEntry entry, SingerDeletionContext context, CancellationToken cancellationToken) =>
-            ValueTask.FromException(new NotSupportedException("此提供方不支持删除歌手。"));
+            entry.Singer is { } singer ? DeleteAsync(singer, context, cancellationToken) :
+                ValueTask.FromException(new NotSupportedException("此提供方不支持删除歌手。"));
     }
 }

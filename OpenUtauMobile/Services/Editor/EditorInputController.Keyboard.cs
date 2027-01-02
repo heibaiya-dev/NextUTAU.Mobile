@@ -189,8 +189,10 @@ public sealed partial class EditorInputController
         }
         // 跳过其它组合键，避免与系统快捷键冲突。
         if (e.KeyModifiers != KeyModifiers.None) return;
-        // 删除当前编辑区域的选区。
-        if (e.Key == Key.Delete && _activeEditArea != EditArea.Mixer)
+        // 退格只删除钢琴卷帘中的选中音符，不触发 Delete 的分片或锚点删除逻辑。
+        bool backspaceDeletesNotes = e.Key == Key.Back && _activeEditArea == EditArea.PianoRoll &&
+            vm.PianoRollViewModel.EditMode != PianoRollEditMode.Anchor && vm.PianoRollViewModel.SelectedNotes.Count > 0;
+        if ((e.Key == Key.Delete && _activeEditArea != EditArea.Mixer) || backspaceDeletesNotes)
         {
             e.Handled = true;
             if (_pressedKeys.Add(e.Key))

@@ -1999,6 +1999,15 @@
   <data name="NoteExtraction.RunGgml" xml:space="preserve"><value>GGML 提取</value></data>
   <data name="NoteExtraction.ExtractingPitch" xml:space="preserve"><value>正在提取音高曲线…</value></data>
   <data name="NoteExtraction.InvalidSettings" xml:space="preserve"><value>请填写有效数值；检测半径与片段数需为整数。</value></data>
+  <data name="PitchExtraction.Title" xml:space="preserve"><value>提取 PIT</value></data>
+  <data name="PitchExtraction.Target" xml:space="preserve"><value>请选择目标轨道。RMVPE 只覆盖与音频有声段重叠的音符范围内的 PITD，不修改音符。</value></data>
+  <data name="PitchExtraction.Search" xml:space="preserve"><value>搜索轨道编号或名称</value></data>
+  <data name="PitchExtraction.Parts" xml:space="preserve"><value>重叠的歌声分片：{0}</value></data>
+  <data name="PitchExtraction.NoTarget" xml:space="preserve"><value>没有与这段音频重叠的音符。请先对齐音频和歌声分片。</value></data>
+  <data name="PitchExtraction.MissingPitd" xml:space="preserve"><value>目标轨道缺少 PITD 曲线参数。</value></data>
+  <data name="PitchExtraction.Changed" xml:space="preserve"><value>工程或轨道已变化，未写入 PIT。请重新选择。</value></data>
+  <data name="PitchExtraction.Empty" xml:space="preserve"><value>未检测到与音符重叠的有效音高，或 PIT 已相同。</value></data>
+  <data name="PitchExtraction.Success" xml:space="preserve"><value>轨道 {0}：已更新 {1} 个歌声分片的 PIT。</value></data>
   <data name="NoteProperties.Summary" xml:space="preserve"><value>已选择 {0} 个音符</value></data>
   <data name="NoteProperties.Hint" xml:space="preserve"><value>只应用修改过的字段，空白表示多个不同值。</value></data>
   <data name="NoteProperties.Mixed" xml:space="preserve"><value>多个不同值</value></data>

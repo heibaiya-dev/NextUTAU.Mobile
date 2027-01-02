@@ -29,7 +29,9 @@
                                   HorizontalAlignment="Stretch"
                                   AutomationProperties.Name="{DynamicResource RendererSettings.Renderer}" />
                         <Button Classes="tonal" HorizontalAlignment="Stretch" MinHeight="44" IsVisible="{Binding SupportsRendererImport}"
-                                Content="{DynamicResource Next.ImportRenderer}" Command="{Binding ImportRendererCommand}"/>
+                                Command="{Binding ImportRendererCommand}">
+                            <TextBlock><Run Text="{DynamicResource Next.ImportRenderer}"/> (.so / .dll / .zip)</TextBlock>
+                        </Button>
                         <TextBlock Text="{DynamicResource RendererSettings.Warning.HifiSampler}"
                                    IsVisible="{Binding ShowHifiSamplerWarning}"
                                    Foreground="{DynamicResource Sem.Color.Warning}" TextWrapping="Wrap" />

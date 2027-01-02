@@ -71,6 +71,7 @@
                     <StackPanel x:Name="IntroText" Spacing="12">
                         <TextBlock Text="{DynamicResource Guide.Tagline}" TextAlignment="Center" FontSize="16" FontWeight="SemiBold"/>
                         <TextBlock Classes="hint" Text="{DynamicResource Guide.Offline}" TextAlignment="Center"/>
+                        <TextBlock x:Name="ScreenNotice" Classes="hint" IsVisible="False" TextAlignment="Center"/>
                         <Button Classes="link" Click="OpenStorage" Content="{DynamicResource Guide.Storage}"/>
                     </StackPanel>
                     <!-- 练习不调用远程服务，档位沿用智能助手的滑块。 -->
